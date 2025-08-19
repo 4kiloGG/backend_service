@@ -1,5 +1,6 @@
 from functools import lru_cache
-from pydantic import BaseSettings, AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field
+from pydantic_settings import BaseSettings
 from typing import List
 
 class Settings(BaseSettings):
