@@ -5,10 +5,8 @@ from typing import List
 
 class Settings(BaseSettings):
 	supabase_url: AnyHttpUrl = Field(..., alias="SUPABASE_URL")
-	supabase_anon_key: str = Field(..., alias="SUPABASE_ANON_KEY")
-	supabase_service_role_key: str = Field(..., alias="SUPABASE_SERVICE_ROLE_KEY")
-	# Legacy key name used in code (SUPABASE_KEY). Provide fallback logic.
 	supabase_key: str | None = Field(None, alias="SUPABASE_KEY")
+	supabase_service_role_key: str = Field(..., alias="SUPABASE_SERVICE_ROLE_KEY")
 	allowed_origins: List[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8081", "http://localhost:8000"])
 	environment: str = Field("development", alias="ENV")
 
