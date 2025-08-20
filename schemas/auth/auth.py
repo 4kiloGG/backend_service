@@ -10,3 +10,4 @@ class AuthLoginResponse(BaseModel):
     token_type: str = "bearer"
     user_id: str
     role: str
+    profile_complete: bool = False

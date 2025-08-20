@@ -30,6 +30,9 @@ class RegistrationService:
         profile.pop("password", None)
         profile["user_id"] = user_id
         profile["role"] = "student"
+        # Ensure progressive profile fields present
+        for k in ["phone", "academic_year", "department"]:
+            profile.setdefault(k, None)
         db_response = self.supabase.table("students").insert(profile).execute()
         if getattr(db_response, "error", None):  # supabase-py object
             err = db_response.error
