@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 
 
 class StudentProfile(BaseModel):
-    id: Optional[int] = Field(None, description="Primary key of student row")
+    # Supabase may return UUID (str) or integer depending on table definition; allow either.
+    id: Optional[str] = Field(None, description="Primary key / identifier of student row (UUID or int as string)")
     user_id: str
     email: Optional[str] = None
     phone: Optional[str] = None

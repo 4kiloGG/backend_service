@@ -1,5 +1,9 @@
 from typing import Any, Optional, Dict
 from core.supabase.client import get_supabase_client
+try:
+    from postgrest.exceptions import APIError  # type: ignore
+except Exception:  # pragma: no cover
+    APIError = Exception  # fallback
 
 def _get(obj: Any, key: str, default=None):
     if obj is None:
@@ -14,15 +18,26 @@ class ProfileService:
         self.supabase = get_supabase_client()
 
     def _fetch_row(self, user_id: str) -> Optional[Dict[str, Any]]:
-        resp = (
-            self.supabase.table("students")
-            .select("*")
-            .eq("user_id", user_id)
-            .single()
-            .execute()
-        )
-        data = _get(resp, "data")
-        return data
+        """Fetch a single student row; return None if not found instead of raising."""
+        try:
+            resp = (
+                self.supabase.table("students")
+                .select("*")
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            data = _get(resp, "data")
+            if isinstance(data, list):
+                if not data:
+                    return None
+                return data[0]
+            return data
+        except APIError as e:  # Handle PGRST116 (no rows) gracefully
+            code = getattr(e, "code", "")
+            if code == "PGRST116":
+                return None
+            raise
 
     def get_profile(self, user_id: str):
         row = self._fetch_row(user_id)
@@ -35,18 +50,35 @@ class ProfileService:
         if not updates:
             row = self._fetch_row(user_id)
             return row, self.is_complete(row) if row else False
-        resp = (
-            self.supabase.table("students")
-            .update(updates)
-            .eq("user_id", user_id)
-            .execute()
-        )
-        error = _get(resp, "error")
-        if error:
-            msg = _get(error, "message") or str(error)
-            raise ValueError(msg)
-        # Some versions of supabase-py may not return updated row; refetch explicitly
-        row = self._fetch_row(user_id)
+        # Filter unexpected keys to avoid accidental column creation attempts
+        allowed = {k: v for k, v in updates.items() if k in {"phone", "academic_year", "department"}}
+        if not allowed:
+            row = self._fetch_row(user_id)
+            return row, self.is_complete(row) if row else False
+
+        # Ensure row exists; create if missing (defensive against race or legacy accounts)
+        existing = self._fetch_row(user_id)
+        if existing is None:
+            base = {"user_id": user_id, "role": "student", "phone": None, "academic_year": None, "department": None}
+            base.update(allowed)
+            ins = self.supabase.table("students").insert(base).execute()
+            err = _get(ins, "error")
+            if err:
+                msg = _get(err, "message") or str(err)
+                raise ValueError(msg)
+            row = self._fetch_row(user_id)
+        else:
+            resp = (
+                self.supabase.table("students")
+                .update(allowed)
+                .eq("user_id", user_id)
+                .execute()
+            )
+            error = _get(resp, "error")
+            if error:
+                msg = _get(error, "message") or str(error)
+                raise ValueError(msg)
+            row = self._fetch_row(user_id)
         return row, self.is_complete(row) if row else False
 
     @staticmethod
