@@ -1,16 +1,23 @@
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import Optional, Union, Any
+from pydantic import BaseModel, Field, field_validator
 
 
 class StudentProfile(BaseModel):
-    # Supabase may return UUID (str) or integer depending on table definition; allow either.
-    id: Optional[str] = Field(None, description="Primary key / identifier of student row (UUID or int as string)")
+    # Supabase may return UUID (str) or integer; store internally as string for consistency.
+    id: Optional[str] = Field(None, description="Primary key / identifier of student row (coerced to string)")
     user_id: str
     email: Optional[str] = None
     phone: Optional[str] = None
     academic_year: Optional[str] = None
     department: Optional[str] = None
     role: Optional[str] = None
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def coerce_id(cls, v: Any):  # type: ignore
+        if v is None:
+            return v
+        return str(v)
 
 
 class StudentProfileUpdate(BaseModel):
