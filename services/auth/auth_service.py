@@ -37,10 +37,26 @@ class AuthService:
         if not user_id or not access_token:
             raise ValueError("Incomplete session data returned.")
         role = _get(user_metadata, "role", "student")
+        # Determine profile completeness (best-effort; ignore failures)
+        profile_complete = False
+        try:
+            prof_resp = (
+                self.supabase.table("students")
+                .select("phone,academic_year,department")
+                .eq("user_id", user_id)
+                .single()
+                .execute()
+            )
+            data = _get(prof_resp, "data") or {}
+            req = [data.get("phone"), data.get("academic_year"), data.get("department")]
+            profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+        except Exception:
+            pass
 
         return {
             "access_token": access_token,
             "refresh_token": refresh_token,
             "user_id": user_id,
             "role": role,
+            "profile_complete": profile_complete,
         }
