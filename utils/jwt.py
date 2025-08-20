@@ -20,8 +20,9 @@ def _fetch_jwks() -> Dict[str, Any]:
         return _JWKS_CACHE
     settings = get_settings()
     url = str(settings.supabase_url).rstrip('/') + '/auth/v1/keys'
+    headers = {"apikey": settings.effective_supabase_key}
     with httpx.Client(timeout=5.0) as client:
-        resp = client.get(url)
+        resp = client.get(url, headers=headers)
         resp.raise_for_status()
         data = resp.json()
         _JWKS_CACHE = data
@@ -59,8 +60,28 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 def extract_user_id(token: str) -> str:
-    payload = decode_access_token(token)
-    sub = payload.get('sub') or payload.get('user_id')
-    if not sub:
-        raise JWTError('sub claim missing')
-    return str(sub)
+    # Primary: decode JWT locally
+    try:
+        payload = decode_access_token(token)
+        sub = payload.get('sub') or payload.get('user_id')
+        if sub:
+            return str(sub)
+    except JWTError:
+        pass  # fallback to network-based resolution
+    # Fallback: call Supabase get_user endpoint
+    settings = get_settings()
+    url = str(settings.supabase_url).rstrip('/') + '/auth/v1/user'
+    headers = {"Authorization": f"Bearer {token}", "apikey": settings.effective_supabase_key}
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            resp = client.get(url, headers=headers)
+            if resp.status_code == 200:
+                data = resp.json() or {}
+                uid = data.get('id') or data.get('user') and data.get('user', {}).get('id')
+                if uid:
+                    return str(uid)
+            else:
+                raise JWTError(f'User lookup failed: {resp.status_code}')
+    except Exception as e:
+        raise JWTError(f'Unable to extract user id: {e}')
+    raise JWTError('sub claim missing')
