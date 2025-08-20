@@ -1,5 +1,5 @@
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 import httpx
 import jwt
 from core.config import get_settings
@@ -7,6 +7,8 @@ from core.config import get_settings
 _JWKS_CACHE: Dict[str, Any] | None = None
 _JWKS_FETCHED_AT: float | None = None
 _JWKS_TTL_SECONDS = 60 * 60  # 1 hour
+_USER_ID_CACHE: Dict[str, Tuple[str, float]] = {}
+_USER_ID_TTL_SECONDS = 10 * 60  # 10 minutes
 
 
 class JWTError(Exception):
@@ -40,35 +42,55 @@ def _find_key(kid: str) -> Optional[Dict[str, Any]]:
 
 
 def decode_access_token(token: str) -> Dict[str, Any]:
-    """Verify and decode a Supabase JWT access token."""
+    """Verify and decode a Supabase JWT access token.
+    Any failure (including JWKS fetch 404/401) becomes JWTError so caller can fallback.
+    """
     try:
         unverified_header = jwt.get_unverified_header(token)
-    except Exception as e:
-        raise JWTError(f'Invalid token header: {e}')
-    kid = unverified_header.get('kid')
-    if not kid:
-        raise JWTError('Missing kid in token header')
-    key_dict = _find_key(kid)
-    if not key_dict:
-        raise JWTError('Signing key not found')
-    public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key_dict)
-    try:
-        payload = jwt.decode(token, public_key, algorithms=[unverified_header.get('alg', 'RS256')], audience=None, options={"verify_aud": False})
+        kid = unverified_header.get('kid')
+        if not kid:
+            raise JWTError('Missing kid in token header')
+        key_dict = _find_key(kid)
+        if not key_dict:
+            raise JWTError('Signing key not found')
+        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(key_dict)
+        payload = jwt.decode(
+            token,
+            public_key,
+            algorithms=[unverified_header.get('alg', 'RS256')],
+            audience=None,
+            options={"verify_aud": False},
+        )
         return payload
+    except JWTError:
+        raise
     except Exception as e:
         raise JWTError(f'Token decode failed: {e}')
 
 
 def extract_user_id(token: str) -> str:
-    # Primary: decode JWT locally
+    # Cache check
+    now = time.time()
+    cached = _USER_ID_CACHE.get(token)
+    if cached and now - cached[1] < _USER_ID_TTL_SECONDS:
+        return cached[0]
+
+    # Primary: local decode
     try:
         payload = decode_access_token(token)
         sub = payload.get('sub') or payload.get('user_id')
         if sub:
-            return str(sub)
+            uid = str(sub)
+            _USER_ID_CACHE[token] = (uid, now)
+            return uid
     except JWTError:
-        pass  # fallback to network-based resolution
-    # Fallback: call Supabase get_user endpoint
+        # Will fallback
+        pass
+    except Exception:
+        # Unexpected errors also fallback
+        pass
+
+    # Fallback via Supabase REST
     settings = get_settings()
     url = str(settings.supabase_url).rstrip('/') + '/auth/v1/user'
     headers = {"Authorization": f"Bearer {token}", "apikey": settings.effective_supabase_key}
@@ -77,11 +99,15 @@ def extract_user_id(token: str) -> str:
             resp = client.get(url, headers=headers)
             if resp.status_code == 200:
                 data = resp.json() or {}
-                uid = data.get('id') or data.get('user') and data.get('user', {}).get('id')
+                uid = data.get('id') or (data.get('user') or {}).get('id')
                 if uid:
-                    return str(uid)
+                    uid = str(uid)
+                    _USER_ID_CACHE[token] = (uid, now)
+                    return uid
             else:
                 raise JWTError(f'User lookup failed: {resp.status_code}')
+    except JWTError:
+        raise
     except Exception as e:
         raise JWTError(f'Unable to extract user id: {e}')
     raise JWTError('sub claim missing')
