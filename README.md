@@ -99,6 +99,6 @@ tests/         # pytest test modules
 GET /health returns `{ "status": "ok" }` used by Fly and uptime monitors.
 
 ## Notes
-- Centralized config in `core/config.py` (Pydantic Settings) replaces scattered dotenv loads.
+- Centralized config ein `core/config.py` (Pydantic Settings) replaces scattered dotenv loads.
 - Use service role key **only** on server (never expose to clients).
 - Add new env vars in `Settings` class for validation.
