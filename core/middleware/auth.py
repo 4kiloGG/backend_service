@@ -25,7 +25,7 @@ class JWTBearer(HTTPBearer):
 		# Use Supabase get_user endpoint to validate JWT and fetch user info
 		settings = get_settings()
 		supabase_url = str(settings.supabase_url)
-		supabase_key = settings.supabase_anon_key
+		supabase_key = settings.supabase_key
 		headers = {
 			"apikey": supabase_key,
 			"Authorization": f"Bearer {token}"

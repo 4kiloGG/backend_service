@@ -1,29 +1,46 @@
 from core.supabase.client import get_supabase_client
 from schemas.auth.auth import AuthLoginRequest
+from typing import Any
+
+
+def _get(obj: Any, key: str, default=None):
+    if obj is None:
+        return default
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
 
 class AuthService:
     def __init__(self):
         self.supabase = get_supabase_client()
 
     def login(self, credentials: AuthLoginRequest):
-        resp = self.supabase.auth.sign_in_with_password({
-            "email": credentials.email,
-            "password": credentials.password
-        })
-        # Newer supabase-py returns an AuthResponse object; normalize to dict access.
-        error = getattr(resp, "error", None) or (resp.get("error") if isinstance(resp, dict) else None)  # type: ignore
+        resp = self.supabase.auth.sign_in_with_password(
+            {"email": credentials.email, "password": credentials.password}
+        )
+
+        # supabase-py returns AuthResponse with attributes: user, session, error
+        error = _get(resp, "error")
         if error:
-            # error may be object or dict
-            msg = getattr(error, "message", None) or (error.get("message") if isinstance(error, dict) else str(error))
+            msg = _get(error, "message") or str(error)
             raise ValueError(msg)
-        session = getattr(resp, "session", None) or resp.get("session")  # type: ignore
-        user = getattr(resp, "user", None) or resp.get("user")  # type: ignore
+
+        session = _get(resp, "session")
+        user = _get(resp, "user")
         if not session or not user:
             raise ValueError("Authentication failed.")
-        role = (user.get("user_metadata", {}) if isinstance(user, dict) else getattr(user, "user_metadata", {}) ).get("role", "student")  # type: ignore
+
+        access_token = _get(session, "access_token") or _get(session, "accessToken")
+        refresh_token = _get(session, "refresh_token") or _get(session, "refreshToken") or ""
+        user_id = _get(user, "id")
+        user_metadata = _get(user, "user_metadata") or {}
+        if not user_id or not access_token:
+            raise ValueError("Incomplete session data returned.")
+        role = _get(user_metadata, "role", "student")
+
         return {
-            "access_token": session["access_token"],
-            "refresh_token": session.get("refresh_token"),
-            "user_id": user["id"],
-            "role": role
+            "access_token": access_token,
+            "refresh_token": refresh_token,
+            "user_id": user_id,
+            "role": role,
         }

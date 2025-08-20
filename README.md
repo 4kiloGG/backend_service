@@ -5,10 +5,9 @@ Core API for Gibi Gubae platform.
 ## Environment Variables (.env)
 ```
 SUPABASE_URL=...
-SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...
-# Backward compatibility (optional)
 SUPABASE_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
+# optional
 ENV=development
 ```
 
@@ -59,11 +58,10 @@ CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]
 Set these in Render's dashboard (Environment tab):
 ```
 SUPABASE_URL
-SUPABASE_ANON_KEY
+SUPABASE_KEY
 SUPABASE_SERVICE_ROLE_KEY
 ENV=production
 ```
-(`SUPABASE_KEY` optional legacy fallback.)
 
 ### Automatic Deploys
 Default: every push to the tracked branch triggers a deploy. You can disable auto deploy and trigger manual deploys from the Render UI if needed.
@@ -99,6 +97,6 @@ tests/         # pytest test modules
 GET /health returns `{ "status": "ok" }` used by Fly and uptime monitors.
 
 ## Notes
-- Centralized config ein `core/config.py` (Pydantic Settings) replaces scattered dotenv loads.
+- Centralized config in `core/config.py` (Pydantic Settings) replaces scattered dotenv loads.
 - Use service role key **only** on server (never expose to clients).
 - Add new env vars in `Settings` class for validation.
