@@ -3,6 +3,7 @@ from typing import Any, Dict, Optional, Tuple
 import httpx
 import jwt
 from core.config import get_settings
+from core.metrics import inc
 
 _JWKS_CACHE: Dict[str, Any] | None = None
 _JWKS_FETCHED_AT: float | None = None
@@ -24,12 +25,20 @@ def _fetch_jwks() -> Dict[str, Any]:
     url = str(settings.supabase_url).rstrip('/') + '/auth/v1/keys'
     headers = {"apikey": settings.effective_supabase_key}
     with httpx.Client(timeout=5.0) as client:
-        resp = client.get(url, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-        _JWKS_CACHE = data
-        _JWKS_FETCHED_AT = now
-        return data
+        try:
+            resp = client.get(url, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+            _JWKS_CACHE = data
+            _JWKS_FETCHED_AT = now
+            inc('jwks_fetch_success')
+            return data
+        except Exception:
+            inc('jwks_fetch_failure')
+            # Serve stale keys if available
+            if _JWKS_CACHE:
+                return _JWKS_CACHE
+            raise
 
 
 def _find_key(kid: str) -> Optional[Dict[str, Any]]:
@@ -61,10 +70,13 @@ def decode_access_token(token: str) -> Dict[str, Any]:
             audience=None,
             options={"verify_aud": False},
         )
+        inc('jwt_decode_success')
         return payload
     except JWTError:
+        inc('jwt_decode_error_jwterror')
         raise
     except Exception as e:
+        inc('jwt_decode_error_other')
         raise JWTError(f'Token decode failed: {e}')
 
 
@@ -82,12 +94,15 @@ def extract_user_id(token: str) -> str:
         if sub:
             uid = str(sub)
             _USER_ID_CACHE[token] = (uid, now)
+            inc('jwt_extract_userid_primary')
             return uid
     except JWTError:
         # Will fallback
+        inc('jwt_extract_userid_primary_fail')
         pass
     except Exception:
         # Unexpected errors also fallback
+        inc('jwt_extract_userid_primary_fail')
         pass
 
     # Fallback via Supabase REST
@@ -103,11 +118,15 @@ def extract_user_id(token: str) -> str:
                 if uid:
                     uid = str(uid)
                     _USER_ID_CACHE[token] = (uid, now)
+                    inc('jwt_extract_userid_fallback_success')
                     return uid
             else:
+                inc('jwt_extract_userid_fallback_http_error')
                 raise JWTError(f'User lookup failed: {resp.status_code}')
     except JWTError:
+        inc('jwt_extract_userid_fallback_fail')
         raise
     except Exception as e:
+        inc('jwt_extract_userid_fallback_fail')
         raise JWTError(f'Unable to extract user id: {e}')
     raise JWTError('sub claim missing')
