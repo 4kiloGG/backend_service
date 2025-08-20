@@ -26,8 +26,17 @@ class RegistrationService:
         if not user or not user_id:
             raise ValueError("Failed to create user in Supabase Auth.")
 
-        profile = student_data.model_dump()
+        # Normalize and prepare profile dict. Use by_alias to capture legacy 'year' if provided.
+        profile = student_data.model_dump(by_alias=True)
         profile.pop("password", None)
+        # If legacy 'year' key present (alias), map to academic_year and drop original.
+        if "year" in profile and profile.get("academic_year") is None:
+            profile["academic_year"] = profile.pop("year")
+        else:
+            profile.pop("year", None)
+        # Coerce academic_year to string for consistency if provided as int.
+        if profile.get("academic_year") is not None:
+            profile["academic_year"] = str(profile["academic_year"]).strip()
         profile["user_id"] = user_id
         profile["role"] = "student"
         # Ensure progressive profile fields present
