@@ -1,26 +1,89 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import JSONResponse, PlainTextResponse
+from core.metrics import render_prometheus
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import get_settings
+from core.logging_config import configure_logging
+import logging, time, uuid
 
 from routers.registration.router import router as registration_router
 from routers.auth.router import router as auth_router
 from routers.auth.confirmation_router import router as confirmation_router
 from routers.profile.router import router as profile_router
 
+configure_logging()
+logger = logging.getLogger("api")
 settings = get_settings()
 app = FastAPI(title="Gibi Gubae API")
-app.add_middleware(
-    CORSMiddleware,
+app.add_middleware(CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def request_logger(request: Request, call_next):
+    start = time.time()
+    rid = str(uuid.uuid4())
+    request.state.request_id = rid
+    try:
+        response = await call_next(request)
+        return response
+    finally:
+        dur_ms = int((time.time()-start)*1000)
+        logger.info(
+            "request",
+            extra={
+                "extra": {
+                    "request_id": rid,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "status": getattr(getattr(request, 'response', None), 'status_code', None),
+                    "duration_ms": dur_ms,
+                }
+            },
+        )
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    rid = getattr(request.state, "request_id", None)
+    logger.exception("unhandled", extra={"extra": {"request_id": rid}})
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "internal_server_error",
+                "message": "An unexpected error occurred.",
+            },
+            "request_id": rid,
+        },
+    )
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):  # type: ignore[override]
+    rid = getattr(request.state, "request_id", None)
+    # Keep original status & message; wrap in uniform envelope
+    logger.info("http_error", extra={"extra": {"request_id": rid, "status_code": exc.status_code, "detail": exc.detail}})
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": {
+                "code": str(exc.status_code),
+                "message": exc.detail if isinstance(exc.detail, str) else str(exc.detail),
+            },
+            "request_id": rid,
+        },
+    )
+
 
 @app.get("/health", tags=["System"])  # lightweight liveness check
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": "1.0.0"}
+
+@app.get("/metrics", tags=["System"], include_in_schema=False)
+def metrics():
+    return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4")
 
 app.include_router(registration_router)
 app.include_router(auth_router)
