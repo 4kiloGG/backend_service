@@ -39,15 +39,14 @@ class ProfileService:
             self.supabase.table("students")
             .update(updates)
             .eq("user_id", user_id)
-            .select("*")
-            .single()
             .execute()
         )
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
             raise ValueError(msg)
-        row = _get(resp, "data")
+        # Some versions of supabase-py may not return updated row; refetch explicitly
+        row = self._fetch_row(user_id)
         return row, self.is_complete(row) if row else False
 
     @staticmethod
