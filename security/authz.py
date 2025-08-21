@@ -46,9 +46,14 @@ def _get_role_for_user(user_id: str) -> str:
         return cached[0]
     inc("authz_role_cache_miss_total")
     sb = get_supabase_client()
-    resp = sb.table("students").select("role").eq("id", user_id).single().execute()
-    inc("authz_role_db_fetch_total")
-    role = (resp.data or {}).get("role") if resp.data else None
+    try:
+        # Query by user_id (auth user id), not primary key id.
+        resp = sb.table("students").select("role").eq("user_id", user_id).single().execute()
+        inc("authz_role_db_fetch_total")
+        role = (resp.data or {}).get("role") if resp.data else None
+    except Exception:
+        # Missing row (PGRST116) or other error -> treat as no profile
+        role = "student"
     if not role:
         raise HTTPException(status_code=403, detail="profile_required")
     if role not in VALID_ROLES:
