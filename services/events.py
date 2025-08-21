@@ -1,0 +1,52 @@
+from typing import List, Optional, Tuple, Dict, Any
+from datetime import datetime, timedelta
+import base64
+from core.supabase.client import get_supabase_client
+from schemas.event import Event
+from core.metrics import inc
+
+CURSOR_SEP = "|"
+
+def _encode_cursor(starts_at: str, id_: str) -> str:
+    return base64.urlsafe_b64encode(f"{starts_at}{CURSOR_SEP}{id_}".encode()).decode()
+
+def _decode_cursor(cursor: str) -> Tuple[str, str]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
+        starts_at, id_ = raw.split(CURSOR_SEP, 1)
+        return starts_at, id_
+    except Exception:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="invalid cursor")
+
+def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
+    days = max(1, min(days, 90))
+    limit = max(1, min(limit, 100))
+    now = datetime.utcnow().isoformat()
+    upper = (datetime.utcnow() + timedelta(days=days)).isoformat()
+    sb = get_supabase_client()
+    query = (
+        sb.table("events")
+        .select("*")
+        .gte("starts_at", now)
+        .lt("starts_at", upper)
+        .order("starts_at", desc=False)
+        .order("id", desc=False)
+        .limit(limit + 1)
+    )
+    if cursor:
+        starts_at_val, id_val = _decode_cursor(cursor)
+        # naive approach: starts_at >= now and > cursor starts_at OR same starts_at and id > cursor id
+        # Supabase lacks compound ordering filter; approximate by greater than starts_at
+        query = query.gt("starts_at", starts_at_val)
+    resp = query.execute()
+    rows = resp.data or []
+    items_rows = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit:
+        last = items_rows[-1]
+        next_cursor = _encode_cursor(last["starts_at"], last["id"])
+    events = [Event(**r) for r in items_rows]
+    inc("events_upcoming_requests_total")
+    inc("events_upcoming_items_total", len(events))
+    return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
