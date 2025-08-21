@@ -36,3 +36,23 @@ def test_create_invalid_title():
     payload = {"title": "", "body": "abc"}
     r = client.post('/announcements', json=payload)
     assert r.status_code == 422  # Pydantic validation should trigger
+
+
+def test_create_with_tags_and_validation():
+    title = f"Tagged Announcement {uuid.uuid4()}"
+    payload = {"title": title, "body": "Has tags", "tags": ["News", "Update", "update"]}
+    cr = client.post('/announcements', json=payload)
+    assert cr.status_code == 200, cr.text
+    created = cr.json()
+    # duplicates should collapse & lowercase
+    assert sorted(created['tags']) == ["news", "update"]
+
+    # invalid too many tags
+    bad_payload = {"title": "X", "body": "B", "tags": ["a1","b2","c3","d4","e5","f6","g7"]}
+    r2 = client.post('/announcements', json=bad_payload)
+    assert r2.status_code == 422
+
+    # invalid character
+    bad_char = {"title": "Y", "body": "B", "tags": ["ok", "bad*"]}
+    r3 = client.post('/announcements', json=bad_char)
+    assert r3.status_code == 422
