@@ -83,6 +83,40 @@ Click "Manual Deploy" > "Clear build cache & deploy" if requirements changed.
 ### Custom Domain
 Add domain in Render settings; point DNS CNAME to Render-provided target; wait for certificate provisioning.
 
+
+## Database Migrations & Seeding (Announcements/Events)
+
+### Local Workflow
+1. Install Docker and Supabase CLI (`npm install -g supabase`).
+2. In project root, run:
+	```powershell
+	supabase init
+	supabase start
+	```
+3. Place migration SQL files in `supabase/migrations/`.
+4. Apply all migrations locally:
+	```powershell
+	supabase db reset
+	```
+5. (Optional) Seed dev data:
+	```powershell
+	psql < supabase/seeds/seed_announcements_events.sql
+	```
+
+### Production Workflow
+1. Ensure you are logged in to the correct Supabase account/project in CLI.
+2. Apply migrations to prod:
+	```powershell
+	supabase db push
+	```
+	Or upload SQL via Supabase dashboard if CLI is not available.
+3. (Optional) Manually apply seed file in prod only if needed (not recommended for real data).
+
+### Migration Files
+- `supabase/migrations/20250821_announce.sql` – announcements table
+- `supabase/migrations/20250821_events.sql` – events table
+- `supabase/seeds/seed_announcements_events.sql` – dev/test seed data
+
 ## Project Structure
 ```
 core/          # config, supabase client, middleware
@@ -91,6 +125,7 @@ services/      # business logic orchestrating external calls
 schemas/       # Pydantic models
 utils/         # helpers/utilities
 tests/         # pytest test modules
+supabase/      # migrations & seeds (see above)
 ```
 
 ## Health Check
