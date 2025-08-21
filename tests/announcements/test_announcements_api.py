@@ -18,7 +18,8 @@ def seed_admin():
         "user_id": "aaaaaaaa-0000-0000-0000-000000000999",
         "role": "admin",
         "first_name": "Admin",
-        "last_name": "User"
+        "last_name": "User",
+        "email": "admin.test@example.com"
     }).execute()
 
 def _auth():
