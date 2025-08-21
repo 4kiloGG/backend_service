@@ -10,6 +10,7 @@ from routers.registration.router import router as registration_router
 from routers.auth.router import router as auth_router
 from routers.auth.confirmation_router import router as confirmation_router
 from routers.profile.router import router as profile_router
+from routers.announcements.announcements_router import router as announcements_router
 
 configure_logging()
 logger = logging.getLogger("api")
@@ -89,3 +90,4 @@ app.include_router(registration_router)
 app.include_router(auth_router)
 app.include_router(confirmation_router)
 app.include_router(profile_router)
+app.include_router(announcements_router)
