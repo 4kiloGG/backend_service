@@ -3,6 +3,18 @@ from fastapi.testclient import TestClient
 from backend.main import app
 from datetime import datetime, timedelta
 from core.supabase.client import get_supabase_client
+import pytest
+
+@pytest.fixture(scope="module", autouse=True)
+def seed_admin_for_events():
+    sb = get_supabase_client()
+    sb.table("students").upsert({
+        "id": "88888888-0000-0000-0000-000000000888",
+        "user_id": "bbbbbbbb-0000-0000-0000-000000000888",
+        "role": "admin",
+        "first_name": "Admin",
+        "last_name": "Evt"
+    }).execute()
 
 client = TestClient(app)
 
