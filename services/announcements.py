@@ -25,10 +25,14 @@ def _decode_cursor(cursor: str) -> Tuple[str, str]:
     except Exception:
         raise HTTPException(status_code=400, detail="invalid cursor")
 
-def list_announcements(limit: int = 20, cursor: Optional[str] = None) -> AnnouncementListResponse:
+def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
     query = sb.table("announcements").select("id,title,tags,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
+    if tag:
+        # simple filter: tag contained in tags array (case-insensitive by lowering input)
+        tag_lc = tag.lower().strip()
+        query = query.contains("tags", [tag_lc])
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
