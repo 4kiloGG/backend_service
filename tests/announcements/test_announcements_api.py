@@ -56,3 +56,15 @@ def test_create_with_tags_and_validation():
     bad_char = {"title": "Y", "body": "B", "tags": ["ok", "bad*"]}
     r3 = client.post('/announcements', json=bad_char)
     assert r3.status_code == 422
+
+
+def test_filter_by_tag():
+    # Create two announcements with distinct tags
+    import uuid
+    tag_unique = f"tag{uuid.uuid4().hex[:6]}"
+    client.post('/announcements', json={"title": f"A {tag_unique}", "body": "X", "tags": [tag_unique, "shared"]})
+    client.post('/announcements', json={"title": "B other", "body": "Y", "tags": ["other", "shared"]})
+    r = client.get(f'/announcements?tag={tag_unique}')
+    assert r.status_code == 200
+    data = r.json()
+    assert all(tag_unique in (item.get('tags') or []) for item in data['items'])
