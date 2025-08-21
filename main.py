@@ -12,6 +12,7 @@ from routers.auth.confirmation_router import router as confirmation_router
 from routers.profile.router import router as profile_router
 from routers.announcements.announcements_router import router as announcements_router
 from routers.events.events_router import router as events_router
+from middleware.audit import AuditLogMiddleware
 
 configure_logging()
 logger = logging.getLogger("api")
@@ -23,6 +24,7 @@ app.add_middleware(CORSMiddleware,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(AuditLogMiddleware)
 
 @app.middleware("http")
 async def request_logger(request: Request, call_next):
