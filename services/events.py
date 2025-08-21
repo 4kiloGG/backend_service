@@ -2,7 +2,7 @@ from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime, timedelta
 import base64
 from core.supabase.client import get_supabase_client
-from schemas.event import Event
+from schemas.event import Event, EventCreate, EventUpdate
 from core.metrics import inc
 
 CURSOR_SEP = "|"
@@ -50,3 +50,26 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
     inc("events_upcoming_requests_total")
     inc("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
+
+def create_event(payload: EventCreate) -> Event:
+    sb = get_supabase_client()
+    insert_data = payload.model_dump()
+    resp = sb.table("events").insert(insert_data).select("*").single().execute()
+    if not resp.data:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail="failed_to_create_event")
+    inc("events_create_total")
+    return Event(**resp.data)
+
+def update_event(event_id: str, payload: EventUpdate) -> Event:
+    sb = get_supabase_client()
+    update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update_data:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="no_fields_to_update")
+    resp = sb.table("events").update(update_data).eq("id", event_id).select("*").single().execute()
+    if not resp.data:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="event_not_found")
+    inc("events_update_total")
+    return Event(**resp.data)
