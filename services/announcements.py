@@ -28,7 +28,7 @@ def _decode_cursor(cursor: str) -> Tuple[str, str]:
 def list_announcements(limit: int = 20, cursor: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("announcements").select("id,title,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
+    query = sb.table("announcements").select("id,title,tags,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
@@ -58,9 +58,14 @@ def get_announcement(id_: str) -> Announcement:
 def create_announcement(payload: AnnouncementCreate) -> Announcement:
     sb = get_supabase_client()
     insert_data = payload.model_dump()
+    # If tags omitted, store empty list (avoid nulls)
+    if insert_data.get("tags") is None:
+        insert_data["tags"] = []
     resp = sb.table("announcements").insert(insert_data).select("*").single().execute()
     if not resp.data:
         inc("announcement_create_error")
         raise HTTPException(status_code=500, detail="failed to create announcement")
+    if insert_data.get("tags"):
+        inc("announcement_create_with_tags_total")
     inc("announcement_create_total")
     return Announcement(**resp.data)
