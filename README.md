@@ -135,3 +135,41 @@ GET /health returns `{ "status": "ok" }` used by Fly and uptime monitors.
 - Centralized config in `core/config.py` (Pydantic Settings) replaces scattered dotenv loads.
 - Use service role key **only** on server (never expose to clients).
 - Add new env vars in `Settings` class for validation.
+
+## Announcements & Events API (CRUD Summary)
+Announcements endpoints:
+```
+GET  /announcements/                # Paginated list (cursor)
+GET  /announcements/{id}            # Fetch single
+POST /announcements/                # Create (admin)
+PUT  /announcements/{id}            # Partial update (admin) – behaves like PATCH (only provided fields updated)
+DELETE /announcements/{id}          # Delete (admin)
+```
+Events endpoints:
+```
+GET  /events/upcoming               # Paginated upcoming events
+POST /events/                       # Create (admin)
+PUT  /events/{id}                   # Update (admin)
+```
+
+### Partial Update Semantics
+Although we expose a `PUT` for announcements updates, the service performs a partial update (only provided fields are modified). This is intentional to reduce payload verbosity; future iteration may add a formal `PATCH` alias. Documented here to avoid confusion.
+
+### Tags Normalization
+Announcement tags are lowercased and trimmed on both create and update. Updating tags replaces the entire tag list with the provided array.
+
+### Metrics Added
+```
+announcement_update_total
+announcement_update_not_found
+announcement_update_error
+announcement_delete_total
+announcement_delete_not_found
+announcement_delete_error
+```
+Use `/metrics` to scrape Prometheus-format counters.
+
+## Changelog (Excerpt)
+| Date | Change |
+|------|--------|
+| 2025-08-22 | Added announcement update/delete endpoints with admin auth & metrics; clarified partial update semantics. |

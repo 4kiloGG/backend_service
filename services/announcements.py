@@ -8,6 +8,7 @@ from schemas.announcement import (
     AnnouncementSummary,
     AnnouncementCreate,
     AnnouncementListResponse,
+    AnnouncementUpdate,
 )
 from core.metrics import inc
 
@@ -73,3 +74,36 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
         inc("announcement_create_with_tags_total")
     inc("announcement_create_total")
     return Announcement(**resp.data)
+
+def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
+    sb = get_supabase_client()
+    update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update_data:
+        raise HTTPException(status_code=400, detail="no fields to update")
+    if "tags" in update_data and update_data["tags"] is None:
+        update_data["tags"] = []
+    update_data["updated_at"] = datetime.utcnow().isoformat()
+    try:
+        resp = sb.table("announcements").update(update_data).eq("id", id_).select("*").single().execute()
+    except Exception:
+        inc("announcement_update_error")
+        raise HTTPException(status_code=500, detail="failed to update announcement")
+    if not resp.data:
+        inc("announcement_update_not_found")
+        raise HTTPException(status_code=404, detail="announcement not found")
+    inc("announcement_update_total")
+    return Announcement(**resp.data)
+
+def delete_announcement(id_: str) -> None:
+    sb = get_supabase_client()
+    # Fetch to confirm existence first for clear 404 metrics
+    exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
+    if not exists.data:
+        inc("announcement_delete_not_found")
+        raise HTTPException(status_code=404, detail="announcement not found")
+    try:
+        sb.table("announcements").delete().eq("id", id_).execute()
+    except Exception:
+        inc("announcement_delete_error")
+        raise HTTPException(status_code=500, detail="failed to delete announcement")
+    inc("announcement_delete_total")

@@ -1,12 +1,36 @@
 import os
 import uuid
 from fastapi.testclient import TestClient
-from main import app
+from backend.main import app
+from core.supabase.client import get_supabase_client
+import pytest
 
 client = TestClient(app)
 
 # NOTE: These tests assume the announcements table exists in the connected Supabase project.
 # They are lightweight integration-style tests; for deterministic runs you may need an isolated test DB.
+
+@pytest.fixture(scope="module", autouse=True)
+def seed_admin():
+    sb = get_supabase_client()
+    sb.table("students").upsert({
+        "id": "99999999-0000-0000-0000-000000000999",
+        "user_id": "aaaaaaaa-0000-0000-0000-000000000999",
+        "role": "admin",
+        "first_name": "Admin",
+        "last_name": "User"
+    }).execute()
+
+def _auth():
+    return {"Authorization": "Bearer tok-admin-test"}
+
+@pytest.fixture(autouse=True)
+def patch_jwt(monkeypatch):
+    from utils import jwt as jwt_module
+    def fake_extract(token: str):
+        return "99999999-0000-0000-0000-000000000999"
+    monkeypatch.setattr(jwt_module, "extract_user_id", fake_extract)
+    yield
 
 def test_list_announcements_basic():
     r = client.get('/announcements?limit=5')
@@ -19,7 +43,7 @@ def test_list_announcements_basic():
 def test_create_and_get_announcement():
     title = f"Test Announcement {uuid.uuid4()}"
     payload = {"title": title, "body": "Body text"}
-    cr = client.post('/announcements', json=payload)
+    cr = client.post('/announcements/', json=payload, headers=_auth())
     assert cr.status_code == 200, cr.text
     created = cr.json()
     assert created['title'] == title
@@ -34,14 +58,14 @@ def test_create_and_get_announcement():
 
 def test_create_invalid_title():
     payload = {"title": "", "body": "abc"}
-    r = client.post('/announcements', json=payload)
+    r = client.post('/announcements/', json=payload, headers=_auth())
     assert r.status_code == 422  # Pydantic validation should trigger
 
 
 def test_create_with_tags_and_validation():
     title = f"Tagged Announcement {uuid.uuid4()}"
     payload = {"title": title, "body": "Has tags", "tags": ["News", "Update", "update"]}
-    cr = client.post('/announcements', json=payload)
+    cr = client.post('/announcements/', json=payload, headers=_auth())
     assert cr.status_code == 200, cr.text
     created = cr.json()
     # duplicates should collapse & lowercase
@@ -62,8 +86,8 @@ def test_filter_by_tag():
     # Create two announcements with distinct tags
     import uuid
     tag_unique = f"tag{uuid.uuid4().hex[:6]}"
-    client.post('/announcements', json={"title": f"A {tag_unique}", "body": "X", "tags": [tag_unique, "shared"]})
-    client.post('/announcements', json={"title": "B other", "body": "Y", "tags": ["other", "shared"]})
+    client.post('/announcements/', json={"title": f"A {tag_unique}", "body": "X", "tags": [tag_unique, "shared"]}, headers=_auth())
+    client.post('/announcements/', json={"title": "B other", "body": "Y", "tags": ["other", "shared"]}, headers=_auth())
     r = client.get(f'/announcements?tag={tag_unique}')
     assert r.status_code == 200
     data = r.json()

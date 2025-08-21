@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 	supabase_service_role_key: str = Field(..., alias="SUPABASE_SERVICE_ROLE_KEY")
 	allowed_origins: List[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8081", "http://localhost:8000"])
 	environment: str = Field("development", alias="ENV")
+	enable_authz: bool = Field(True, alias="ENABLE_AUTHZ")
 
 	class Config:
 		env_file = ".env"

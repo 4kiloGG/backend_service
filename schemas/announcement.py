@@ -57,3 +57,15 @@ class AnnouncementCreate(BaseModel):
 class AnnouncementListResponse(BaseModel):
 	items: List[AnnouncementSummary]
 	next_cursor: Optional[str] = None
+
+class AnnouncementUpdate(BaseModel):
+	title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+	body: Optional[str] = Field(default=None, min_length=1, max_length=2000)
+	tags: Optional[List[str]] = None
+
+	@field_validator("tags")
+	@classmethod
+	def validate_tags(cls, v: Optional[List[str]]):  # reuse logic
+		if v is None:
+			return v
+		return AnnouncementCreate.validate_tags(v)  # type: ignore
