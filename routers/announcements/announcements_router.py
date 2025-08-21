@@ -14,8 +14,8 @@ from services.announcements import (
 router = APIRouter(prefix="/announcements", tags=["Announcements"])
 
 @router.get("/", response_model=AnnouncementListResponse)
-def list_route(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = None):
-	return list_announcements(limit=limit, cursor=cursor)
+def list_route(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = None, tag: Optional[str] = Query(None, description="Filter by single tag")):
+	return list_announcements(limit=limit, cursor=cursor, tag=tag)
 
 @router.get("/{announcement_id}", response_model=Announcement)
 def get_route(announcement_id: str):
