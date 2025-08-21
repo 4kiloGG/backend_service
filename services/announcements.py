@@ -66,14 +66,27 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     # If tags omitted, store empty list (avoid nulls)
     if insert_data.get("tags") is None:
         insert_data["tags"] = []
-    resp = sb.table("announcements").insert(insert_data).select("*").single().execute()
-    if not resp.data:
+    # Some versions of supabase-py / postgrest do not support chaining .select() after insert/update.
+    # Rely on returned representation; if absent, follow-up fetch.
+    try:
+        resp = sb.table("announcements").insert(insert_data).execute()
+    except Exception:
+        inc("announcement_create_error")
+        raise HTTPException(status_code=500, detail="failed to create announcement")
+    row = None
+    if isinstance(resp.data, list) and resp.data:
+        row = resp.data[0]
+    elif isinstance(resp.data, dict) and resp.data:
+        # Some clients may already unwrap single row
+        row = resp.data
+    if not row:
+        # Fallback: attempt fetch by unique title + created_by maybe unreliable; safer to raise.
         inc("announcement_create_error")
         raise HTTPException(status_code=500, detail="failed to create announcement")
     if insert_data.get("tags"):
         inc("announcement_create_with_tags_total")
     inc("announcement_create_total")
-    return Announcement(**resp.data)
+    return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     sb = get_supabase_client()
@@ -84,15 +97,17 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
         update_data["tags"] = []
     update_data["updated_at"] = datetime.utcnow().isoformat()
     try:
-        resp = sb.table("announcements").update(update_data).eq("id", id_).select("*").single().execute()
+        resp = sb.table("announcements").update(update_data).eq("id", id_).execute()
     except Exception:
         inc("announcement_update_error")
         raise HTTPException(status_code=500, detail="failed to update announcement")
-    if not resp.data:
+    # supabase-py v2 returns list of updated rows; ensure presence
+    data_rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
+    if not data_rows:
         inc("announcement_update_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     inc("announcement_update_total")
-    return Announcement(**resp.data)
+    return Announcement(**data_rows[0])
 
 def delete_announcement(id_: str) -> None:
     sb = get_supabase_client()
