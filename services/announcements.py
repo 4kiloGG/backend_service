@@ -29,7 +29,7 @@ def _decode_cursor(cursor: str) -> Tuple[str, str]:
 def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("announcements").select("id,title,tags,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
+    query = sb.table("announcements").select("id,title,tags,image_path,image_alt,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
     if tag:
         # simple filter: tag contained in tags array (case-insensitive by lowering input)
         tag_lc = tag.lower().strip()
@@ -85,6 +85,8 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
         raise HTTPException(status_code=500, detail="failed to create announcement")
     if insert_data.get("tags"):
         inc("announcement_create_with_tags_total")
+    if insert_data.get("image_path"):
+        inc("announcement_create_with_image_total")
     inc("announcement_create_total")
     return Announcement(**row)
 
@@ -93,8 +95,10 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
         raise HTTPException(status_code=400, detail="no fields to update")
-    if "tags" in update_data and update_data["tags"] is None:
-        update_data["tags"] = []
+    # Normalize tags: if provided as empty list or None treat as []
+    if "tags" in update_data:
+        if update_data["tags"] in (None, []):
+            update_data["tags"] = []
     update_data["updated_at"] = datetime.utcnow().isoformat()
     try:
         resp = sb.table("announcements").update(update_data).eq("id", id_).execute()
@@ -107,6 +111,8 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
         inc("announcement_update_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     inc("announcement_update_total")
+    if update_data.get("image_path"):
+        inc("announcement_update_with_image_total")
     return Announcement(**data_rows[0])
 
 def delete_announcement(id_: str) -> None:

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 	allowed_origins: List[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8081", "http://localhost:8000"])
 	environment: str = Field("development", alias="ENV")
 	enable_authz: bool = Field(True, alias="ENABLE_AUTHZ")
+	media_bucket: str = Field("media", alias="MEDIA_BUCKET")
 
 	class Config:
 		env_file = ".env"

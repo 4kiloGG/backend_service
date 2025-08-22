@@ -9,6 +9,8 @@ class Event(BaseModel):
     starts_at: datetime
     ends_at: Optional[datetime]
     location: Optional[str]
+    image_path: Optional[str] = None
+    image_alt: Optional[str] = None
     created_at: datetime
 
 class EventCreate(BaseModel):
@@ -17,6 +19,8 @@ class EventCreate(BaseModel):
     starts_at: datetime
     ends_at: Optional[datetime] = None
     location: Optional[str] = None
+    image_path: Optional[str] = None
+    image_alt: Optional[str] = None
 
     @field_validator("ends_at")
     @classmethod
@@ -30,3 +34,5 @@ class EventUpdate(BaseModel):
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     location: Optional[str] = None
+    image_path: Optional[str] = None
+    image_alt: Optional[str] = None

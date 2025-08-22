@@ -54,12 +54,23 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
 def create_event(payload: EventCreate) -> Event:
     sb = get_supabase_client()
     insert_data = payload.model_dump()
-    resp = sb.table("events").insert(insert_data).select("*").single().execute()
-    if not resp.data:
+    try:
+        resp = sb.table("events").insert(insert_data).execute()
+    except Exception:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail="failed_to_create_event")
+    row = None
+    if isinstance(resp.data, list) and resp.data:
+        row = resp.data[0]
+    elif isinstance(resp.data, dict) and resp.data:
+        row = resp.data
+    if not row:
         from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="failed_to_create_event")
     inc("events_create_total")
-    return Event(**resp.data)
+    if insert_data.get("image_path"):
+        inc("events_create_with_image_total")
+    return Event(**row)
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
     sb = get_supabase_client()
@@ -67,9 +78,16 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     if not update_data:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="no_fields_to_update")
-    resp = sb.table("events").update(update_data).eq("id", event_id).select("*").single().execute()
-    if not resp.data:
+    try:
+        resp = sb.table("events").update(update_data).eq("id", event_id).execute()
+    except Exception:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail="failed_to_update_event")
+    rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
+    if not rows:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="event_not_found")
     inc("events_update_total")
-    return Event(**resp.data)
+    if update_data.get("image_path"):
+        inc("events_update_with_image_total")
+    return Event(**rows[0])
