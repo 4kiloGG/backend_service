@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Query
 from pydantic import BaseModel, Field
 from security.authz import require_role
 from services.media import validate_mime, build_media_url
@@ -11,12 +11,16 @@ router = APIRouter(prefix="/media", tags=["Media"])
 
 class UploadResponse(BaseModel):
     path: str
-    public_url: str | None
+    url: str | None
     content_type: str
     size: int
 
 @router.post("/upload", response_model=UploadResponse, dependencies=[Depends(require_role("admin"))])
-async def upload_media(entity: str = Field(pattern="^(announcement|event)$"), entity_id: str | None = None, file: UploadFile = File(...)):
+async def upload_media(
+    entity: str = Query("announcement", pattern="^(announcement|event)$"),
+    entity_id: str | None = Query(None),
+    file: UploadFile = File(...),
+):
     # Validate
     validate_mime(file.content_type or "")
     if file.size and file.size > 1_500_000:  # ~1.5MB guard
@@ -44,4 +48,4 @@ async def upload_media(entity: str = Field(pattern="^(announcement|event)$"), en
     public_url = build_media_url(relative_path)
     size = len(data)
     inc("media_upload_success_total")
-    return UploadResponse(path=relative_path, public_url=public_url, content_type=file.content_type or "image/jpeg", size=size)
+    return UploadResponse(path=relative_path, url=public_url, content_type=file.content_type or "image/jpeg", size=size)
