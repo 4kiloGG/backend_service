@@ -29,7 +29,8 @@ def _auth():
 def patch_jwt(monkeypatch):
     from utils import jwt as jwt_module
     def fake_extract(token: str):
-        return "99999999-0000-0000-0000-000000000999"
+        # Return the students.user_id value to satisfy role lookup
+        return "aaaaaaaa-0000-0000-0000-000000000999"
     monkeypatch.setattr(jwt_module, "extract_user_id", fake_extract)
     yield
 
