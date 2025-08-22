@@ -10,6 +10,7 @@ from schemas.announcement import (
     AnnouncementListResponse,
     AnnouncementUpdate,
 )
+from services.media import build_media_url
 from core.metrics import inc
 
 CURSOR_SEPARATOR = "|"
@@ -43,7 +44,11 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     resp = query.execute()
     data = resp.data or []
     # If we only did lt(created_at, val) we may miss same-timestamp older ids; acceptable for now.
-    items = [AnnouncementSummary(**row) for row in data[:limit]]
+    items: List[AnnouncementSummary] = []
+    for row in data[:limit]:
+        if row.get("image_path") and not row.get("image_url"):
+            row["image_url"] = build_media_url(row.get("image_path"))
+        items.append(AnnouncementSummary(**row))
     next_cursor = None
     if len(data) > limit:
         last = data[limit - 1]
@@ -58,7 +63,10 @@ def get_announcement(id_: str) -> Announcement:
         inc("announcement_get_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     inc("announcement_get_total")
-    return Announcement(**resp.data)
+    row = resp.data
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Announcement(**row)
 
 def create_announcement(payload: AnnouncementCreate) -> Announcement:
     sb = get_supabase_client()
@@ -88,6 +96,8 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     if insert_data.get("image_path"):
         inc("announcement_create_with_image_total")
     inc("announcement_create_total")
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
     return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
@@ -113,7 +123,10 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     inc("announcement_update_total")
     if update_data.get("image_path"):
         inc("announcement_update_with_image_total")
-    return Announcement(**data_rows[0])
+    row = data_rows[0]
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Announcement(**row)
 
 def delete_announcement(id_: str) -> None:
     sb = get_supabase_client()

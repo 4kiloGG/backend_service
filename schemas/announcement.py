@@ -18,6 +18,7 @@ class Announcement(BaseModel):
 	created_by: Optional[str] = None
 	image_path: Optional[str] = None
 	image_alt: Optional[str] = None
+	image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
 	created_at: datetime
 	updated_at: datetime
 
@@ -27,6 +28,7 @@ class AnnouncementSummary(BaseModel):
 	tags: List[str] = []
 	image_path: Optional[str] = None
 	image_alt: Optional[str] = None
+	image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
 	created_at: datetime
 
 class AnnouncementCreate(BaseModel):
