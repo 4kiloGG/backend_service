@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 import base64
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
+from services.media import build_media_url
 from core.metrics import inc
 
 CURSOR_SEP = "|"
@@ -46,6 +47,10 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
     if len(rows) > limit:
         last = items_rows[-1]
         next_cursor = _encode_cursor(last["starts_at"], last["id"])
+    # Enrich with image_url if image_path present
+    for row in items_rows:
+        if row.get("image_path") and not row.get("image_url"):
+            row["image_url"] = build_media_url(row.get("image_path"))
     events = [Event(**r) for r in items_rows]
     inc("events_upcoming_requests_total")
     inc("events_upcoming_items_total", len(events))
@@ -70,6 +75,8 @@ def create_event(payload: EventCreate) -> Event:
     inc("events_create_total")
     if insert_data.get("image_path"):
         inc("events_create_with_image_total")
+    if row.get("image_path") and not row.get("image_url"):
+        row["image_url"] = build_media_url(row.get("image_path"))
     return Event(**row)
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
@@ -90,4 +97,7 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     inc("events_update_total")
     if update_data.get("image_path"):
         inc("events_update_with_image_total")
-    return Event(**rows[0])
+    row = rows[0]
+    if row.get("image_path") and not row.get("image_url"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Event(**row)
