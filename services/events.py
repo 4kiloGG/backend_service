@@ -1,10 +1,13 @@
 from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime, timedelta
 import base64
+import logging
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
 from core.metrics import inc
+
+logger = logging.getLogger("events")
 
 CURSOR_SEP = "|"
 
@@ -56,12 +59,23 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
     inc("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
 
+def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
+    """Convert datetime objects to ISO strings (UTC) for persistence."""
+    out = dict(data)
+    for k in ("starts_at", "ends_at"):
+        v = out.get(k)
+        if isinstance(v, datetime):
+            # Ensure naive UTC iso (DB column likely timestamptz; Supabase handles parsing)
+            out[k] = v.isoformat()
+    return out
+
 def create_event(payload: EventCreate) -> Event:
     sb = get_supabase_client()
-    insert_data = payload.model_dump()
+    insert_data = _serialize_dates(payload.model_dump())
     try:
         resp = sb.table("events").insert(insert_data).execute()
-    except Exception:
+    except Exception as e:
+        logger.exception("create_event_failed", extra={"payload_keys": list(insert_data.keys())})
         from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="failed_to_create_event")
     row = None
@@ -81,13 +95,16 @@ def create_event(payload: EventCreate) -> Event:
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
     sb = get_supabase_client()
-    update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
-    if not update_data:
+    update_data_raw = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not update_data_raw:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    update_data_raw["updated_at"] = datetime.utcnow().isoformat()
+    update_data = _serialize_dates(update_data_raw)
     try:
         resp = sb.table("events").update(update_data).eq("id", event_id).execute()
-    except Exception:
+    except Exception as e:
+        logger.exception("update_event_failed", extra={"event_id": event_id, "payload_keys": list(update_data.keys())})
         from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="failed_to_update_event")
     rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
