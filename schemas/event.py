@@ -1,4 +1,4 @@
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, Field
 from typing import Optional
 from datetime import datetime
 
@@ -11,6 +11,7 @@ class Event(BaseModel):
     location: Optional[str]
     image_path: Optional[str] = None
     image_alt: Optional[str] = None
+    image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
     created_at: datetime
 
 class EventCreate(BaseModel):
