@@ -15,6 +15,8 @@ class UploadResponse(BaseModel):
     url: str | None
     content_type: str
     size: int
+    entity: str
+    entity_id: str
 
 @router.post("/upload", response_model=UploadResponse, dependencies=[Depends(require_role("admin"))])
 async def upload_media(
@@ -31,7 +33,7 @@ async def upload_media(
     size = len(data)
     if size == 0:
         raise HTTPException(status_code=400, detail="empty_file")
-    if size > 2_000_000:  # 2MB guard – adjustable
+    if size > 6_000_000:  # 6MB guard – adjusted per request
         raise HTTPException(status_code=400, detail="file_too_large")
     # Secondary validation using imghdr (best-effort)
     # (Optional) TODO: add Pillow-based validation if needed. For now we trust MIME and size guard.
@@ -64,4 +66,4 @@ async def upload_media(
         raise HTTPException(status_code=500, detail="upload_failed")
     public_url = build_media_url(relative_path)
     inc("media_upload_success_total")
-    return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size)
+    return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)
