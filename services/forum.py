@@ -48,10 +48,12 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
 
 def get_forum_post(post_id: str) -> ForumPost:
     sb = get_supabase_client()
-    resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).single().execute()
-    if not resp.data:
+    # Avoid .single() 406 on zero rows; use limit(1) and manual 404
+    resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
-    row = resp.data
+    row = rows[0]
     if row.get("images") is None:
         row["images"] = []
     return ForumPost(**row)
