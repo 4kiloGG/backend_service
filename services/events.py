@@ -72,6 +72,15 @@ def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
 def create_event(payload: EventCreate) -> Event:
     sb = get_supabase_client()
     insert_data = _serialize_dates(payload.model_dump())
+    # Enforce ends_at >= starts_at if both provided
+    try:
+        starts = insert_data.get("starts_at")
+        ends = insert_data.get("ends_at")
+        if starts and ends and isinstance(starts, str) and isinstance(ends, str) and ends < starts:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail="ends_at_before_starts_at")
+    except Exception:
+        pass
     try:
         resp = sb.table("events").insert(insert_data).execute()
     except Exception as e:
@@ -101,6 +110,12 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
     update_data_raw["updated_at"] = datetime.utcnow().isoformat()
     update_data = _serialize_dates(update_data_raw)
+    # If both starts_at & ends_at present ensure ordering
+    starts = update_data.get("starts_at")
+    ends = update_data.get("ends_at")
+    if starts and ends and isinstance(starts, str) and isinstance(ends, str) and ends < starts:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="ends_at_before_starts_at")
     try:
         resp = sb.table("events").update(update_data).eq("id", event_id).execute()
     except Exception as e:
