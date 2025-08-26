@@ -48,10 +48,12 @@ def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str =
 
 def get_blog_post(slug: str) -> BlogPost:
     sb = get_supabase_client()
-    resp = sb.table("blog_posts").select("*").eq("slug", slug).is_("deleted_at", None).single().execute()
-    if not resp.data:
+    # Avoid .single() because PostgREST returns 406 when zero rows which bubbles as 500.
+    resp = sb.table("blog_posts").select("*").eq("slug", slug).is_("deleted_at", None).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
         raise HTTPException(status_code=404, detail="blog_post_not_found")
-    row = resp.data
+    row = rows[0]
     if row.get("hero_image_path"):
         row["hero_image_url"] = build_media_url(row["hero_image_path"])
     if row.get("images") is None:
