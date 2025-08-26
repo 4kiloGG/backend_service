@@ -13,6 +13,8 @@ from routers.profile.router import router as profile_router
 from routers.announcements.announcements_router import router as announcements_router
 from routers.events.events_router import router as events_router
 from routers.media.media_router import router as media_router
+from routers.blog.blog_router import router as blog_router
+from routers.forum.forum_router import router as forum_router
 from middleware.audit import AuditLogMiddleware
 
 configure_logging()
@@ -97,3 +99,5 @@ app.include_router(profile_router)
 app.include_router(announcements_router)
 app.include_router(events_router)
 app.include_router(media_router)
+app.include_router(blog_router)
+app.include_router(forum_router)
