@@ -1,0 +1,14 @@
+name: Keep Render Backend Awake
+
+on:
+  schedule:
+    - cron: '*/5 * * * *' # Every 5 minutes
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /health endpoint
+        run: |
+          curl -sSf https://backend-service-0duc.onrender.com/health || echo "Backend not responding"
