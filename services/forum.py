@@ -1,3 +1,4 @@
+import uuid
 from typing import Optional, Tuple, List
 from fastapi import HTTPException
 import base64
@@ -46,9 +47,14 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
         next_cursor = _encode_cursor(last["created_at"], last["id"])
     return ForumPostListResponse(items=items, next_cursor=next_cursor)
 
+
 def get_forum_post(post_id: str) -> ForumPost:
+    # Validate UUID before querying to avoid Postgres 22P02 error
+    try:
+        uuid.UUID(post_id)
+    except Exception:
+        raise HTTPException(status_code=404, detail="forum_post_not_found")
     sb = get_supabase_client()
-    # Avoid .single() 406 on zero rows; use limit(1) and manual 404
     resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
     if not rows:
