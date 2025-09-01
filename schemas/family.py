@@ -96,3 +96,13 @@ class LeaderCandidatesResponse(BaseModel):
     mothers: List[str]
     fathers: List[str]
     apostles: List[str]
+
+class StudentSummary(BaseModel):
+    id: str
+    full_name: Optional[str] = None
+    department: Optional[str] = None
+    academic_year: Optional[str] = None
+
+class StudentsListResponse(BaseModel):
+    items: List[StudentSummary]
+    next_cursor: Optional[str] = None
