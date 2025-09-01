@@ -24,9 +24,11 @@ def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str =
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
     query = sb.table("blog_posts").select("*").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
-    # Only allow published status for public list; drafts handled by admin endpoint later
+    # status semantics: 'published' (default), 'all' (admin includes drafts)
     if status == "published":
         query = query.eq("status", "published").is_("deleted_at", None)
+    elif status == "all":
+        query = query.is_("deleted_at", None)
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         query = query.lt("created_at", created_at_val)
@@ -50,6 +52,19 @@ def get_blog_post(slug: str) -> BlogPost:
     sb = get_supabase_client()
     # Avoid .single() because PostgREST returns 406 when zero rows which bubbles as 500.
     resp = sb.table("blog_posts").select("*").eq("slug", slug).is_("deleted_at", None).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="blog_post_not_found")
+    row = rows[0]
+    if row.get("hero_image_path"):
+        row["hero_image_url"] = build_media_url(row["hero_image_path"])
+    if row.get("images") is None:
+        row["images"] = []
+    return BlogPost(**row)
+
+def get_blog_post_by_id(post_id: str) -> BlogPost:
+    sb = get_supabase_client()
+    resp = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
     if not rows:
         raise HTTPException(status_code=404, detail="blog_post_not_found")
@@ -161,3 +176,22 @@ def update_blog_post(post_id: str, payload: BlogPostUpdate, author_user_id: str,
     if row.get("images") is None:
         row["images"] = []
     return BlogPost(**row)
+
+def delete_blog_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
+    """Soft delete a blog post by setting deleted_at. Only author or admin may delete.
+    Idempotent: deleting an already deleted post yields 404 to avoid leaking existence.
+    """
+    sb = get_supabase_client()
+    current = sb.table("blog_posts").select("author_user_id, deleted_at").eq("id", post_id).limit(1).execute()
+    rows = current.data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="blog_post_not_found")
+    row = rows[0]
+    if row.get("deleted_at"):
+        raise HTTPException(status_code=404, detail="blog_post_not_found")
+    if (row.get("author_user_id") != author_user_id) and not is_admin:
+        raise HTTPException(status_code=403, detail="forbidden")
+    try:
+        sb.table("blog_posts").update({"deleted_at": datetime.utcnow().isoformat()}).eq("id", post_id).execute()
+    except Exception:
+        raise HTTPException(status_code=500, detail="blog_post_delete_failed")
