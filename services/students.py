@@ -1,0 +1,46 @@
+from typing import Optional, List, Dict, Any
+from core.supabase.client import get_supabase_client
+from schemas.family import StudentsListResponse, StudentSummary
+
+MAX_STUDENTS_PAGE_SIZE = 1000
+
+def list_students_service(
+    search: Optional[str] = None,
+    department: Optional[str] = None,
+    academic_year: Optional[str] = None,
+    limit: int = 50,
+    cursor: Optional[str] = None,
+) -> StudentsListResponse:
+    sb = get_supabase_client()
+    query = sb.table("students").select("id,first_name,last_name,department,academic_year").order("id")
+    if cursor:
+        query = query.gt("id", cursor)  # type: ignore
+    if department:
+        query = query.eq("department", department)
+    if academic_year:
+        query = query.eq("academic_year", academic_year)
+    query = query.limit(limit + 1)
+    resp = query.execute()
+    raw_rows: List[Dict[str, Any]] = resp.data or []
+    rows: List[Dict[str, Any]] = []
+    search_lc = (search or "").lower()
+    for r in raw_rows:
+        first = r.get("first_name") or ""
+        last = r.get("last_name") or ""
+        full_name = (first + " " + last).strip()
+        if search_lc:
+            haystack = " ".join([first, last, full_name]).lower()
+            if search_lc not in haystack:
+                continue
+        rows.append({
+            "id": r.get("id"),
+            "full_name": full_name or None,
+            "department": r.get("department"),
+            "academic_year": r.get("academic_year"),
+        })
+    next_cursor_val: Optional[str] = None
+    if len(rows) > limit:
+        next_cursor_val = rows[-1]["id"]
+        rows = rows[:limit]
+    summaries = [StudentSummary(**r) for r in rows]
+    return StudentsListResponse(items=summaries, next_cursor=next_cursor_val)
