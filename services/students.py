@@ -9,6 +9,7 @@ def list_students_service(
     department: Optional[str] = None,
     academic_year: Optional[str] = None,
     limit: int = 50,
+    unassigned_only: bool = False,
     cursor: Optional[str] = None,
 ) -> StudentsListResponse:
     sb = get_supabase_client()
@@ -22,6 +23,10 @@ def list_students_service(
     query = query.limit(limit + 1)
     resp = query.execute()
     raw_rows: List[Dict[str, Any]] = resp.data or []
+    assigned_ids: set[str] = set()
+    if unassigned_only and raw_rows:
+        mem_resp = sb.table("family_members").select("student_id").execute()
+        assigned_ids = {m["student_id"] for m in (mem_resp.data or [])}
     rows: List[Dict[str, Any]] = []
     search_lc = (search or "").lower()
     for r in raw_rows:
@@ -32,6 +37,8 @@ def list_students_service(
             haystack = " ".join([first, last, full_name]).lower()
             if search_lc not in haystack:
                 continue
+        if unassigned_only and r.get("id") in assigned_ids:
+            continue
         rows.append({
             "id": r.get("id"),
             "full_name": full_name or None,

@@ -14,6 +14,7 @@ def students_list_route(
     department: Optional[str] = None,
     academic_year: Optional[str] = None,
     limit: int = Query(50, ge=1, le=1000, description="Max page size 1000"),
+    unassigned_only: bool = Query(False, description="Exclude students already assigned to a family"),
     cursor: Optional[str] = None,
 ):
     return list_students_service(
@@ -21,5 +22,6 @@ def students_list_route(
         department=department,
         academic_year=academic_year,
         limit=limit,
+        unassigned_only=unassigned_only,
         cursor=cursor,
     )
