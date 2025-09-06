@@ -163,6 +163,23 @@ def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
         created_families = fam_ins.data or []
     code_to_id = {f["code"]: f["id"] for f in active_families}
     code_to_id.update({f["code"]: f["id"] for f in created_families})
+
+    # If requested, update apostle assignment for existing active families as well
+    # Preview stores fam.apostle_id as the apostle STUDENT id; map it to created apostles.id
+    if req.replace_apostles and apostle_id_map:
+        update_groups: Dict[str, List[str]] = {}
+        for fam in preview.families_preview:
+            if not fam.new_family:
+                student_apostle_id = fam.apostle_id
+                apostle_db_id = apostle_id_map.get(student_apostle_id) if student_apostle_id else None
+                if apostle_db_id:
+                    fid = code_to_id.get(fam.code)
+                    if fid:
+                        update_groups.setdefault(apostle_db_id, []).append(fid)
+        # Batch updates per apostle id
+        for apostle_db_id, fam_ids in update_groups.items():
+            if fam_ids:
+                sb.table("families").update({"apostle_id": apostle_db_id}).in_("id", fam_ids).execute()
     member_rows = []
     for fam in preview.families_preview:
         if fam.new_family:
