@@ -1,7 +1,7 @@
 """
 Family allocation logic: preview and commit allocation of new students into families.
 """
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from datetime import datetime
 import hashlib, random
 from fastapi import HTTPException
@@ -120,7 +120,7 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
 
 def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
     sb = get_supabase_client()
-    fam_resp = sb.table("families").select("id,code").eq("active", True).execute()
+    fam_resp = sb.table("families").select("id,code,apostle_id").eq("active", True).execute()
     active_families = fam_resp.data or []
     existing_active_count = len(active_families)
     expected_hash = _hash_allocation_input(req, existing_active_count)
@@ -140,73 +140,119 @@ def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
     run_id = run_resp.data[0]["id"] if run_resp.data else None
     if not run_id:
         raise HTTPException(status_code=500, detail="failed to create allocation run")
-    apostle_id_map: Dict[str,str] = {}
-    if req.replace_apostles and req.apostle_ids:
-        rows = []
-        for idx, sid in enumerate(req.apostle_ids):
-            rows.append({"student_id": sid, "label": f"Apostle {idx+1}", "shuffle_run_id": run_id})
-        ap_resp = sb.table("apostles").insert(rows).execute()
-        for r in (ap_resp.data or []):
-            apostle_id_map[r.get("student_id")] = r.get("id")
-    new_family_rows = []
-    for fam in preview.families_preview:
-        if fam.new_family:
-            new_family_rows.append({
-                "code": fam.code,
-                "name": None,
-                "shuffle_run_id": run_id,
-                "apostle_id": apostle_id_map.get(fam.apostle_id) if req.replace_apostles else None,
-            })
-    created_families = []
-    if new_family_rows:
-        fam_ins = sb.table("families").insert(new_family_rows).execute()
-        created_families = fam_ins.data or []
-    code_to_id = {f["code"]: f["id"] for f in active_families}
-    code_to_id.update({f["code"]: f["id"] for f in created_families})
 
-    # If requested, update apostle assignment for existing active families as well
-    # Preview stores fam.apostle_id as the apostle STUDENT id; map it to created apostles.id
-    if req.replace_apostles and apostle_id_map:
-        update_groups: Dict[str, List[str]] = {}
+    created_apostle_ids: List[str] = []
+    created_families: List[Dict[str, Any]] = []
+    updated_families_old_apostle: Dict[str, Optional[str]] = {}
+    inserted_member_rows: List[Dict[str, Any]] = []
+
+    try:
+        apostle_id_map: Dict[str,str] = {}
+        if req.replace_apostles and req.apostle_ids:
+            rows = []
+            for idx, sid in enumerate(req.apostle_ids):
+                rows.append({"student_id": sid, "label": f"Apostle {idx+1}", "shuffle_run_id": run_id})
+            ap_resp = sb.table("apostles").insert(rows).execute()
+            for r in (ap_resp.data or []):
+                sid = r.get("student_id"); aid = r.get("id")
+                if sid and aid:
+                    apostle_id_map[sid] = aid
+                    created_apostle_ids.append(aid)
+
+        new_family_rows = []
         for fam in preview.families_preview:
-            if not fam.new_family:
-                student_apostle_id = fam.apostle_id
-                apostle_db_id = apostle_id_map.get(student_apostle_id) if student_apostle_id else None
-                if apostle_db_id:
+            if fam.new_family:
+                new_family_rows.append({
+                    "code": fam.code,
+                    "name": None,
+                    "shuffle_run_id": run_id,
+                    "apostle_id": apostle_id_map.get(fam.apostle_id) if req.replace_apostles else None,
+                })
+        if new_family_rows:
+            fam_ins = sb.table("families").insert(new_family_rows).execute()
+            created_families = fam_ins.data or []
+
+        code_to_id = {f["code"]: f["id"] for f in active_families}
+        code_to_id.update({f["code"]: f["id"] for f in created_families})
+
+        if req.replace_apostles and apostle_id_map:
+            update_groups: Dict[str, List[str]] = {}
+            active_old_map = {f["id"]: f.get("apostle_id") for f in active_families}
+            for fam in preview.families_preview:
+                if not fam.new_family:
+                    student_apostle_id = fam.apostle_id
+                    apostle_db_id = apostle_id_map.get(student_apostle_id) if student_apostle_id else None
+                    if apostle_db_id:
+                        fid = code_to_id.get(fam.code)
+                        if fid:
+                            if fid not in updated_families_old_apostle:
+                                updated_families_old_apostle[fid] = active_old_map.get(fid)
+                            update_groups.setdefault(apostle_db_id, []).append(fid)
+            for apostle_db_id, fam_ids in update_groups.items():
+                if fam_ids:
+                    sb.table("families").update({"apostle_id": apostle_db_id}).in_("id", fam_ids).execute()
+
+        member_rows = []
+        for fam in preview.families_preview:
+            if fam.new_family:
+                fid = code_to_id[fam.code]
+                if fam.mother_id:
+                    member_rows.append({"family_id": fid, "student_id": fam.mother_id, "role": "mother", "assignment_source": "allocation"})
+                if fam.father_id:
+                    member_rows.append({"family_id": fid, "student_id": fam.father_id, "role": "father", "assignment_source": "allocation"})
+                for sid in fam.added_freshmen_ids:
+                    member_rows.append({"family_id": fid, "student_id": sid, "role": "member", "assignment_source": "allocation"})
+            else:
+                if fam.added_freshmen_ids:
                     fid = code_to_id.get(fam.code)
                     if fid:
-                        update_groups.setdefault(apostle_db_id, []).append(fid)
-        # Batch updates per apostle id
-        for apostle_db_id, fam_ids in update_groups.items():
-            if fam_ids:
-                sb.table("families").update({"apostle_id": apostle_db_id}).in_("id", fam_ids).execute()
-    member_rows = []
-    for fam in preview.families_preview:
-        if fam.new_family:
-            fid = code_to_id[fam.code]
-            if fam.mother_id:
-                member_rows.append({"family_id": fid, "student_id": fam.mother_id, "role": "mother", "assignment_source": "allocation"})
-            if fam.father_id:
-                member_rows.append({"family_id": fid, "student_id": fam.father_id, "role": "father", "assignment_source": "allocation"})
-            for sid in fam.added_freshmen_ids:
-                member_rows.append({"family_id": fid, "student_id": sid, "role": "member", "assignment_source": "allocation"})
-        else:
-            if fam.added_freshmen_ids:
-                fid = code_to_id.get(fam.code)
-                if fid:
-                    for sid in fam.added_freshmen_ids:
-                        member_rows.append({"family_id": fid, "student_id": sid, "role": "member", "assignment_source": "allocation"})
-    if member_rows:
-        fam_ids = list({row["family_id"] for row in member_rows})
-        stu_ids = list({row["student_id"] for row in member_rows})
-        existing_pairs = set()
-        if fam_ids and stu_ids:
-            mem_resp = sb.table("family_members").select("family_id,student_id").in_("family_id", fam_ids).in_("student_id", stu_ids).execute()
-            for m in (mem_resp.data or []):
-                existing_pairs.add((m["family_id"], m["student_id"]))
-        filtered_rows = [row for row in member_rows if (row["family_id"], row["student_id"]) not in existing_pairs]
-        if filtered_rows:
-            sb.table("family_members").insert(filtered_rows).execute()
+                        for sid in fam.added_freshmen_ids:
+                            member_rows.append({"family_id": fid, "student_id": sid, "role": "member", "assignment_source": "allocation"})
+        if member_rows:
+            fam_ids = list({row["family_id"] for row in member_rows})
+            stu_ids = list({row["student_id"] for row in member_rows})
+            existing_pairs = set()
+            if fam_ids and stu_ids:
+                mem_resp = sb.table("family_members").select("family_id,student_id").in_("family_id", fam_ids).in_("student_id", stu_ids).execute()
+                for m in (mem_resp.data or []):
+                    existing_pairs.add((m["family_id"], m["student_id"]))
+            filtered_rows = [row for row in member_rows if (row["family_id"], row["student_id"]) not in existing_pairs]
+            if filtered_rows:
+                sb.table("family_members").insert(filtered_rows).execute()
+                inserted_member_rows = filtered_rows
+
+    except Exception as e:
+        # Best-effort rollback
+        try:
+            for fid, old_val in updated_families_old_apostle.items():
+                sb.table("families").update({"apostle_id": old_val}).eq("id", fid).execute()
+        except Exception:
+            pass
+        try:
+            if inserted_member_rows:
+                # Remove inserted members from this attempt
+                for chunk_start in range(0, len(inserted_member_rows), 1000):
+                    chunk = inserted_member_rows[chunk_start:chunk_start+1000]
+                    for row in chunk:
+                        sb.table("family_members").delete().eq("family_id", row["family_id"]).eq("student_id", row["student_id"]).eq("role", row["role"]).execute()
+        except Exception:
+            pass
+        try:
+            if created_families:
+                sb.table("families").update({"active": False}).in_("id", [f["id"] for f in created_families]).execute()
+        except Exception:
+            pass
+        try:
+            if created_apostle_ids:
+                sb.table("apostles").delete().in_("id", created_apostle_ids).execute()
+        except Exception:
+            pass
+        try:
+            sb.table("family_shuffle_runs").update({"notes": f"rollback due to error: {str(e)}"}).eq("id", run_id).execute()
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail="allocation commit failed; rollback attempted")
+
     return {
         "run_id": run_id,
         "families_created": len(created_families),
