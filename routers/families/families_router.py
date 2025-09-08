@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from schemas.family import (
     ShufflePreviewRequest,
     ShufflePreviewResponse,
@@ -14,6 +14,14 @@ from schemas.family import (
     FamilyShuffleRun,
     LeaderCandidatesUpsertRequest,
     LeaderCandidatesResponse,
+    ApostlesListResponse,
+    CreateLeaveRequestRequest,
+    CreateLeaveRequestResponse,
+    LeaveRequestsListResponse,
+    AdminDecideLeaveRequestRequest,
+    AdminDecideLeaveRequestResponse,
+    LeaderApproveLeaveRequestRequest,
+    LeaderApproveLeaveRequestResponse,
 )
 from services.families import (
     preview_shuffle,
@@ -32,10 +40,82 @@ from services.families import (
     auto_shuffle_preview,
     auto_shuffle_commit,
 )
+from services.families.leave import (
+    create_leave_request,
+    list_leave_requests,
+    admin_decide_leave_request,
+    cancel_leave_request,
+    leader_decide_leave_request,
+)
 from security.authz import require_role, get_current_user, UserContext
+from core.supabase.client import get_supabase_client
 
 
 router = APIRouter(prefix="/families", tags=["Families"])
+
+# --- Static subpaths FIRST (avoid capture by '/{family_id}') ---
+
+@router.get("/", response_model=FamiliesListResponse)
+def families_list_route(
+    apostle_id: str | None = Query(None, description="Filter by apostle id"),
+    search: str | None = Query(None, description="Case-insensitive search over code/name"),
+):
+    return list_families(apostle_id=apostle_id, search=search)
+
+@router.get("/me", dependencies=[Depends(require_role("student", "admin"))])
+def my_family_route(user: UserContext = Depends(get_current_user)):
+    from services.families import get_family_for_user
+    return get_family_for_user(user.user_id)
+
+@router.post("/leader_candidates", response_model=LeaderCandidatesResponse, dependencies=[Depends(require_role("admin"))])
+def upsert_leader_candidates_route(payload: LeaderCandidatesUpsertRequest, user: UserContext = Depends(get_current_user)):
+    return upsert_leader_candidates(payload, submitted_by=user.user_id)
+
+@router.get("/leader_candidates", response_model=LeaderCandidatesResponse, dependencies=[Depends(require_role("admin"))])
+def get_leader_candidates_route():
+    return get_leader_candidates()
+
+@router.get("/shuffle_runs/latest", response_model=FamilyShuffleRun, dependencies=[Depends(require_role("admin"))])
+def latest_shuffle_run_route():
+    return get_latest_shuffle_run()
+
+@router.get("/shuffle_runs/{run_id}", dependencies=[Depends(require_role("admin"))])
+def shuffle_run_detail_route(run_id: str):
+    return get_shuffle_run_detail(run_id)
+
+@router.post("/shuffle_runs/{run_id}/deactivate", dependencies=[Depends(require_role("admin"))])
+def deactivate_run_route(run_id: str):
+    return deactivate_run_families(run_id)
+
+@router.get("/apostles", response_model=ApostlesListResponse, dependencies=[Depends(require_role("admin"))])
+def list_apostles_route():
+    sb = get_supabase_client()
+    resp = sb.table("apostles").select("id,label,student_id,created_at,shuffle_run_id").order("created_at", desc=True).execute()
+    return {"items": resp.data or []}
+
+# --- Leave request endpoints ---
+@router.post("/leave_requests", response_model=CreateLeaveRequestResponse, dependencies=[Depends(require_role("student","admin"))])
+def create_leave_request_route(payload: CreateLeaveRequestRequest, user: UserContext = Depends(get_current_user)):
+    return create_leave_request(user.user_id, payload.description)
+
+@router.get("/leave_requests", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_role("student","admin"))])
+def list_leave_requests_route(user: UserContext = Depends(get_current_user)):
+    # Admin sees all, student sees own
+    is_admin = user.role == "admin"
+    return list_leave_requests(admin=is_admin, user_id=user.user_id)
+
+@router.post("/leave_requests/{request_id}/admin_decide", response_model=AdminDecideLeaveRequestResponse, dependencies=[Depends(require_role("admin"))])
+def admin_decide_leave_request_route(request_id: str, payload: AdminDecideLeaveRequestRequest):
+    return admin_decide_leave_request(request_id, payload)
+
+@router.post("/leave_requests/{request_id}/cancel", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_role("student","admin"))])
+def cancel_leave_request_route(request_id: str, user: UserContext = Depends(get_current_user)):
+    return cancel_leave_request(user.user_id, request_id)
+
+@router.post("/leave_requests/{request_id}/leader_decide", response_model=LeaderApproveLeaveRequestResponse, dependencies=[Depends(require_role("student","admin"))])
+def leader_decide_leave_request_route(request_id: str, payload: LeaderApproveLeaveRequestRequest, user: UserContext = Depends(get_current_user)):
+    # Use leader path to set father_approved/mother_approved based on leader role
+    return leader_decide_leave_request(user.user_id, request_id, payload)
 
 # --- Auto-shuffle endpoints ---
 @router.post("/auto-shuffle/preview", response_model=ShufflePreviewResponse, dependencies=[Depends(require_role("admin"))])
@@ -71,22 +151,11 @@ def allocation_preview_route(payload: AllocationPreviewRequest):
 def allocation_commit_route(payload: AllocationCommitRequest, user: UserContext = Depends(get_current_user)):
     return commit_allocation(payload, executed_by_user_id=user.user_id)
 
-@router.get("/", response_model=FamiliesListResponse)
-def families_list_route():
-    return list_families()
+@router.post("/assign_new_student", response_model=AssignNewStudentResponse, dependencies=[Depends(require_role("admin"))])
+def assign_new_student_route(payload: AssignNewStudentRequest):
+    return assign_new_student(payload)
 
-"""Ordering note: define static subpaths (shuffle_runs, leader_candidates, etc.) *before* the dynamic '/{family_id}' route.
-Some FastAPI versions have exhibited matching the path parameter first when registration order is unlucky,
-leading to '/families/leader_candidates' being interpreted as a family_id. Keeping static routes earlier avoids that.
-"""
-
-@router.post("/leader_candidates", response_model=LeaderCandidatesResponse, dependencies=[Depends(require_role("admin"))])
-def upsert_leader_candidates_route(payload: LeaderCandidatesUpsertRequest, user: UserContext = Depends(get_current_user)):
-    return upsert_leader_candidates(payload, submitted_by=user.user_id)
-
-@router.get("/leader_candidates", response_model=LeaderCandidatesResponse, dependencies=[Depends(require_role("admin"))])
-def get_leader_candidates_route():
-    return get_leader_candidates()
+"""Ordering note: keep all static paths defined above. Dynamic family routes below."""
 
 @router.get("/{family_id}/members", response_model=FamilyMembersResponse)
 def family_members_route(family_id: str):
@@ -95,25 +164,4 @@ def family_members_route(family_id: str):
 @router.get("/{family_id}", response_model=FamilyResponse)
 def get_family_route(family_id: str):
     return get_family(family_id)
-
-@router.get("/shuffle_runs/latest", response_model=FamilyShuffleRun, dependencies=[Depends(require_role("admin"))])
-def latest_shuffle_run_route():
-    return get_latest_shuffle_run()
-
-@router.get("/shuffle_runs/{run_id}", dependencies=[Depends(require_role("admin"))])
-def shuffle_run_detail_route(run_id: str):
-    return get_shuffle_run_detail(run_id)
-
-@router.post("/shuffle_runs/{run_id}/deactivate", dependencies=[Depends(require_role("admin"))])
-def deactivate_run_route(run_id: str):
-    return deactivate_run_families(run_id)
-
-@router.post("/assign_new_student", response_model=AssignNewStudentResponse, dependencies=[Depends(require_role("admin"))])
-def assign_new_student_route(payload: AssignNewStudentRequest):
-    return assign_new_student(payload)
-
-@router.get("/me", dependencies=[Depends(require_role("student"))])
-def my_family_route(user: UserContext = Depends(get_current_user)):
-    from services.families import get_family_for_user
-    return get_family_for_user(user.user_id)
 

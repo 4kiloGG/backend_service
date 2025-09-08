@@ -69,5 +69,19 @@ def get_family_for_user(user_id: str) -> Dict[str, Any]:
     fam_resp = sb.table("families").select("id,code,name,created_at,active,apostle_id").eq("id", family_id).single().execute()
     if not fam_resp.data:
         return {"family": None}
-    members_resp = sb.table("family_members").select("student_id,role").eq("family_id", family_id).execute()
-    return {"family": fam_resp.data, "members": members_resp.data or []}
+    members_resp = sb.table("family_members").select("id,family_id,student_id,role,joined_at,left_at,assignment_source").eq("family_id", family_id).execute()
+    members = members_resp.data or []
+    # Enrich with student names
+    ids = list({m["student_id"] for m in members})
+    name_map: Dict[str, str] = {}
+    if ids:
+        sresp = sb.table("students").select("id,first_name,last_name").in_("id", ids).execute()  # type: ignore
+        for s in (sresp.data or []):
+            first = (s.get("first_name") or "").strip()
+            last = (s.get("last_name") or "").strip()
+            full = (first + " " + last).strip()
+            if full:
+                name_map[s["id"]] = full
+    for m in members:
+        m["student_full_name"] = name_map.get(m["student_id"])  # optional
+    return {"family": fam_resp.data, "members": members}

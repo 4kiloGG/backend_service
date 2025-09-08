@@ -8,6 +8,7 @@ class FamilyMember(BaseModel):
     id: str
     family_id: str
     student_id: str
+    student_full_name: Optional[str] = None
     role: str
     joined_at: datetime
     left_at: Optional[datetime] = None
@@ -27,6 +28,9 @@ class Apostle(BaseModel):
     label: str
     created_at: datetime
     shuffle_run_id: Optional[str] = None
+
+class ApostlesListResponse(BaseModel):
+    items: List[Apostle]
 
 class FamilyShuffleRun(BaseModel):
     id: str

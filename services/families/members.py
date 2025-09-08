@@ -1,7 +1,7 @@
 """
 Family member and CRUD operations.
 """
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import (
@@ -15,9 +15,17 @@ from schemas.family import (
     FamilyShuffleRun,
 )
 
-def list_families() -> FamiliesListResponse:
+def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None) -> FamiliesListResponse:
     sb = get_supabase_client()
-    resp = sb.table("families").select("id,code,name,created_at,active,apostle_id").order("code").execute()
+    q = sb.table("families").select("id,code,name,created_at,active,apostle_id")
+    if apostle_id:
+        q = q.eq("apostle_id", apostle_id)
+    if search:
+        s = search.strip()
+        # Server-side case-insensitive search over code or name
+        # Using PostgREST or_ syntax: column.ilike.%value%
+        q = q.or_(f"code.ilike.%{s}%,name.ilike.%{s}%")  # type: ignore[attr-defined]
+    resp = q.order("code").execute()
     rows = resp.data or []
     return FamiliesListResponse(items=[Family(**r) for r in rows])
 
@@ -32,6 +40,19 @@ def get_family_members(family_id: str) -> FamilyMembersResponse:
     sb = get_supabase_client()
     resp = sb.table("family_members").select("id,family_id,student_id,role,joined_at,left_at,assignment_source").eq("family_id", family_id).execute()
     rows = resp.data or []
+    # Enrich with student names
+    ids = list({r["student_id"] for r in rows})
+    name_map: Dict[str, str] = {}
+    if ids:
+        sresp = sb.table("students").select("id,first_name,last_name").in_("id", ids).execute()  # type: ignore
+        for s in (sresp.data or []):
+            first = (s.get("first_name") or "").strip()
+            last = (s.get("last_name") or "").strip()
+            full = (first + " " + last).strip()
+            if full:
+                name_map[s["id"]] = full
+    for r in rows:
+        r["student_full_name"] = name_map.get(r["student_id"])  # optional
     return FamilyMembersResponse(items=[FamilyMember(**r) for r in rows])
 
 def assign_new_student(req: AssignNewStudentRequest) -> AssignNewStudentResponse:
