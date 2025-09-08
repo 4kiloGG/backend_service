@@ -17,6 +17,7 @@ from routers.blog.blog_router import router as blog_router
 from routers.forum.forum_router import router as forum_router
 from routers.families.families_router import router as families_router
 from routers.students.students_router import router as students_router
+from routers.courses.courses_router import router as courses_router
 from middleware.audit import AuditLogMiddleware
 
 configure_logging()
@@ -105,3 +106,4 @@ app.include_router(blog_router)
 app.include_router(forum_router)
 app.include_router(families_router)
 app.include_router(students_router)
+app.include_router(courses_router)
