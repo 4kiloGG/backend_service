@@ -3,11 +3,25 @@ from core.config import get_settings
 from core.supabase.client import get_supabase_client
 
 ALLOWED_IMAGE_MIME = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_AUDIO_MIME = {
+    "audio/mpeg",  # .mp3
+    "audio/mp3",
+    "audio/aac",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/webm",
+    "audio/ogg",
+    "audio/mp4",   # m4a
+    "audio/x-m4a",
+}
 
 _bucket_ensured: bool = False
 
-def validate_mime(mime: str) -> None:
-    if mime not in ALLOWED_IMAGE_MIME:
+def validate_mime(mime: str, allow_audio: bool = False) -> None:
+    allowed = set(ALLOWED_IMAGE_MIME)
+    if allow_audio:
+        allowed |= ALLOWED_AUDIO_MIME
+    if mime not in allowed:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="unsupported_media_type")
 
