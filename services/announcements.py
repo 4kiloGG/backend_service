@@ -38,7 +38,6 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
-        # Fetch rows with created_at < cursor.created_at OR (created_at = cursor.created_at AND id < cursor.id)
         # Simplify by two queries if needed; here do single range then client filter.
         query = query.lt("created_at", created_at_val)
     resp = query.execute()

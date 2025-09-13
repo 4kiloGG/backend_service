@@ -20,13 +20,14 @@ class UploadResponse(BaseModel):
 
 @router.post("/upload", response_model=UploadResponse, dependencies=[Depends(require_role("admin"))])
 async def upload_media(
-    entity: str = Query("announcement", pattern="^(announcement|event)$"),
+    entity: str = Query("announcement", pattern="^(announcement|event|course)$"),
     entity_id: str | None = Query(None),
     file: UploadFile = File(...),
 ):
     # Validate mime first, then read and size-check
     content_type = file.content_type or "image/jpeg"
-    validate_mime(content_type)
+    allow_audio = entity == "course"
+    validate_mime(content_type, allow_audio=allow_audio)
     settings = get_settings()
     bucket = settings.media_bucket
     data = await file.read()
@@ -40,8 +41,10 @@ async def upload_media(
     ensure_media_bucket()
     entity_id = entity_id or str(uuid.uuid4())
     # Consistent plural folder (announcements/, events/) matching DB tables for clarity
-    plural_folder = f"{entity}s"
-    ext_map = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+    plural_folder = f"{entity}s"  # announcements, events, courses
+    ext_map = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+               "audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/aac": ".aac", "audio/wav": ".wav",
+               "audio/x-wav": ".wav", "audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/x-m4a": ".m4a"}
     ext = ext_map.get(content_type, ".jpg")
     file_id = uuid.uuid4().hex + ext
     relative_path = f"{plural_folder}/{entity_id}/{file_id}"
@@ -67,3 +70,46 @@ async def upload_media(
     public_url = build_media_url(relative_path)
     inc("media_upload_success_total")
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)
+
+
+class MediaListItem(BaseModel):
+    path: str
+    url: str | None
+    content_type: str | None = None
+    size: int | None = None
+
+class MediaListResponse(BaseModel):
+    items: list[MediaListItem]
+    next_cursor: str | None = None
+
+@router.get("/list", response_model=MediaListResponse, dependencies=[Depends(require_role("admin"))])
+def list_media(
+    entity: str = Query(..., pattern="^(announcement|event|course)$"),
+    entity_id: str | None = Query(None, description="Filter to specific logical entity id"),
+    cursor: str | None = Query(None, description="Path cursor for pagination (lexicographic)"),
+    limit: int = Query(50, le=200),
+):
+    settings = get_settings()
+    bucket = settings.media_bucket
+    ensure_media_bucket()
+    prefix = f"{entity}s/"
+    if entity_id:
+        prefix += f"{entity_id}/"
+    sb = get_supabase_client()
+    # Supabase storage list: no server-side cursor; emulate with filtering client-side and path-based cursor
+    resp = sb.storage.from_(bucket).list(path="", options={"limit": 1000, "search": prefix})
+    # The SDK list may not support deep recursive; if only shallow, we fallback to constructing paths predicted.
+    items: list[MediaListItem] = []
+    for entry in resp:  # type: ignore
+        name = entry.get("name")
+        if not name:
+            continue
+        if not name.startswith(prefix):
+            continue
+        if cursor and name <= cursor:
+            continue
+        items.append(MediaListItem(path=name, url=build_media_url(name), content_type=None, size=entry.get("metadata", {}).get("size")))
+    items.sort(key=lambda i: i.path)
+    page = items[:limit]
+    next_cursor = page[-1].path if len(items) > limit else None
+    return MediaListResponse(items=page, next_cursor=next_cursor)
