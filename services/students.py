@@ -1,6 +1,7 @@
 from typing import Optional, List, Dict, Any
 from core.supabase.client import get_supabase_client
 from schemas.family import StudentsListResponse, StudentSummary
+from utils.uuid_utils import ensure_uuid
 
 MAX_STUDENTS_PAGE_SIZE = 1000
 
@@ -15,7 +16,7 @@ def list_students_service(
     sb = get_supabase_client()
     query = sb.table("students").select("id,first_name,last_name,department,academic_year").order("id")
     if cursor:
-        query = query.gt("id", cursor)  # type: ignore
+        query = query.gt("id", ensure_uuid(cursor, "cursor"))  # type: ignore
     if department:
         query = query.eq("department", department)
     if academic_year:
