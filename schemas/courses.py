@@ -1,10 +1,10 @@
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import date, datetime
-
+import uuid
 
 class Course(BaseModel):
-    id: str
+    id: uuid.UUID
     code: str
     title: str
     description: str | None = None
@@ -14,8 +14,8 @@ class Course(BaseModel):
 
 
 class CourseRecording(BaseModel):
-    id: str
-    course_id: str
+    id: uuid.UUID
+    course_id: uuid.UUID
     title: str
     session_date: date | None = None
     audio_url: str
@@ -25,16 +25,16 @@ class CourseRecording(BaseModel):
 
 
 class RecordingComment(BaseModel):
-    id: str
-    recording_id: str
-    student_id: str
+    id: uuid.UUID
+    recording_id: uuid.UUID
+    student_id: uuid.UUID
     body: str
     sentiment: str
     created_at: datetime
 
 
 class MyCourseSummary(BaseModel):
-    course_id: str = Field(alias="id")
+    course_id: uuid.UUID
     code: str
     title: str
     status: str
@@ -96,8 +96,7 @@ class RecordingDetailResponse(BaseModel):
 
 
 class EnrollmentListItem(BaseModel):
-    id: str
-    student_id: str
+    student_id: uuid.UUID
     completed_at: datetime | None = None
     student_name: str | None = None
     academic_year: str | None = None
@@ -130,4 +129,4 @@ class CourseDetailResponse(BaseModel):
 
 class DeleteEnrollmentResponse(BaseModel):
     deleted: bool
-    enrollment_id: str
+    enrollment_id: uuid.UUID

@@ -1,5 +1,7 @@
 from typing import Any, Optional, Dict
 from core.supabase.client import get_supabase_client
+import uuid
+
 try:
     from postgrest.exceptions import APIError  # type: ignore
 except Exception:  # pragma: no cover
@@ -17,7 +19,7 @@ class ProfileService:
     def __init__(self):
         self.supabase = get_supabase_client()
 
-    def _fetch_row(self, user_id: str) -> Optional[Dict[str, Any]]:
+    def _fetch_row(self, user_id: uuid.UUID) -> Optional[Dict[str, Any]]:
         """Fetch a single student row; return None if not found instead of raising."""
         try:
             resp = (
@@ -39,14 +41,14 @@ class ProfileService:
                 return None
             raise
 
-    def get_profile(self, user_id: str):
+    def get_profile(self, user_id: uuid.UUID):
         row = self._fetch_row(user_id)
         if not row:
             return None, False
         complete = self.is_complete(row)
         return row, complete
 
-    def update_profile(self, user_id: str, updates: dict):
+    def update_profile(self, user_id: uuid.UUID, updates: dict):
         if not updates:
             row = self._fetch_row(user_id)
             return row, self.is_complete(row) if row else False

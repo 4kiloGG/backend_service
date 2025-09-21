@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import FamilyShuffleRun
 from typing import Dict, Any, List
+import uuid
 
 def _validate_students_exist(ids):
     if not ids:
@@ -29,7 +30,7 @@ def get_latest_shuffle_run() -> FamilyShuffleRun:
         raise HTTPException(status_code=404, detail="no shuffle runs")
     return FamilyShuffleRun(**rows[0])
 
-def get_shuffle_run_detail(run_id: str) -> Dict[str, Any]:
+def get_shuffle_run_detail(run_id: uuid.UUID) -> Dict[str, Any]:
     sb = get_supabase_client()
     run_resp = sb.table("family_shuffle_runs").select(
         "id,executed_by,executed_at,seed,total_families,total_students_assigned,config,notes"
@@ -48,7 +49,7 @@ def get_shuffle_run_detail(run_id: str) -> Dict[str, Any]:
         f["members"] = grouped.get(f["id"], [])
     return {"run": run_resp.data, "families": fam_rows}
 
-def deactivate_run_families(run_id: str) -> Dict[str, Any]:
+def deactivate_run_families(run_id: uuid.UUID) -> Dict[str, Any]:
     sb = get_supabase_client()
     try:
         sb.table("families").update({"active": False}).eq("shuffle_run_id", run_id).execute()
@@ -56,7 +57,7 @@ def deactivate_run_families(run_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail="failed to deactivate families")
     return {"run_id": run_id, "status": "deactivated"}
 
-def get_family_for_user(user_id: str) -> Dict[str, Any]:
+def get_family_for_user(user_id: uuid.UUID) -> Dict[str, Any]:
     sb = get_supabase_client()
     stu_resp = sb.table("students").select("id").eq("user_id", user_id).single().execute()
     if not stu_resp.data:

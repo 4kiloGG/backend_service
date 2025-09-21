@@ -1,13 +1,14 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
 from datetime import datetime
+import uuid
 
 FAMILY_CODE_PREFIX = "F"
 
 class FamilyMember(BaseModel):
-    id: str
-    family_id: str
-    student_id: str
+    id: uuid.UUID
+    family_id: uuid.UUID
+    student_id: uuid.UUID
     student_full_name: Optional[str] = None
     role: str
     joined_at: datetime
@@ -15,7 +16,7 @@ class FamilyMember(BaseModel):
     assignment_source: str
 
 class Family(BaseModel):
-    id: str
+    id: uuid.UUID
     code: str
     name: Optional[str] = None
     created_at: datetime
@@ -23,7 +24,7 @@ class Family(BaseModel):
     apostle_id: Optional[str] = None
 
 class Apostle(BaseModel):
-    id: str
+    id: uuid.UUID
     student_id: Optional[str] = None
     label: str
     created_at: datetime
@@ -33,7 +34,7 @@ class ApostlesListResponse(BaseModel):
     items: List[Apostle]
 
 class FamilyShuffleRun(BaseModel):
-    id: str
+    id: uuid.UUID
     executed_by: str
     executed_at: datetime
     seed: str
@@ -122,10 +123,10 @@ class FamilyMembersResponse(BaseModel):
     items: List[FamilyMember]
 
 class AssignNewStudentRequest(BaseModel):
-    student_id: str
+    student_id: uuid.UUID
 
 class AssignNewStudentResponse(BaseModel):
-    family_id: str
+    family_id: uuid.UUID
     family_code: str
 
 class LeaderCandidatesUpsertRequest(BaseModel):
@@ -139,7 +140,7 @@ class LeaderCandidatesResponse(BaseModel):
     apostles: List[str]
 
 class StudentSummary(BaseModel):
-    id: str
+    id: uuid.UUID
     full_name: Optional[str] = None
     department: Optional[str] = None
     academic_year: Optional[str] = None

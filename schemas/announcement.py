@@ -2,6 +2,7 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+import uuid
 
 MAX_TAGS = 6
 MAX_TAG_LENGTH = 24
@@ -11,7 +12,7 @@ def _normalize_tag(t: str) -> str:
 	return t.strip().lower()
 
 class Announcement(BaseModel):
-	id: str
+	id: uuid.UUID
 	title: str
 	body: str
 	tags: List[str] = []
@@ -23,7 +24,7 @@ class Announcement(BaseModel):
 	updated_at: datetime
 
 class AnnouncementSummary(BaseModel):
-	id: str
+	id: uuid.UUID
 	title: str
 	tags: List[str] = []
 	image_path: Optional[str] = None

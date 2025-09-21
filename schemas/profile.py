@@ -1,11 +1,11 @@
 from typing import Optional, Union, Any
 from pydantic import BaseModel, Field, field_validator
-
+import uuid
 
 class StudentProfile(BaseModel):
     # Supabase may return UUID (str) or integer; store internally as string for consistency.
     id: Optional[str] = Field(None, description="Primary key / identifier of student row (coerced to string)")
-    user_id: str
+    user_id: uuid.UUID
     email: Optional[str] = None
     phone: Optional[str] = None
     academic_year: Optional[str] = None
