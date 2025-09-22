@@ -4,9 +4,9 @@ from datetime import datetime
 import uuid
 
 class RecordingComment(BaseModel):
-    id: uuid.UUID
-    recording_id: uuid.UUID
-    student_id: uuid.UUID
+    id: str
+    recording_id: str
+    student_id: str
     parent_comment_id: Optional[str] = None
     body: str
     sentiment: str = "neutral"
@@ -14,7 +14,7 @@ class RecordingComment(BaseModel):
     replies: Optional[List['RecordingComment']] = None
 
 class RecordingCommentCreate(BaseModel):
-    recording_id: uuid.UUID
+    recording_id: str
     body: str
     parent_comment_id: Optional[str] = None
 

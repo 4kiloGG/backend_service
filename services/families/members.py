@@ -14,7 +14,7 @@ from schemas.family import (
     FamilyResponse,
     FamilyShuffleRun,
 )
-import uuid
+from utils.uuid_utils import ensure_uuid
 
 def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None) -> FamiliesListResponse:
     sb = get_supabase_client()
@@ -30,14 +30,14 @@ def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None
     rows = resp.data or []
     return FamiliesListResponse(items=[Family(**r) for r in rows])
 
-def get_family(family_id: uuid.UUID) -> FamilyResponse:
+def get_family(family_id: str) -> FamilyResponse:
     sb = get_supabase_client()
     resp = sb.table("families").select("id,code,name,created_at,active,apostle_id").eq("id", family_id).single().execute()
     if not resp.data:
         raise HTTPException(status_code=404, detail="family not found")
     return FamilyResponse(family=Family(**resp.data))
 
-def get_family_members(family_id: uuid.UUID) -> FamilyMembersResponse:
+def get_family_members(family_id: str) -> FamilyMembersResponse:
     sb = get_supabase_client()
     resp = sb.table("family_members").select("id,family_id,student_id,role,joined_at,left_at,assignment_source").eq("family_id", family_id).execute()
     rows = resp.data or []

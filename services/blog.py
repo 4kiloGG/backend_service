@@ -85,7 +85,7 @@ def _slugify(title: str) -> str:
     return base[:80]
 
 def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
+    # author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     slug_base = _slugify(payload.title)
     slug = slug_base
