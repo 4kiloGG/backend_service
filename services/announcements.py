@@ -12,7 +12,7 @@ from schemas.announcement import (
 )
 from services.media import build_media_url
 from core.metrics import inc
-from utils.uuid_utils import ensure_uuid
+from utils.uuid_utils import ensure_uuid_str, normalize_uuids
 
 CURSOR_SEPARATOR = "|"
 
@@ -57,7 +57,7 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
-    id_ = ensure_uuid(id_, "announcement_id")
+    id_ = ensure_uuid_str(id_, "announcement_id")
     sb = get_supabase_client()
     resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
     if not resp.data:
@@ -71,7 +71,7 @@ def get_announcement(id_: str) -> Announcement:
 
 def create_announcement(payload: AnnouncementCreate) -> Announcement:
     sb = get_supabase_client()
-    insert_data = payload.model_dump()
+    insert_data = normalize_uuids(payload.model_dump())
     # If tags omitted, store empty list (avoid nulls)
     if insert_data.get("tags") is None:
         insert_data["tags"] = []
@@ -102,9 +102,9 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
-    id_ = ensure_uuid(id_, "announcement_id")
+    id_ = ensure_uuid_str(id_, "announcement_id")
     sb = get_supabase_client()
-    update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
+    update_data = normalize_uuids({k: v for k, v in payload.model_dump().items() if v is not None})
     if not update_data:
         raise HTTPException(status_code=400, detail="no fields to update")
     # Normalize tags: if provided as empty list or None treat as []
@@ -131,7 +131,7 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     return Announcement(**row)
 
 def delete_announcement(id_: str) -> None:
-    id_ = ensure_uuid(id_, "announcement_id")
+    id_ = ensure_uuid_str(id_, "announcement_id")
     sb = get_supabase_client()
     # Fetch to confirm existence first for clear 404 metrics
     exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
