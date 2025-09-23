@@ -1,34 +1,21 @@
 import uuid
 from fastapi import HTTPException
-from typing import Any
+from typing import Union
 
-def ensure_uuid(id_val: str, field_name: str = "id") -> uuid.UUID:
-    """Validate a value is a UUID and return the uuid.UUID object.
+def ensure_uuid(id_val: Union[str, uuid.UUID], field_name: str = "id") -> uuid.UUID:
+    """Normalize and validate a UUID value.
 
-    NOTE: Most service layers should prefer ensure_uuid_str so that downstream
-    Supabase/PostgREST comparisons are done with strings, avoiding type mismatch
-    errors when columns are text or when the client library doesn't auto-cast.
+    Accepts either a uuid.UUID instance or a string. Strings are trimmed so that
+    accidental leading/trailing whitespace from client code does not cause hard
+    to diagnose 422 errors. Raises HTTP 422 with a consistent detail message if
+    the value cannot be parsed.
     """
+    if isinstance(id_val, uuid.UUID):
+        return id_val
+    if not isinstance(id_val, str):
+        raise HTTPException(status_code=422, detail=f"Invalid UUID for {field_name}")
+    raw = id_val.strip()
     try:
-        return uuid.UUID(str(id_val))
+        return uuid.UUID(raw)
     except Exception:
         raise HTTPException(status_code=422, detail=f"Invalid UUID for {field_name}")
-
-def ensure_uuid_str(id_val: str, field_name: str = "id") -> str:
-    """Return a canonical string form of a UUID after validation."""
-    return str(ensure_uuid(id_val, field_name))
-
-def normalize_uuids(obj: Any) -> Any:
-    """Recursively convert uuid.UUID instances within a structure to strings.
-
-    This prevents issues such as:
-      - operator does not exist: text = uuid (when comparing uuid object to text column)
-      - JSON serialization errors inserting raw uuid.UUID
-    """
-    if isinstance(obj, uuid.UUID):
-        return str(obj)
-    if isinstance(obj, list):
-        return [normalize_uuids(v) for v in obj]
-    if isinstance(obj, dict):
-        return {k: normalize_uuids(v) for k, v in obj.items()}
-    return obj

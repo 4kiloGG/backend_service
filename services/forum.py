@@ -1,5 +1,5 @@
 import uuid
-from utils.uuid_utils import ensure_uuid, ensure_uuid_str, normalize_uuids
+from utils.uuid_utils import ensure_uuid
 from typing import Optional, Tuple, List
 from fastapi import HTTPException
 import base64
@@ -51,7 +51,7 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
 
 def get_forum_post(post_id: str) -> ForumPost:
     # Validate UUID before querying to avoid Postgres 22P02 error
-    post_id = ensure_uuid_str(post_id, "forum_post_id")
+    post_id = ensure_uuid(post_id, "forum_post_id")
     sb = get_supabase_client()
     resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
@@ -63,7 +63,7 @@ def get_forum_post(post_id: str) -> ForumPost:
     return ForumPost(**row)
 
 def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPost:
-    # author_user_id = ensure_uuid(author_user_id, "author_user_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     data = payload.model_dump()
     if not data.get("tags"):
@@ -84,8 +84,7 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
     data["author_user_id"] = author_user_id
     try:
         resp = sb.table("forum_posts").insert(data).execute()
-    except Exception as e:
-        print("DEBUG EXCEPTION in forum_post_create, e:", e)
+    except Exception:
         raise HTTPException(status_code=500, detail="forum_post_create_failed")
     row = resp.data[0] if isinstance(resp.data, list) and resp.data else None
     if not row:
@@ -95,8 +94,8 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
     return ForumPost(**row)
 
 def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: str, is_admin: bool) -> ForumPost:
-    post_id = ensure_uuid_str(post_id, "forum_post_id")
-    author_user_id = ensure_uuid_str(author_user_id, "author_user_id")
+    post_id = ensure_uuid(post_id, "forum_post_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_posts").select("author_user_id, locked").eq("id", post_id).single().execute()
     if not current.data:
@@ -137,8 +136,8 @@ def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: st
     return ForumPost(**row)
 
 def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
-    post_id = ensure_uuid_str(post_id, "forum_post_id")
-    author_user_id = ensure_uuid_str(author_user_id, "author_user_id")
+    post_id = ensure_uuid(post_id, "forum_post_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_posts").select("author_user_id").eq("id", post_id).single().execute()
     if not current.data:
@@ -151,7 +150,7 @@ def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None
         raise HTTPException(status_code=500, detail="forum_post_delete_failed")
 
 def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None) -> ForumCommentListResponse:
-    post_id = ensure_uuid_str(post_id, "forum_post_id")
+    post_id = ensure_uuid(post_id, "forum_post_id")
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
     query = sb.table("forum_comments").select("*").eq("post_id", post_id).is_("deleted_at", None).order("created_at", asc=True).order("id", asc=True).limit(limit + 1)
@@ -170,11 +169,11 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
     return ForumCommentListResponse(items=items, next_cursor=next_cursor)
 
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
-    # author_user_id = ensure_uuid(author_user_id, "author_user_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     if payload.post_id:
-        payload.post_id = ensure_uuid_str(payload.post_id, "forum_post_id")
+        payload.post_id = ensure_uuid(payload.post_id, "forum_post_id")
     if payload.parent_comment_id:
-        payload.parent_comment_id = ensure_uuid_str(payload.parent_comment_id, "parent_comment_id")
+        payload.parent_comment_id = ensure_uuid(payload.parent_comment_id, "parent_comment_id")
     sb = get_supabase_client()
     # validate post exists
     post = sb.table("forum_posts").select("locked").eq("id", payload.post_id).single().execute()
@@ -190,7 +189,7 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
         depth = (parent.data.get("depth") or 0) + 1
         if depth > 4:
             raise HTTPException(status_code=400, detail="max_depth_exceeded")
-    insert_data = normalize_uuids(payload.model_dump())
+    insert_data = payload.model_dump()
     insert_data["author_user_id"] = author_user_id
     insert_data["depth"] = depth
     try:
@@ -203,8 +202,8 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     return ForumComment(**row)
 
 def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_user_id: str, is_admin: bool) -> ForumComment:
-    comment_id = ensure_uuid_str(comment_id, "forum_comment_id")
-    author_user_id = ensure_uuid_str(author_user_id, "author_user_id")
+    comment_id = ensure_uuid(comment_id, "forum_comment_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
     if not current.data:
@@ -224,8 +223,8 @@ def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_us
     return ForumComment(**rows[0])
 
 def delete_forum_comment(comment_id: str, author_user_id: str, is_admin: bool) -> None:
-    comment_id = ensure_uuid_str(comment_id, "forum_comment_id")
-    author_user_id = ensure_uuid_str(author_user_id, "author_user_id")
+    comment_id = ensure_uuid(comment_id, "forum_comment_id")
+    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
     if not current.data:
