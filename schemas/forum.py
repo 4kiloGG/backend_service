@@ -11,13 +11,13 @@ class ImageItem(BaseModel):
     order: int = 0
 
 class ForumPost(BaseModel):
-    id: str
+    id: uuid.UUID
     title: str
     body_markdown: str
     category: str
     images: List[ImageItem] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
-    author_user_id: str
+    author_user_id: uuid.UUID
     locked: bool = False
     created_at: datetime
     updated_at: datetime
@@ -78,17 +78,17 @@ class ForumPostUpdate(BaseModel):
         return uniq
 
 class ForumComment(BaseModel):
-    id: str
-    post_id: str
+    id: uuid.UUID
+    post_id: uuid.UUID
     parent_comment_id: Optional[str] = None
     depth: int
     body_markdown: str
-    author_user_id: str
+    author_user_id: uuid.UUID
     created_at: datetime
     updated_at: datetime
 
 class ForumCommentCreate(BaseModel):
-    post_id: str
+    post_id: uuid.UUID
     parent_comment_id: Optional[str] = None
     body_markdown: str = Field(min_length=1, max_length=5000)
 

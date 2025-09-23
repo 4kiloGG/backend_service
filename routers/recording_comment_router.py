@@ -12,5 +12,4 @@ def get_comments(recording_id: str):
 
 @router.post("/", response_model=RecordingComment, dependencies=[Depends(require_min_role("student"))])
 def post_comment(payload: RecordingCommentCreate, user: UserContext = Depends(get_current_user)):
-    # Pass auth user id; service resolves or errors if student profile missing
     return create_recording_comment(payload, user.user_id)
