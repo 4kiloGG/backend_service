@@ -6,6 +6,8 @@ from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
 from core.metrics import inc
+import uuid
+from utils.uuid_utils import ensure_uuid
 
 logger = logging.getLogger("events")
 
@@ -103,6 +105,7 @@ def create_event(payload: EventCreate) -> Event:
     return Event(**row)
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
+    event_id = ensure_uuid(event_id, "event_id")
     sb = get_supabase_client()
     update_data_raw = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data_raw:

@@ -14,9 +14,8 @@ create table if not exists courses (
 );
 
 create table if not exists course_enrollments (
-  id uuid primary key default gen_random_uuid(),
   course_id uuid not null references courses(id) on delete cascade,
-  student_id text not null, -- references students(id) (text/uuid depending on existing schema)
+  student_id uuid not null references students(id) on delete cascade,
   enrolled_at timestamptz not null default now(),
   completed_at timestamptz,
   unique(course_id, student_id)

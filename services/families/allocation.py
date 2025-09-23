@@ -4,6 +4,7 @@ Family allocation logic: preview and commit allocation of new students into fami
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 import hashlib, random
+import uuid
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import (
@@ -118,7 +119,7 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     h = _hash_allocation_input(req, len(families))
     return AllocationPreviewResponse(seed=seed, hash=h, families_preview=previews, warnings=warnings)
 
-def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
+def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: uuid.UUID):
     sb = get_supabase_client()
     fam_resp = sb.table("families").select("id,code,apostle_id").eq("active", True).execute()
     active_families = fam_resp.data or []
