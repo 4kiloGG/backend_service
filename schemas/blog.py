@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 import re
+import uuid
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:[-][a-z0-9]+)*$")
 
@@ -11,7 +12,7 @@ class ImageItem(BaseModel):
     order: int = 0
 
 class BlogPost(BaseModel):
-    id: str
+    id: uuid.UUID
     slug: str
     title: str
     summary: Optional[str] = None
@@ -20,7 +21,7 @@ class BlogPost(BaseModel):
     hero_image_url: Optional[str] = None
     images: List[ImageItem] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
-    author_user_id: str
+    author_user_id: uuid.UUID
     status: str
     published_at: Optional[datetime] = None
     created_at: datetime

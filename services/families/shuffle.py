@@ -13,6 +13,7 @@ from schemas.family import (
     ShuffleCommitRequest,
 )
 from .core import _validate_students_exist
+import uuid
 
 def _hash_preview_input(req: ShufflePreviewRequest, existing_count: int) -> str:
     m = hashlib.sha256()
@@ -61,7 +62,7 @@ def preview_shuffle(req: ShufflePreviewRequest) -> ShufflePreviewResponse:
         ))
     return ShufflePreviewResponse(families_preview=previews, warnings=[], seed=seed, hash=_hash_preview_input(req, existing_count))
 
-def commit_shuffle(req: ShuffleCommitRequest, executed_by_user_id: str):
+def commit_shuffle(req: ShuffleCommitRequest, executed_by_user_id: uuid.UUID):
     sb = get_supabase_client()
     resp = sb.table("families").select("id").execute()
     existing_count = len(resp.data or [])

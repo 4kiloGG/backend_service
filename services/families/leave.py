@@ -11,8 +11,10 @@ from schemas.family import (
     LeaderApproveLeaveRequestRequest,
     LeaderApproveLeaveRequestResponse,
 )
+import uuid
+from utils.uuid_utils import ensure_uuid
 
-def create_leave_request(user_id: str, description: Optional[str] = None) -> CreateLeaveRequestResponse:
+def create_leave_request(user_id: uuid.UUID, description: Optional[str] = None) -> CreateLeaveRequestResponse:
     sb = get_supabase_client()
     # Resolve student's membership (active)
     stu = sb.table("students").select("id").eq("user_id", user_id).single().execute().data
@@ -48,7 +50,7 @@ def create_leave_request(user_id: str, description: Optional[str] = None) -> Cre
 
     return CreateLeaveRequestResponse(request=LeaveRequest(**ins))
 
-def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
+def list_leave_requests(admin: bool, user_id: uuid.UUID) -> LeaveRequestsListResponse:
     sb = get_supabase_client()
     if admin:
         resp = sb.table("family_leave_requests").select("*").order("requested_at", desc=True).execute()
@@ -58,7 +60,9 @@ def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
     rows = resp.data or []
     return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in rows])
 
-def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
+def admin_decide_leave_request(request_id: uuid.UUID, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
+    # normalize in case calling code passed raw string
+    request_id = ensure_uuid(request_id, "request_id")
     sb = get_supabase_client()
     existing = sb.table("family_leave_requests").select("*").eq("id", request_id).single().execute().data
     if not existing:
@@ -93,7 +97,8 @@ def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequest
 
     return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd))
 
-def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResponse:
+def cancel_leave_request(user_id: uuid.UUID, request_id: uuid.UUID) -> LeaveRequestsListResponse:
+    request_id = ensure_uuid(request_id, "request_id")
     sb = get_supabase_client()
     req = sb.table("family_leave_requests").select("requested_by,cancelled_at,resolved_at").eq("id", request_id).single().execute().data
     if not req:
@@ -108,7 +113,8 @@ def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResp
     # return updated list for the user
     return list_leave_requests(admin=False, user_id=user_id)
 
-def leader_decide_leave_request(user_id: str, request_id: str, payload: LeaderApproveLeaveRequestRequest) -> LeaderApproveLeaveRequestResponse:
+def leader_decide_leave_request(user_id: uuid.UUID, request_id: uuid.UUID, payload: LeaderApproveLeaveRequestRequest) -> LeaderApproveLeaveRequestResponse:
+    request_id = ensure_uuid(request_id, "request_id")
     sb = get_supabase_client()
     # Resolve leader membership and role
     stu = sb.table("students").select("id").eq("user_id", user_id).single().execute().data
