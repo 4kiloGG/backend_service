@@ -14,7 +14,7 @@ from schemas.family import (
 import uuid
 from utils.uuid_utils import ensure_uuid
 
-def create_leave_request(user_id: uuid.UUID, description: Optional[str] = None) -> CreateLeaveRequestResponse:
+def create_leave_request(user_id: str, description: Optional[str] = None) -> CreateLeaveRequestResponse:
     sb = get_supabase_client()
     # Resolve student's membership (active)
     stu = sb.table("students").select("id").eq("user_id", user_id).single().execute().data
@@ -44,25 +44,25 @@ def create_leave_request(user_id: uuid.UUID, description: Optional[str] = None) 
         "family_id": member["family_id"],
         "member_id": member["id"],
         "student_id": student_id,
-        "requested_by": user_id,
+        "requested_by": str(user_id),
         "description": description,
     }).execute().data[0]
 
     return CreateLeaveRequestResponse(request=LeaveRequest(**ins))
 
-def list_leave_requests(admin: bool, user_id: uuid.UUID) -> LeaveRequestsListResponse:
+def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
     sb = get_supabase_client()
     if admin:
         resp = sb.table("family_leave_requests").select("*").order("requested_at", desc=True).execute()
     else:
         # list own requests (as student)
-        resp = sb.table("family_leave_requests").select("*").eq("requested_by", user_id).order("requested_at", desc=True).execute()
+        resp = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).order("requested_at", desc=True).execute()
     rows = resp.data or []
     return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in rows])
 
-def admin_decide_leave_request(request_id: uuid.UUID, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
+def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
     # normalize in case calling code passed raw string
-    request_id = ensure_uuid(request_id, "request_id")
+
     sb = get_supabase_client()
     existing = sb.table("family_leave_requests").select("*").eq("id", request_id).single().execute().data
     if not existing:
@@ -97,15 +97,15 @@ def admin_decide_leave_request(request_id: uuid.UUID, payload: AdminDecideLeaveR
 
     return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd))
 
-def cancel_leave_request(user_id: uuid.UUID, request_id: uuid.UUID) -> LeaveRequestsListResponse:
-    request_id = ensure_uuid(request_id, "request_id")
+def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResponse:
+
     sb = get_supabase_client()
     req = sb.table("family_leave_requests").select("requested_by,cancelled_at,resolved_at").eq("id", request_id).single().execute().data
     if not req:
         raise HTTPException(status_code=404, detail="request not found")
     if req.get("resolved_at") or req.get("cancelled_at"):
         raise HTTPException(status_code=400, detail="request already closed")
-    if req["requested_by"] != user_id:
+    if req["requested_by"] != str(user_id):
         raise HTTPException(status_code=403, detail="cannot cancel others' requests")
     from datetime import datetime, timezone
     now = datetime.now(timezone.utc).isoformat()
@@ -113,8 +113,8 @@ def cancel_leave_request(user_id: uuid.UUID, request_id: uuid.UUID) -> LeaveRequ
     # return updated list for the user
     return list_leave_requests(admin=False, user_id=user_id)
 
-def leader_decide_leave_request(user_id: uuid.UUID, request_id: uuid.UUID, payload: LeaderApproveLeaveRequestRequest) -> LeaderApproveLeaveRequestResponse:
-    request_id = ensure_uuid(request_id, "request_id")
+def leader_decide_leave_request(user_id: str, request_id: str, payload: LeaderApproveLeaveRequestRequest) -> LeaderApproveLeaveRequestResponse:
+
     sb = get_supabase_client()
     # Resolve leader membership and role
     stu = sb.table("students").select("id").eq("user_id", user_id).single().execute().data

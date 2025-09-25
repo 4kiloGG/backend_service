@@ -57,7 +57,7 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
-    id_ = ensure_uuid(id_, "announcement_id")
+
     sb = get_supabase_client()
     resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
     if not resp.data:
@@ -102,7 +102,7 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
-    id_ = ensure_uuid(id_, "announcement_id")
+
     sb = get_supabase_client()
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
@@ -131,7 +131,6 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     return Announcement(**row)
 
 def delete_announcement(id_: str) -> None:
-    id_ = ensure_uuid(id_, "announcement_id")
     sb = get_supabase_client()
     # Fetch to confirm existence first for clear 404 metrics
     exists = sb.table("announcements").select("id").eq("id", id_).single().execute()

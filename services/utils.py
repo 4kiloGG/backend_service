@@ -1,6 +1,6 @@
 import uuid
 from core.supabase.client import get_supabase_client
-def get_student_id_by_userid(user_id):
+def get_student_id_by_userid(user_id: str) -> str | None:
     """
     Fetches the student id for a given user_id from the students table using Supabase.
 

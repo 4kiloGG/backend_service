@@ -4,7 +4,7 @@ from datetime import datetime
 import uuid
 
 class Event(BaseModel):
-    id: uuid.UUID
+    id: str   
     title: str
     description: Optional[str]
     starts_at: datetime

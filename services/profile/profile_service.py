@@ -19,7 +19,7 @@ class ProfileService:
     def __init__(self):
         self.supabase = get_supabase_client()
 
-    def _fetch_row(self, user_id: uuid.UUID) -> Optional[Dict[str, Any]]:
+    def _fetch_row(self, user_id: str) -> Optional[Dict[str, Any]]:
         """Fetch a single student row; return None if not found instead of raising."""
         try:
             resp = (
@@ -41,14 +41,14 @@ class ProfileService:
                 return None
             raise
 
-    def get_profile(self, user_id: uuid.UUID):
+    def get_profile(self, user_id: str):
         row = self._fetch_row(user_id)
         if not row:
             return None, False
         complete = self.is_complete(row)
         return row, complete
 
-    def update_profile(self, user_id: uuid.UUID, updates: dict):
+    def update_profile(self, user_id: str, updates: dict):
         if not updates:
             row = self._fetch_row(user_id)
             return row, self.is_complete(row) if row else False
