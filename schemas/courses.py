@@ -4,7 +4,7 @@ from datetime import date, datetime
 import uuid
 
 class Course(BaseModel):
-    id: uuid.UUID
+    id: str
     code: str
     title: str
     description: str | None = None
@@ -14,8 +14,8 @@ class Course(BaseModel):
 
 
 class CourseRecording(BaseModel):
-    id: uuid.UUID
-    course_id: uuid.UUID
+    id: str
+    course_id: str
     title: str
     session_date: date | None = None
     audio_url: str
@@ -24,17 +24,18 @@ class CourseRecording(BaseModel):
     created_at: datetime
 
 
+
 class RecordingComment(BaseModel):
-    id: uuid.UUID
-    recording_id: uuid.UUID
-    student_id: uuid.UUID
+    id: str
+    recording_id: str
+    student_id: str
     body: str
     sentiment: str
     created_at: datetime
 
 
 class MyCourseSummary(BaseModel):
-    course_id: uuid.UUID
+    course_id: str
     code: str
     title: str
     status: str
@@ -96,7 +97,7 @@ class RecordingDetailResponse(BaseModel):
 
 
 class EnrollmentListItem(BaseModel):
-    student_id: uuid.UUID
+    student_id: str
     completed_at: datetime | None = None
     student_name: str | None = None
     academic_year: str | None = None
@@ -129,4 +130,4 @@ class CourseDetailResponse(BaseModel):
 
 class DeleteEnrollmentResponse(BaseModel):
     deleted: bool
-    enrollment_id: uuid.UUID
+    enrollment_id: str

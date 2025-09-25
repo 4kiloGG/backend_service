@@ -9,6 +9,6 @@ class AuthLoginResponse(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
-    user_id: uuid.UUID
+    user_id: str
     role: str
     profile_complete: bool = False

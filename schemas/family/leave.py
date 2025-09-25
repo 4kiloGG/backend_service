@@ -4,10 +4,10 @@ from datetime import datetime
 import uuid
 
 class LeaveRequest(BaseModel):
-    id: uuid.UUID
-    family_id: uuid.UUID
-    member_id: uuid.UUID
-    student_id: uuid.UUID
+    id: str
+    family_id: str
+    member_id: str
+    student_id: str
     requested_by: str
     requested_at: datetime
     description: Optional[str] = None

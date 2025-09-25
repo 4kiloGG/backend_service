@@ -12,7 +12,7 @@ class ImageItem(BaseModel):
     order: int = 0
 
 class BlogPost(BaseModel):
-    id: uuid.UUID
+    id: str
     slug: str
     title: str
     summary: Optional[str] = None
@@ -21,7 +21,7 @@ class BlogPost(BaseModel):
     hero_image_url: Optional[str] = None
     images: List[ImageItem] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
-    author_user_id: uuid.UUID
+    author_user_id: str
     status: str
     published_at: Optional[datetime] = None
     created_at: datetime
