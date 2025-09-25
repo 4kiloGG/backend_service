@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 import re
+import uuid
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:[-][a-z0-9]+)*$")
 

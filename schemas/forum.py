@@ -1,8 +1,9 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+import uuid
 
-FORUM_CATEGORIES = {"general", "spiritual", "academic", "help"}
+FORUM_CATEGORIES = {"general", "spiritual", "academic", "help", "course", "recording"}
 
 class ImageItem(BaseModel):
     path: str

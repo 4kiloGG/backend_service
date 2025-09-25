@@ -4,6 +4,7 @@ Family allocation logic: preview and commit allocation of new students into fami
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 import hashlib, random
+import uuid
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import (

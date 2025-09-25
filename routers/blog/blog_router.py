@@ -3,14 +3,23 @@ from typing import Optional
 from schemas.blog import BlogPost, BlogPostCreate, BlogPostUpdate, BlogListResponse
 from services.blog import list_blog_posts, get_blog_post, get_blog_post_by_id, create_blog_post, update_blog_post, delete_blog_post
 from security.authz import get_current_user, UserContext, require_role
+from fastapi import Request
+from security.authz import get_current_user as get_current_user_required
+
+async def get_current_user_optional(request: Request) -> Optional[UserContext]:
+    """Attempt to resolve current user; return None if auth header missing/invalid."""
+    try:
+        return await get_current_user_required(request)  # type: ignore
+    except Exception:
+        return None
 
 router = APIRouter(prefix="/blog", tags=["Blog"])
 
 @router.get("/posts", response_model=BlogListResponse)
-def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_current_user)):
-    # Only admins can request drafts list
+async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_current_user_optional)):
+    # Public listing; only admins can see drafts. If include_drafts requested but user not admin, silently fall back.
     status = "published"
-    if include_drafts and user and (user.role == "admin" or user.role == "superadmin"):
+    if include_drafts and user and user.role in ("admin", "superadmin"):
         status = "all"
     return list_blog_posts(limit=limit, cursor=cursor, status=status)
 

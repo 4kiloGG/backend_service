@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
 from datetime import datetime
+import uuid
 
 FAMILY_CODE_PREFIX = "F"
 

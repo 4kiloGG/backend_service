@@ -5,6 +5,8 @@ from core.supabase.client import get_supabase_client
 from schemas.blog import BlogPost, BlogPostCreate, BlogPostUpdate, BlogListResponse, ImageItem
 from services.media import build_media_url
 from datetime import datetime
+import uuid
+from utils.uuid_utils import ensure_uuid
 
 CURSOR_SEP = "|"
 
@@ -63,6 +65,7 @@ def get_blog_post(slug: str) -> BlogPost:
     return BlogPost(**row)
 
 def get_blog_post_by_id(post_id: str) -> BlogPost:
+
     sb = get_supabase_client()
     resp = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
@@ -82,6 +85,7 @@ def _slugify(title: str) -> str:
     return base[:80]
 
 def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
+
     sb = get_supabase_client()
     slug_base = _slugify(payload.title)
     slug = slug_base
@@ -110,7 +114,7 @@ def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
     if not insert_data.get("hero_image_path") and norm_images:
         insert_data["hero_image_path"] = norm_images[0]["path"]
     insert_data["slug"] = slug
-    insert_data["author_user_id"] = author_user_id
+    insert_data["author_user_id"] = str(author_user_id)
     if not insert_data.get("tags"):
         insert_data["tags"] = []
     if insert_data.get("status") == "published" and not insert_data.get("published_at"):
@@ -129,6 +133,8 @@ def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
     return BlogPost(**row)
 
 def update_blog_post(post_id: str, payload: BlogPostUpdate, author_user_id: str, is_admin: bool) -> BlogPost:
+
+
     sb = get_supabase_client()
     # fetch to verify ownership unless admin
     current = sb.table("blog_posts").select("author_user_id, status").eq("id", post_id).single().execute()
@@ -178,9 +184,8 @@ def update_blog_post(post_id: str, payload: BlogPostUpdate, author_user_id: str,
     return BlogPost(**row)
 
 def delete_blog_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
-    """Soft delete a blog post by setting deleted_at. Only author or admin may delete.
-    Idempotent: deleting an already deleted post yields 404 to avoid leaking existence.
-    """
+
+
     sb = get_supabase_client()
     current = sb.table("blog_posts").select("author_user_id, deleted_at").eq("id", post_id).limit(1).execute()
     rows = current.data or []

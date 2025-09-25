@@ -12,6 +12,7 @@ from schemas.announcement import (
 )
 from services.media import build_media_url
 from core.metrics import inc
+from utils.uuid_utils import ensure_uuid
 
 CURSOR_SEPARATOR = "|"
 
@@ -56,6 +57,7 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
+
     sb = get_supabase_client()
     resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
     if not resp.data:
@@ -100,6 +102,7 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
+
     sb = get_supabase_client()
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:

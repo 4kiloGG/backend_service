@@ -2,6 +2,7 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+import uuid
 
 MAX_TAGS = 6
 MAX_TAG_LENGTH = 24

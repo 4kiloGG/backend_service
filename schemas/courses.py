@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import date, datetime
-
+import uuid
 
 class Course(BaseModel):
     id: str
@@ -24,6 +24,7 @@ class CourseRecording(BaseModel):
     created_at: datetime
 
 
+
 class RecordingComment(BaseModel):
     id: str
     recording_id: str
@@ -34,7 +35,7 @@ class RecordingComment(BaseModel):
 
 
 class MyCourseSummary(BaseModel):
-    course_id: str = Field(alias="id")
+    course_id: str
     code: str
     title: str
     status: str
@@ -96,7 +97,6 @@ class RecordingDetailResponse(BaseModel):
 
 
 class EnrollmentListItem(BaseModel):
-    id: str
     student_id: str
     completed_at: datetime | None = None
     student_name: str | None = None
