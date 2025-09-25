@@ -14,6 +14,7 @@ from schemas.family import (
     FamilyResponse,
     FamilyShuffleRun,
 )
+import uuid
 
 def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None) -> FamiliesListResponse:
     sb = get_supabase_client()

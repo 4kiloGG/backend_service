@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Query, Depends
 from typing import Optional, Dict, Any
-from services.events import list_upcoming_events, create_event, update_event
+from services.events import list_upcoming_events, create_event, update_event, delete_event
+from utils.uuid_utils import ensure_uuid
 from schemas.event import Event, EventCreate, EventUpdate
 from security.authz import require_role
 
@@ -17,3 +18,8 @@ def create_event_route(payload: EventCreate):
 @router.put("/{event_id}", response_model=Event, dependencies=[Depends(require_role("admin"))])
 def update_event_route(event_id: str, payload: EventUpdate):
     return update_event(event_id, payload)
+
+@router.delete("/{event_id}", status_code=204, dependencies=[Depends(require_role("admin"))])
+def delete_event_route(event_id: str):
+    delete_event(event_id)
+    return None

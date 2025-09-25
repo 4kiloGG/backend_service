@@ -1,6 +1,6 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from typing import Optional, Union
-
+import uuid
 
 class StudentRegistrationRequest(BaseModel):
     """Incoming registration payload.

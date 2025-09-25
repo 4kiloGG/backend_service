@@ -1,9 +1,10 @@
 from pydantic import BaseModel, field_validator, Field
 from typing import Optional
 from datetime import datetime
+import uuid
 
 class Event(BaseModel):
-    id: str
+    id: str   
     title: str
     description: Optional[str]
     starts_at: datetime

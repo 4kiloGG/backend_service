@@ -50,10 +50,6 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
 
 def get_forum_post(post_id: str) -> ForumPost:
     # Validate UUID before querying to avoid Postgres 22P02 error
-    try:
-        uuid.UUID(post_id)
-    except Exception:
-        raise HTTPException(status_code=404, detail="forum_post_not_found")
     sb = get_supabase_client()
     resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
@@ -82,7 +78,7 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
         norm_images.append({"path": p, "alt": alt, "order": len(norm_images)})
         seen_paths.add(p)
     data["images"] = norm_images
-    data["author_user_id"] = author_user_id
+    data["author_user_id"] = str(author_user_id)
     try:
         resp = sb.table("forum_posts").insert(data).execute()
     except Exception:
@@ -149,7 +145,7 @@ def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None
 def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None) -> ForumCommentListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("forum_comments").select("*").eq("post_id", post_id).is_("deleted_at", None).order("created_at", asc=True).order("id", asc=True).limit(limit + 1)
+    query = sb.table("forum_comments").select("*").eq("post_id", post_id).is_("deleted_at", None).order("created_at", desc=False).order("id", desc=False).limit(limit + 1)
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         query = query.gt("created_at", created_at_val)
@@ -181,6 +177,7 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
         if depth > 4:
             raise HTTPException(status_code=400, detail="max_depth_exceeded")
     insert_data = payload.model_dump()
+    
     insert_data["author_user_id"] = author_user_id
     insert_data["depth"] = depth
     try:

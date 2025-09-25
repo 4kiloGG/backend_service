@@ -1,4 +1,5 @@
 from pydantic import BaseModel, EmailStr
+import uuid
 
 class AuthLoginRequest(BaseModel):
     email: EmailStr

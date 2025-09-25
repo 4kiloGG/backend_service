@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import FamilyShuffleRun
 from typing import Dict, Any, List
+import uuid
 
 def _validate_students_exist(ids):
     if not ids:

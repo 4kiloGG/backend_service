@@ -13,6 +13,7 @@ from schemas.family import (
     ShuffleCommitRequest,
 )
 from .core import _validate_students_exist
+import uuid
 
 def _hash_preview_input(req: ShufflePreviewRequest, existing_count: int) -> str:
     m = hashlib.sha256()

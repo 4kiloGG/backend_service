@@ -9,6 +9,7 @@ from core.supabase.client import get_supabase_client
 from schemas.family import (
     ShufflePreviewResponse, ShuffleFamilyPreview
 )
+import uuid
 
 
 def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
