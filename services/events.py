@@ -5,7 +5,7 @@ import logging
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
-from core.metrics import inc
+from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
 
@@ -57,8 +57,8 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
         if row.get("image_path") and not row.get("image_url"):
             row["image_url"] = build_media_url(row.get("image_path"))
     events = [Event(**r) for r in items_rows]
-    inc("events_upcoming_requests_total")
-    inc("events_upcoming_items_total", len(events))
+    record_event("events_upcoming_requests_total")
+    record_event("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
 
 def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -97,9 +97,9 @@ def create_event(payload: EventCreate) -> Event:
     if not row:
         from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="failed_to_create_event")
-    inc("events_create_total")
+    record_event("events_create_total")
     if insert_data.get("image_path"):
-        inc("events_create_with_image_total")
+        record_event("events_create_with_image_total")
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Event(**row)
@@ -129,9 +129,9 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     if not rows:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="event_not_found")
-    inc("events_update_total")
+    record_event("events_update_total")
     if update_data.get("image_path"):
-        inc("events_update_with_image_total")
+        record_event("events_update_with_image_total")
     row = rows[0]
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
@@ -152,5 +152,5 @@ def delete_event(event_id: str) -> None:
     if not rows:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="event_not_found")
-    inc("events_delete_total")
+    record_event("events_delete_total")
     return None
