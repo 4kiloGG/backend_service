@@ -62,7 +62,7 @@ def preview_shuffle(req: ShufflePreviewRequest) -> ShufflePreviewResponse:
         ))
     return ShufflePreviewResponse(families_preview=previews, warnings=[], seed=seed, hash=_hash_preview_input(req, existing_count))
 
-def commit_shuffle(req: ShuffleCommitRequest, executed_by_user_id: uuid.UUID):
+def commit_shuffle(req: ShuffleCommitRequest, executed_by_user_id: str):
     sb = get_supabase_client()
     resp = sb.table("families").select("id").execute()
     existing_count = len(resp.data or [])

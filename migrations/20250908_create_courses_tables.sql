@@ -40,7 +40,7 @@ create index if not exists idx_course_recordings_session_date on course_recordin
 create table if not exists recording_comments (
   id uuid primary key default gen_random_uuid(),
   recording_id uuid not null references course_recordings(id) on delete cascade,
-  student_id text not null,
+  student_id uuid not null,
   body text not null,
   sentiment text not null default 'neutral', -- neutral | question | emotion | insight
   created_at timestamptz not null default now()

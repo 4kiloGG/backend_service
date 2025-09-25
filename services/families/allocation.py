@@ -119,7 +119,7 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     h = _hash_allocation_input(req, len(families))
     return AllocationPreviewResponse(seed=seed, hash=h, families_preview=previews, warnings=warnings)
 
-def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: uuid.UUID):
+def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
     sb = get_supabase_client()
     fam_resp = sb.table("families").select("id,code,apostle_id").eq("active", True).execute()
     active_families = fam_resp.data or []
