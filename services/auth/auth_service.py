@@ -1,7 +1,7 @@
 from core.supabase.client import get_supabase_client
 from schemas.auth.auth import AuthLoginRequest
 from typing import Any
-from core.metrics import inc
+from core.metrics import record_event
 
 
 def _get(obj: Any, key: str, default=None):
@@ -24,7 +24,7 @@ class AuthService:
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
-            inc('auth_login_failure')
+            record_event('auth_login_failure')
             raise ValueError(msg)
 
         session = _get(resp, "session")
@@ -55,7 +55,7 @@ class AuthService:
         except Exception:
             pass
 
-        inc('auth_login_success')
+        record_event('auth_login_success')
         return {
             "access_token": access_token,
             "refresh_token": refresh_token,
@@ -72,7 +72,7 @@ class AuthService:
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
-            inc('auth_refresh_failure')
+            record_event('auth_refresh_failure')
             raise ValueError(msg)
         session = _get(resp, "session")
         user = _get(resp, "user")
@@ -99,7 +99,7 @@ class AuthService:
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
         except Exception:
             pass
-        inc('auth_refresh_success')
+        record_event('auth_refresh_success')
         return {
             "access_token": access_token,
             "refresh_token": new_refresh,

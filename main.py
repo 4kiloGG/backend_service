@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
-from core.metrics import render_prometheus
+from core.metrics import prometheus_metrics
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import get_settings
 from core.logging_config import configure_logging
@@ -95,7 +95,8 @@ def health():
 
 @app.get("/metrics", tags=["System"], include_in_schema=False)
 def metrics():
-    return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4")
+    data, content_type = prometheus_metrics()
+    return PlainTextResponse(data, media_type=content_type)
 
 app.include_router(registration_router)
 app.include_router(auth_router)

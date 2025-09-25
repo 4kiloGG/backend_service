@@ -11,7 +11,7 @@ from schemas.announcement import (
     AnnouncementUpdate,
 )
 from services.media import build_media_url
-from core.metrics import inc
+from core.metrics import record_event
 from utils.uuid_utils import ensure_uuid
 
 CURSOR_SEPARATOR = "|"
@@ -53,7 +53,7 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     if len(data) > limit:
         last = data[limit - 1]
         next_cursor = _encode_cursor(last["created_at"], last["id"])
-    inc("announcement_list_total")
+    record_event("announcement_list_total")
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
@@ -61,9 +61,9 @@ def get_announcement(id_: str) -> Announcement:
     sb = get_supabase_client()
     resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
     if not resp.data:
-        inc("announcement_get_not_found")
+        record_event("announcement_get_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
-    inc("announcement_get_total")
+    record_event("announcement_get_total")
     row = resp.data
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
@@ -80,7 +80,7 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     try:
         resp = sb.table("announcements").insert(insert_data).execute()
     except Exception:
-        inc("announcement_create_error")
+        record_event("announcement_create_error")
         raise HTTPException(status_code=500, detail="failed to create announcement")
     row = None
     if isinstance(resp.data, list) and resp.data:
@@ -90,13 +90,13 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
         row = resp.data
     if not row:
         # Fallback: attempt fetch by unique title + created_by maybe unreliable; safer to raise.
-        inc("announcement_create_error")
+        record_event("announcement_create_error")
         raise HTTPException(status_code=500, detail="failed to create announcement")
     if insert_data.get("tags"):
-        inc("announcement_create_with_tags_total")
+        record_event("announcement_create_with_tags_total")
     if insert_data.get("image_path"):
-        inc("announcement_create_with_image_total")
-    inc("announcement_create_total")
+        record_event("announcement_create_with_image_total")
+    record_event("announcement_create_total")
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Announcement(**row)
@@ -115,16 +115,16 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
     try:
         resp = sb.table("announcements").update(update_data).eq("id", id_).execute()
     except Exception:
-        inc("announcement_update_error")
+        record_event("announcement_update_error")
         raise HTTPException(status_code=500, detail="failed to update announcement")
     # supabase-py v2 returns list of updated rows; ensure presence
     data_rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
     if not data_rows:
-        inc("announcement_update_not_found")
+        record_event("announcement_update_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
-    inc("announcement_update_total")
+    record_event("announcement_update_total")
     if update_data.get("image_path"):
-        inc("announcement_update_with_image_total")
+        record_event("announcement_update_with_image_total")
     row = data_rows[0]
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
@@ -135,11 +135,11 @@ def delete_announcement(id_: str) -> None:
     # Fetch to confirm existence first for clear 404 metrics
     exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
     if not exists.data:
-        inc("announcement_delete_not_found")
+        record_event("announcement_delete_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     try:
         sb.table("announcements").delete().eq("id", id_).execute()
     except Exception:
-        inc("announcement_delete_error")
+        record_event("announcement_delete_error")
         raise HTTPException(status_code=500, detail="failed to delete announcement")
-    inc("announcement_delete_total")
+    record_event("announcement_delete_total")
