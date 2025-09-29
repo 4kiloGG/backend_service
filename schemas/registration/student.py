@@ -1,6 +1,7 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from typing import Optional, Union
 import uuid
+from schemas.account import AccountStatus
 
 class StudentRegistrationRequest(BaseModel):
     """Incoming registration payload.
@@ -27,5 +28,10 @@ class StudentRegistrationRequest(BaseModel):
 
 
 class StudentRegistrationResponse(BaseModel):
+<<<<<<< Updated upstream
     id: str
+=======
+    id: uuid.UUID
+    status: AccountStatus
+>>>>>>> Stashed changes
     message: str
