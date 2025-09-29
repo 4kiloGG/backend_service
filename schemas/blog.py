@@ -88,3 +88,41 @@ class BlogPostUpdate(BaseModel):
 class BlogListResponse(BaseModel):
     items: list[BlogPost]
     next_cursor: Optional[str] = None
+
+
+# -------------------- Comments --------------------
+class BlogComment(BaseModel):
+    id: str
+    post_id: str
+    author_user_id: str
+    body_markdown: str
+    created_at: datetime
+    updated_at: datetime
+    parent_id: Optional[str] = None
+    reply_count: int = 0
+
+
+class BlogCommentsListResponse(BaseModel):
+    comments: list[BlogComment]
+    next_cursor: Optional[str] = None
+    has_more: bool = False
+
+
+class CreateBlogCommentRequest(BaseModel):
+    body_markdown: str = Field(min_length=1, max_length=5000)
+    parent_id: Optional[str] = None
+
+    @field_validator("parent_id")
+    @classmethod
+    def validate_uuid(cls, v):  # type: ignore[override]
+        if v is None:
+            return v
+        try:
+            uuid.UUID(str(v))
+        except Exception:
+            raise ValueError("invalid_parent_id")
+        return v
+
+
+class UpdateBlogCommentRequest(BaseModel):
+    body_markdown: Optional[str] = Field(default=None, min_length=1, max_length=5000)
