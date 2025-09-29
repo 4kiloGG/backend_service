@@ -35,6 +35,9 @@ from services.courses import (
     delete_enrollment,
 )
 from security.authz import get_current_user, UserContext, require_role
+from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
+from schemas.reactions import ReactionRequest, ReactionSummaryResponse
+from fastapi import HTTPException
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
@@ -112,3 +115,37 @@ def create_course_route(payload: CreateCourseRequest, user: UserContext = Depend
 @router.get("/{course_id}", response_model=CourseDetailResponse, dependencies=[Depends(require_role("admin"))])
 def admin_get_course(course_id: str, user: UserContext = Depends(get_current_user)):
     return get_course_admin(course_id, user.role)
+
+
+# Reactions for recording comments --------------------------------------------
+@router.put("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "admin"))])
+def put_recording_comment_reaction(comment_id: str, payload: ReactionRequest, user: UserContext = Depends(get_current_user)):
+    from core.supabase.client import get_supabase_client
+    sb = get_supabase_client()
+    row = sb.table("recording_comments").select("id").eq("id", comment_id).limit(1).execute().data
+    if not row:
+        raise HTTPException(status_code=404, detail="recording_comment_not_found")
+    summary = svc_set_reaction(user.user_id, "recording_comment", comment_id, payload.reaction)
+    return ReactionSummaryResponse(**summary)
+
+
+@router.delete("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "admin"))])
+def delete_recording_comment_reaction(comment_id: str, user: UserContext = Depends(get_current_user)):
+    from core.supabase.client import get_supabase_client
+    sb = get_supabase_client()
+    row = sb.table("recording_comments").select("id").eq("id", comment_id).limit(1).execute().data
+    if not row:
+        raise HTTPException(status_code=404, detail="recording_comment_not_found")
+    summary = svc_remove_reaction(user.user_id, "recording_comment", comment_id)
+    return ReactionSummaryResponse(**summary)
+
+
+@router.get("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "admin"))])
+def get_recording_comment_reaction_summary(comment_id: str, user: UserContext = Depends(get_current_user)):
+    from core.supabase.client import get_supabase_client
+    sb = get_supabase_client()
+    row = sb.table("recording_comments").select("id").eq("id", comment_id).limit(1).execute().data
+    if not row:
+        raise HTTPException(status_code=404, detail="recording_comment_not_found")
+    summary = svc_get_summary(user.user_id, "recording_comment", comment_id)
+    return ReactionSummaryResponse(**summary)
