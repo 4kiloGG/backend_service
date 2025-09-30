@@ -41,10 +41,11 @@ class AuthService:
         role = _get(user_metadata, "role", "student")
         # Determine profile completeness (best-effort; ignore failures)
         profile_complete = False
+        account_status = "pending"  # default fallback
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department")
+                .select("phone,academic_year,department,account_verified")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -52,8 +53,13 @@ class AuthService:
             data = _get(prof_resp, "data") or {}
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            account_status = data.get("account_verified", "active")
         except Exception:
             pass
+
+        # Check account status: only allow active users to login
+        if account_status != "active":
+            raise ValueError("Account is pending approval. Please wait for admin approval.")
 
         record_event('auth_login_success')
         return {
@@ -62,6 +68,7 @@ class AuthService:
             "user_id": user_id,
             "role": role,
             "profile_complete": profile_complete,
+            "account_status": account_status,
         }
 
     def refresh(self, refresh_token: str):
@@ -86,10 +93,11 @@ class AuthService:
             raise ValueError("Incomplete session data returned.")
         role = _get(user_metadata, "role", "student")
         profile_complete = False
+        account_status = "active"  # default fallback
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department")
+                .select("phone,academic_year,department,account_verified")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -97,6 +105,7 @@ class AuthService:
             data = _get(prof_resp, "data") or {}
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            account_status = data.get("account_verified", "active")
         except Exception:
             pass
         record_event('auth_refresh_success')
@@ -106,4 +115,5 @@ class AuthService:
             "user_id": user_id,
             "role": role,
             "profile_complete": profile_complete,
+            "account_status": account_status,
         }
