@@ -28,10 +28,6 @@ class StudentRegistrationRequest(BaseModel):
 
 
 class StudentRegistrationResponse(BaseModel):
-<<<<<<< Updated upstream
-    id: str
-=======
     id: uuid.UUID
     status: AccountStatus
->>>>>>> Stashed changes
     message: str
