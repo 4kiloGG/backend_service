@@ -11,7 +11,6 @@ class ResourceBase(BaseModel):
     type: ResourceType
     title: str = Field(min_length=1, max_length=240)
     description: Optional[str] = Field(default=None, description="Optional description or summary")
-    language: Optional[str] = Field(default=None, max_length=40)
     author: Optional[str] = Field(default=None, max_length=160)
     year: Optional[int] = Field(default=None, ge=0, le=9999)
 
@@ -65,7 +64,6 @@ class ResourceCreate(ResourceBase):
 class ResourceUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
-    language: Optional[str] = None
     author: Optional[str] = None
     year: Optional[int] = None
     media_url: Optional[str] = None
