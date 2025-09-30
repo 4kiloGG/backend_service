@@ -10,3 +10,4 @@ pydantic[email]
 PyJWT[crypto]
 pytest==8.4.1
 python-multipart
+prometheus-client==0.21.0
