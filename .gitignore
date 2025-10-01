@@ -1,4 +1,6 @@
 .env
-*.pyc
+.pyc
+*.cpython-313.pyc
 __pycache__/
+*__pycache__/*
 .vscode/
