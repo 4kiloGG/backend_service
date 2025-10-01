@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
-from core.metrics import render_prometheus
+from core.metrics import prometheus_metrics
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import get_settings
 from core.logging_config import configure_logging
@@ -18,7 +18,8 @@ from routers.forum.forum_router import router as forum_router
 from routers.families.families_router import router as families_router
 from routers.students.students_router import router as students_router
 from routers.courses.courses_router import router as courses_router
-from routers.recording_comment_router import router as courses_comment_router
+from routers.attendance.attendance_router import router as attendance_router
+from routers.resources.resources_router import router as resources_router
 
 from middleware.audit import AuditLogMiddleware
 
@@ -95,7 +96,8 @@ def health():
 
 @app.get("/metrics", tags=["System"], include_in_schema=False)
 def metrics():
-    return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4")
+    data, content_type = prometheus_metrics()
+    return PlainTextResponse(data, media_type=content_type)
 
 app.include_router(registration_router)
 app.include_router(auth_router)
@@ -109,4 +111,5 @@ app.include_router(forum_router)
 app.include_router(families_router)
 app.include_router(students_router)
 app.include_router(courses_router)
-app.include_router(courses_comment_router)
+app.include_router(attendance_router)
+app.include_router(resources_router)

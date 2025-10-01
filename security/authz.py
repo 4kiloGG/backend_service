@@ -2,7 +2,7 @@ import time
 from typing import Callable, Dict, Optional, Set, Tuple
 from fastapi import Depends, HTTPException, Request
 from core.supabase.client import get_supabase_client
-from core.metrics import inc
+from core.metrics import record_event
 from utils.jwt import extract_user_id, JWTError
 from core.config import get_settings
 
@@ -42,14 +42,14 @@ def _resolve_user_id(access_token: str) -> str:
 def _get_role_for_user(user_id: str) -> str:
     cached = _CACHE.get(user_id)
     if cached and (_now() - cached[1]) < _CACHE_TTL_SECONDS:
-        inc("authz_role_cache_hit_total")
+        record_event("authz_role_cache_hit_total")
         return cached[0]
-    inc("authz_role_cache_miss_total")
+    record_event("authz_role_cache_miss_total")
     sb = get_supabase_client()
     try:
         # Query by user_id (auth user id), not primary key id.
         resp = sb.table("students").select("role").eq("user_id", user_id).single().execute()
-        inc("authz_role_db_fetch_total")
+        record_event("authz_role_db_fetch_total")
         role = (resp.data or {}).get("role") if resp.data else None
     except Exception:
         # Missing row (PGRST116) or other error -> treat as no profile
@@ -76,12 +76,12 @@ def require_role(*allowed: str) -> Callable:
         settings = get_settings()
         route_path = request.url.path
         if not settings.enable_authz:
-            inc("authz_allowed_total"); inc(f"authz_allowed_total_role_{user.role}")
+            record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
         if user.role in allowed_set:
-            inc("authz_allowed_total"); inc(f"authz_allowed_total_role_{user.role}")
+            record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
-        inc("authz_denied_total"); inc(f"authz_denied_total_role_{user.role}")
+        record_event("authz_denied_total"); record_event(f"authz_denied_total_role_{user.role}")
         raise HTTPException(status_code=403, detail="insufficient_role")
     return dep
 
@@ -92,11 +92,11 @@ def require_min_role(min_role: str) -> Callable:
     def dep(request: Request, user: UserContext = Depends(get_current_user)) -> UserContext:
         settings = get_settings()
         if not settings.enable_authz:
-            inc("authz_allowed_total"); inc(f"authz_allowed_total_role_{user.role}")
+            record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
         if ROLE_RANK.get(user.role, -1) >= min_rank:
-            inc("authz_allowed_total"); inc(f"authz_allowed_total_role_{user.role}")
+            record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
-        inc("authz_denied_total"); inc(f"authz_denied_total_role_{user.role}")
+        record_event("authz_denied_total"); record_event(f"authz_denied_total_role_{user.role}")
         raise HTTPException(status_code=403, detail="insufficient_role")
     return dep

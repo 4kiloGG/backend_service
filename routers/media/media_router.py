@@ -4,7 +4,7 @@ from security.authz import require_role
 from services.media import validate_mime, build_media_url, ensure_media_bucket
 from core.supabase.client import get_supabase_client
 from core.config import get_settings
-from core.metrics import inc
+from core.metrics import record_event
 import uuid, os
 import traceback
 
@@ -60,7 +60,7 @@ async def upload_media(
             },
         )
     except Exception as e:
-        inc("media_upload_error_total")
+        record_event("media_upload_error_total")
         # Provide structured error while hiding internals
         print(
             f"[media_upload_error] entity={entity} entity_id={entity_id} path={relative_path} size={size} err={e}\n" +
@@ -68,7 +68,7 @@ async def upload_media(
         )
         raise HTTPException(status_code=500, detail="upload_failed")
     public_url = build_media_url(relative_path)
-    inc("media_upload_success_total")
+    record_event("media_upload_success_total")
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)
 
 

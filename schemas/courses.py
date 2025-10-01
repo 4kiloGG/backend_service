@@ -25,6 +25,7 @@ class CourseRecording(BaseModel):
 
 
 
+
 class RecordingComment(BaseModel):
     id: str
     recording_id: str
@@ -32,6 +33,8 @@ class RecordingComment(BaseModel):
     body: str
     sentiment: str
     created_at: datetime
+    parent_id: str | None = None
+    reply_count: int = 0
 
 
 class MyCourseSummary(BaseModel):
@@ -50,9 +53,11 @@ class CourseRecordingsListResponse(BaseModel):
     items: List[CourseRecording]
 
 
+
 class RecordingCommentsListResponse(BaseModel):
-    items: List[RecordingComment]
+    comments: List[RecordingComment]
     next_cursor: str | None = None
+    has_more: bool = False
 
 
 class CreateRecordingRequest(BaseModel):
