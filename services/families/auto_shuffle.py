@@ -96,7 +96,7 @@ def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     return ShufflePreviewResponse(families_preview=previews, warnings=[], seed=seed, hash=preview_hash)
 
 
-def auto_shuffle_commit(accepted_preview_hash: str, executed_by_user_id: uuid.UUID, notes: str = None, seed: str = None):
+def auto_shuffle_commit(accepted_preview_hash: str, executed_by_user_id: str, notes: str = None, seed: str = None):
     # Always require a seed for commit
     if not seed:
         raise HTTPException(status_code=400, detail="seed required for commit")

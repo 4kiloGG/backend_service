@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional, Tuple
 import httpx
 import jwt
 from core.config import get_settings
-from core.metrics import inc
+from core.metrics import record_event
 
 _JWKS_CACHE: Dict[str, Any] | None = None
 _JWKS_FETCHED_AT: float | None = None
@@ -31,10 +31,10 @@ def _fetch_jwks() -> Dict[str, Any]:
             data = resp.json()
             _JWKS_CACHE = data
             _JWKS_FETCHED_AT = now
-            inc('jwks_fetch_success')
+            record_event('jwks_fetch_success')
             return data
         except Exception:
-            inc('jwks_fetch_failure')
+            record_event('jwks_fetch_failure')
             # Serve stale keys if available
             if _JWKS_CACHE:
                 return _JWKS_CACHE
@@ -70,13 +70,13 @@ def decode_access_token(token: str) -> Dict[str, Any]:
             audience=None,
             options={"verify_aud": False},
         )
-        inc('jwt_decode_success')
+        record_event('jwt_decode_success')
         return payload
     except JWTError:
-        inc('jwt_decode_error_jwterror')
+        record_event('jwt_decode_error_jwterror')
         raise
     except Exception as e:
-        inc('jwt_decode_error_other')
+        record_event('jwt_decode_error_other')
         raise JWTError(f'Token decode failed: {e}')
 
 
@@ -94,15 +94,15 @@ def extract_user_id(token: str) -> str:
         if sub:
             uid = str(sub)
             _USER_ID_CACHE[token] = (uid, now)
-            inc('jwt_extract_userid_primary')
+            record_event('jwt_extract_userid_primary')
             return uid
     except JWTError:
         # Will fallback
-        inc('jwt_extract_userid_primary_fail')
+        record_event('jwt_extract_userid_primary_fail')
         pass
     except Exception:
         # Unexpected errors also fallback
-        inc('jwt_extract_userid_primary_fail')
+        record_event('jwt_extract_userid_primary_fail')
         pass
 
     # Fallback via Supabase REST
@@ -118,15 +118,15 @@ def extract_user_id(token: str) -> str:
                 if uid:
                     uid = str(uid)
                     _USER_ID_CACHE[token] = (uid, now)
-                    inc('jwt_extract_userid_fallback_success')
+                    record_event('jwt_extract_userid_fallback_success')
                     return uid
             else:
-                inc('jwt_extract_userid_fallback_http_error')
+                record_event('jwt_extract_userid_fallback_http_error')
                 raise JWTError(f'User lookup failed: {resp.status_code}')
     except JWTError:
-        inc('jwt_extract_userid_fallback_fail')
+        record_event('jwt_extract_userid_fallback_fail')
         raise
     except Exception as e:
-        inc('jwt_extract_userid_fallback_fail')
+        record_event('jwt_extract_userid_fallback_fail')
         raise JWTError(f'Unable to extract user id: {e}')
     raise JWTError('sub claim missing')

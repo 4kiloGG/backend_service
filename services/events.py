@@ -5,7 +5,7 @@ import logging
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
-from core.metrics import inc
+from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
 
@@ -57,8 +57,8 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
         if row.get("image_path") and not row.get("image_url"):
             row["image_url"] = build_media_url(row.get("image_path"))
     events = [Event(**r) for r in items_rows]
-    inc("events_upcoming_requests_total")
-    inc("events_upcoming_items_total", len(events))
+    record_event("events_upcoming_requests_total")
+    record_event("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
 
 def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -97,15 +97,15 @@ def create_event(payload: EventCreate) -> Event:
     if not row:
         from fastapi import HTTPException
         raise HTTPException(status_code=500, detail="failed_to_create_event")
-    inc("events_create_total")
+    record_event("events_create_total")
     if insert_data.get("image_path"):
-        inc("events_create_with_image_total")
+        record_event("events_create_with_image_total")
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Event(**row)
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
-    event_id = ensure_uuid(event_id, "event_id")
+
     sb = get_supabase_client()
     update_data_raw = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data_raw:
@@ -129,10 +129,28 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     if not rows:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="event_not_found")
-    inc("events_update_total")
+    record_event("events_update_total")
     if update_data.get("image_path"):
-        inc("events_update_with_image_total")
+        record_event("events_update_with_image_total")
     row = rows[0]
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Event(**row)
+
+def delete_event(event_id: str) -> None:
+    """Delete an event by id. No-op if not found returns 404."""
+
+    sb = get_supabase_client()
+    try:
+        resp = sb.table("events").delete().eq("id", event_id).execute()
+    except Exception:
+        logger.exception("delete_event_failed", extra={"event_id": str(event_id)})
+        from fastapi import HTTPException
+        raise HTTPException(status_code=500, detail="failed_to_delete_event")
+    # Supabase returns deleted rows if RLS allows and match exists
+    rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
+    if not rows:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="event_not_found")
+    record_event("events_delete_total")
+    return None

@@ -1,5 +1,4 @@
 import uuid
-from utils.uuid_utils import ensure_uuid
 from typing import Optional, Tuple, List
 from fastapi import HTTPException
 import base64
@@ -51,7 +50,6 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
 
 def get_forum_post(post_id: str) -> ForumPost:
     # Validate UUID before querying to avoid Postgres 22P02 error
-    post_id = ensure_uuid(post_id, "forum_post_id")
     sb = get_supabase_client()
     resp = sb.table("forum_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
@@ -63,7 +61,6 @@ def get_forum_post(post_id: str) -> ForumPost:
     return ForumPost(**row)
 
 def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPost:
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     data = payload.model_dump()
     if not data.get("tags"):
@@ -81,7 +78,7 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
         norm_images.append({"path": p, "alt": alt, "order": len(norm_images)})
         seen_paths.add(p)
     data["images"] = norm_images
-    data["author_user_id"] = author_user_id
+    data["author_user_id"] = str(author_user_id)
     try:
         resp = sb.table("forum_posts").insert(data).execute()
     except Exception:
@@ -94,8 +91,6 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
     return ForumPost(**row)
 
 def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: str, is_admin: bool) -> ForumPost:
-    post_id = ensure_uuid(post_id, "forum_post_id")
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_posts").select("author_user_id, locked").eq("id", post_id).single().execute()
     if not current.data:
@@ -136,8 +131,6 @@ def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: st
     return ForumPost(**row)
 
 def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
-    post_id = ensure_uuid(post_id, "forum_post_id")
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_posts").select("author_user_id").eq("id", post_id).single().execute()
     if not current.data:
@@ -149,31 +142,55 @@ def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None
     except Exception:
         raise HTTPException(status_code=500, detail="forum_post_delete_failed")
 
-def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None) -> ForumCommentListResponse:
-    post_id = ensure_uuid(post_id, "forum_post_id")
+def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None, parent_id: Optional[str] = None) -> ForumCommentListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("forum_comments").select("*").eq("post_id", post_id).is_("deleted_at", None).order("created_at", asc=True).order("id", asc=True).limit(limit + 1)
+    q = sb.table("forum_comments").select("id,post_id,parent_id,depth,body_markdown,author_user_id,created_at,updated_at").eq("post_id", post_id).is_("deleted_at", None)
+    if parent_id is None:
+        q = q.is_("parent_id", None)
+    else:
+        q = q.eq("parent_id", parent_id)
     if cursor:
+        # We moved to descending cursor like other comment systems
         created_at_val, id_val = _decode_cursor(cursor)
-        query = query.gt("created_at", created_at_val)
-    resp = query.execute()
+        q = q.lt("created_at", created_at_val)
+    resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     rows = resp.data or []
-    items: List[ForumComment] = []
-    for row in rows[:limit]:
-        items.append(ForumComment(**row))
-    next_cursor = None
-    if len(rows) > limit:
+    has_more = len(rows) > limit
+    if has_more:
         last = rows[limit - 1]
         next_cursor = _encode_cursor(last["created_at"], last["id"])
-    return ForumCommentListResponse(items=items, next_cursor=next_cursor)
+        rows = rows[:limit]
+    else:
+        next_cursor = None
+
+    # Compute reply counts
+    ids = [r["id"] for r in rows]
+    reply_counts = {cid: 0 for cid in ids}
+    if ids:
+        r2 = sb.table("forum_comments").select("parent_id").in_("parent_id", ids).is_("deleted_at", None).execute()
+        for rr in r2.data or []:
+            pid = rr.get("parent_id")
+            if pid in reply_counts:
+                reply_counts[pid] += 1
+
+    comments: List[ForumComment] = []
+    for r in rows:
+        comments.append(ForumComment(
+            id=r["id"],
+            post_id=r["post_id"],
+            parent_id=r.get("parent_id"),
+            depth=r["depth"],
+            body_markdown=r["body_markdown"],
+            author_user_id=r["author_user_id"],
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+            reply_count=reply_counts.get(r["id"], 0),
+        ))
+    comments = sorted(comments, key=lambda c: c.created_at)
+    return ForumCommentListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
-    if payload.post_id:
-        payload.post_id = ensure_uuid(payload.post_id, "forum_post_id")
-    if payload.parent_comment_id:
-        payload.parent_comment_id = ensure_uuid(payload.parent_comment_id, "parent_comment_id")
     sb = get_supabase_client()
     # validate post exists
     post = sb.table("forum_posts").select("locked").eq("id", payload.post_id).single().execute()
@@ -182,14 +199,15 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     if post.data.get("locked"):
         raise HTTPException(status_code=423, detail="post_locked")
     depth = 0
-    if payload.parent_comment_id:
-        parent = sb.table("forum_comments").select("depth").eq("id", payload.parent_comment_id).single().execute()
+    if payload.parent_id:
+        parent = sb.table("forum_comments").select("depth").eq("id", payload.parent_id).single().execute()
         if not parent.data:
             raise HTTPException(status_code=400, detail="invalid_parent_comment")
         depth = (parent.data.get("depth") or 0) + 1
         if depth > 4:
             raise HTTPException(status_code=400, detail="max_depth_exceeded")
     insert_data = payload.model_dump()
+    
     insert_data["author_user_id"] = author_user_id
     insert_data["depth"] = depth
     try:
@@ -202,8 +220,6 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     return ForumComment(**row)
 
 def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_user_id: str, is_admin: bool) -> ForumComment:
-    comment_id = ensure_uuid(comment_id, "forum_comment_id")
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
     if not current.data:
@@ -223,8 +239,6 @@ def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_us
     return ForumComment(**rows[0])
 
 def delete_forum_comment(comment_id: str, author_user_id: str, is_admin: bool) -> None:
-    comment_id = ensure_uuid(comment_id, "forum_comment_id")
-    author_user_id = ensure_uuid(author_user_id, "author_user_id")
     sb = get_supabase_client()
     current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
     if not current.data:

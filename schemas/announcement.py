@@ -12,7 +12,7 @@ def _normalize_tag(t: str) -> str:
 	return t.strip().lower()
 
 class Announcement(BaseModel):
-	id: uuid.UUID
+	id: str
 	title: str
 	body: str
 	tags: List[str] = []
@@ -24,7 +24,7 @@ class Announcement(BaseModel):
 	updated_at: datetime
 
 class AnnouncementSummary(BaseModel):
-	id: uuid.UUID
+	id: str
 	title: str
 	tags: List[str] = []
 	image_path: Optional[str] = None

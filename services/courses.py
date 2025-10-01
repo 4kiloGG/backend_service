@@ -1,7 +1,6 @@
-# ...existing imports...
 from core.supabase.client import get_supabase_client
 from utils.uuid_utils import ensure_uuid
-# from utils import get_student_id_by_userid
+from .utils import get_student_id_by_userid
 from schemas.courses import (
     MyCoursesResponse,
     CourseRecordingsListResponse,
@@ -21,28 +20,14 @@ from schemas.courses import (
     AdminCoursesListResponse,
     CourseDetailResponse,
     DeleteEnrollmentResponse,
+    RecordingComment
 )
+from schemas.courses import RecordingComment
+import uuid
 from fastapi import HTTPException
 from typing import Optional
-import uuid
-
-def get_student_id_by_userid(user_id):
-    """
-    Fetches the student id for a given user_id from the students table using Supabase.
-
-    Args:
-        user_id (str): UUID of the user.
-
-    Returns:
-        str: Student id (UUID) if found, else None.
-    """
-    sb = get_supabase_client()
-    response = sb.table("students").select("id").eq("user_id", user_id).single().execute()
-    data = response.data
-    return data["id"] if data else None
 
 def list_my_courses(user_id: str) -> MyCoursesResponse:
-    user_id = ensure_uuid(user_id, "user_id")
     student_id = get_student_id_by_userid(user_id)
     sb = get_supabase_client()
     # Using the view v_user_courses for simplified listing
@@ -58,26 +43,31 @@ def list_my_courses(user_id: str) -> MyCoursesResponse:
 
 
 def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
-    course_id = ensure_uuid(course_id, "course_id")
     sb = get_supabase_client()
-    resp = (
-        sb.table("course_recordings")
-        .select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at")
-        .eq("course_id", course_id)
-        .order("session_date", desc=True)
-        .order("created_at", desc=True)
-        .execute()
-    )
+    try:
+        resp = (
+            sb.table("course_recordings")
+            .select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at")
+            .eq("course_id", course_id)
+            .order("session_date", desc=True)
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as e:
+        resp = None
+        print(str(e)[-100:])
+    if not resp:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"not_found, course_id={course_id}")
     return CourseRecordingsListResponse(items=resp.data or [])
 
 
 def create_recording(course_id: str, payload: CreateRecordingRequest, user_role: str) -> CreateRecordingResponse:
-    course_id = ensure_uuid(course_id, "course_id")
     if user_role != "admin":
         raise HTTPException(status_code=403, detail="Only admin can create recordings")
     sb = get_supabase_client()
     insert_payload = {
-        "course_id": course_id,
+        "course_id": str(course_id),
         "title": payload.title,
         "session_date": str(payload.session_date) if payload.session_date else None,
         "audio_url": payload.audio_url,
@@ -88,28 +78,60 @@ def create_recording(course_id: str, payload: CreateRecordingRequest, user_role:
     return CreateRecordingResponse(recording=rec)
 
 
-def list_recording_comments(recording_id: str, cursor: Optional[str] = None, limit: int = 50) -> RecordingCommentsListResponse:
-    recording_id = ensure_uuid(recording_id, "recording_id")
+
+def list_recording_comments(
+    recording_id: str,
+    parent_id: Optional[str] = None,
+    cursor: Optional[str] = None,
+    limit: int = 10
+) -> RecordingCommentsListResponse:
     sb = get_supabase_client()
-    q = sb.table("recording_comments").select("id,recording_id,student_id,body,sentiment,created_at").eq("recording_id", recording_id)
-    # Simple cursor: created_at < cursor_timestamp (ISO string)
+    # Build base query
+    q = sb.table("recording_comments").select("id,recording_id,student_id,body,sentiment,created_at,parent_id").eq("recording_id", recording_id)
+    if parent_id is None:
+        q = q.is_('parent_id', None)
+    else:
+        q = q.eq('parent_id', parent_id)
     if cursor:
         q = q.lt("created_at", cursor)
     resp = q.order("created_at", desc=True).limit(limit + 1).execute()
     data = resp.data or []
-    next_cursor = None
-    if len(data) > limit:
+    has_more = len(data) > limit
+    if has_more:
         next_cursor = data[-1]["created_at"]
         data = data[:limit]
-    # Return chronological asc for UI readability
-    data_sorted = sorted(data, key=lambda d: d["created_at"])
-    return RecordingCommentsListResponse(items=data_sorted, next_cursor=next_cursor)
+    else:
+        next_cursor = None
+    # For each comment, fetch reply_count
+    comment_ids = [c["id"] for c in data]
+    reply_counts = {cid: 0 for cid in comment_ids}
+    if comment_ids:
+        # Supabase/PostgREST doesn't support .group(), so fetch all replies and count in Python
+        reply_resp = sb.table("recording_comments").select("parent_id").in_("parent_id", comment_ids).execute()
+        for row in reply_resp.data or []:
+            pid = row.get("parent_id")
+            if pid in reply_counts:
+                reply_counts[pid] += 1
+    # Compose response
+    comments = []
+    for c in data:
+        comments.append(RecordingComment(
+            id=c["id"],
+            recording_id=c["recording_id"],
+            student_id=c["student_id"],
+            body=c["body"],
+            sentiment=c["sentiment"],
+            created_at=c["created_at"],
+            parent_id=c.get("parent_id"),
+            reply_count=reply_counts.get(c["id"], 0)
+        ))
+    comments = sorted(comments, key=lambda d: d.created_at)
+    return RecordingCommentsListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 
-def create_recording_comment(recording_id: str, student_id: str, payload: CreateRecordingCommentRequest) -> CreateRecordingCommentResponse:
-    recording_id = ensure_uuid(recording_id, "recording_id")
-    student_id = ensure_uuid(student_id, "student_id")
+def create_recording_comment(recording_id: str, user_id: str, payload: CreateRecordingCommentRequest) -> CreateRecordingCommentResponse:
     sb = get_supabase_client()
+    student_id = get_student_id_by_userid(user_id)
     insert_payload = {
         "recording_id": recording_id,
         "student_id": student_id,
@@ -146,10 +168,11 @@ def create_course(payload: CreateCourseRequest, role: str) -> CreateCourseRespon
             raise
 
 
-def update_course(course_id: uuid.UUID, payload: UpdateCourseRequest, role: str) -> UpdateCourseResponse:
+def update_course(course_id: str, payload: UpdateCourseRequest, role: str) -> UpdateCourseResponse:
     if role != "admin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="forbidden")
+
     sb = get_supabase_client()
     update_payload = {k: v for k, v in payload.dict(exclude_unset=True).items() if v is not None}
     if not update_payload:
@@ -159,10 +182,11 @@ def update_course(course_id: uuid.UUID, payload: UpdateCourseRequest, role: str)
     return UpdateCourseResponse(course=data)
 
 
-def upsert_enrollments(course_id: uuid.UUID, payload: EnrollmentUpsertRequest, role: str) -> EnrollmentUpsertResponse:
+def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: str) -> EnrollmentUpsertResponse:
     if role != "admin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="forbidden")
+
     sb = get_supabase_client()
     added = 0
     already = 0
@@ -186,19 +210,23 @@ def upsert_enrollments(course_id: uuid.UUID, payload: EnrollmentUpsertRequest, r
     return EnrollmentUpsertResponse(added=added, already=already, marked_completed=completed)
 
 
-def get_recording(recording_id: uuid.UUID) -> RecordingDetailResponse:
+def get_recording(recording_id: str) -> RecordingDetailResponse:
     sb = get_supabase_client()
-    data = sb.table("course_recordings").select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at").eq("id", recording_id).single().execute().data
+    try:
+        data = sb.table("course_recordings").select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at").eq("id", recording_id).single().execute().data
+    except Exception:
+        data = None
     if not data:
         from fastapi import HTTPException
-        raise HTTPException(status_code=404, detail="not_found")
+        raise HTTPException(status_code=404, detail=f"not_found, recording_id={recording_id}")
     return RecordingDetailResponse(recording=data)
 
 
-def list_enrollments(course_id: uuid.UUID, role: str) -> EnrollmentListResponse:
+def list_enrollments(course_id: str, role: str) -> EnrollmentListResponse:
     if role != "admin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="forbidden")
+
     sb = get_supabase_client()
     # Need student names; do manual join since Supabase python client lacks ORM joins. Assuming students table holds first_name,last_name.
     enroll_resp = sb.table("course_enrollments").select("student_id,completed_at").eq("course_id", course_id).order("enrolled_at", desc=True).execute()
@@ -245,10 +273,11 @@ def list_courses_admin(role: str) -> AdminCoursesListResponse:
     return AdminCoursesListResponse(items=resp.data or [])
 
 
-def get_course_admin(course_id: uuid.UUID, role: str) -> CourseDetailResponse:
+def get_course_admin(course_id: str, role: str) -> CourseDetailResponse:
     if role != "admin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="forbidden")
+
     sb = get_supabase_client()
     data = sb.table("courses").select("id,code,title,description,status,cover_image_url,created_at").eq("id", course_id).single().execute().data
     if not data:
@@ -257,10 +286,12 @@ def get_course_admin(course_id: uuid.UUID, role: str) -> CourseDetailResponse:
     return CourseDetailResponse(course=data)
 
 
-def delete_enrollment(course_id: uuid.UUID, enrollment_id: uuid.UUID, role: str) -> DeleteEnrollmentResponse:
+def delete_enrollment(course_id: str, enrollment_id: str, role: str) -> DeleteEnrollmentResponse:
     if role != "admin":
         from fastapi import HTTPException
         raise HTTPException(status_code=403, detail="forbidden")
+
+
     sb = get_supabase_client()
     # Ensure enrollment belongs to course
     existing = sb.table("course_enrollments").select("id").eq("id", enrollment_id).eq("course_id", course_id).single().execute().data
@@ -268,4 +299,4 @@ def delete_enrollment(course_id: uuid.UUID, enrollment_id: uuid.UUID, role: str)
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="not_found")
     sb.table("course_enrollments").delete().eq("id", enrollment_id).execute()
-    return DeleteEnrollmentResponse(deleted=True, enrollment_id=enrollment_id)
+    return DeleteEnrollmentResponse(deleted=True, enrollment_id=str(enrollment_id))

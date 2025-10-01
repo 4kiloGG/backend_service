@@ -11,7 +11,8 @@ $$ LANGUAGE sql STABLE;
 
 CREATE TABLE IF NOT EXISTS public.leader_candidate_submissions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  student_id uuid NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
+  st
+  udent_id uuid NOT NULL REFERENCES public.students(id) ON DELETE CASCADE,
   type text NOT NULL CHECK (type IN ('father','mother','apostle')),
   submitted_by uuid NOT NULL, -- students.user_id (auth uid)
   created_at timestamptz NOT NULL DEFAULT now()
