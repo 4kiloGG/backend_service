@@ -80,16 +80,17 @@ class ForumPostUpdate(BaseModel):
 class ForumComment(BaseModel):
     id: str
     post_id: str
-    parent_comment_id: Optional[str] = None
+    parent_id: Optional[str] = None
     depth: int
     body_markdown: str
     author_user_id: str
     created_at: datetime
     updated_at: datetime
+    reply_count: int = 0
 
 class ForumCommentCreate(BaseModel):
     post_id: str
-    parent_comment_id: Optional[str] = None
+    parent_id: Optional[str] = None
     body_markdown: str = Field(min_length=1, max_length=5000)
 
 class ForumCommentUpdate(BaseModel):
@@ -100,5 +101,6 @@ class ForumPostListResponse(BaseModel):
     next_cursor: Optional[str] = None
 
 class ForumCommentListResponse(BaseModel):
-    items: list[ForumComment]
+    comments: list[ForumComment]
     next_cursor: Optional[str] = None
+    has_more: bool = False

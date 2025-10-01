@@ -142,23 +142,53 @@ def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None
     except Exception:
         raise HTTPException(status_code=500, detail="forum_post_delete_failed")
 
-def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None) -> ForumCommentListResponse:
+def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = None, parent_id: Optional[str] = None) -> ForumCommentListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("forum_comments").select("*").eq("post_id", post_id).is_("deleted_at", None).order("created_at", desc=False).order("id", desc=False).limit(limit + 1)
+    q = sb.table("forum_comments").select("id,post_id,parent_id,depth,body_markdown,author_user_id,created_at,updated_at").eq("post_id", post_id).is_("deleted_at", None)
+    if parent_id is None:
+        q = q.is_("parent_id", None)
+    else:
+        q = q.eq("parent_id", parent_id)
     if cursor:
+        # We moved to descending cursor like other comment systems
         created_at_val, id_val = _decode_cursor(cursor)
-        query = query.gt("created_at", created_at_val)
-    resp = query.execute()
+        q = q.lt("created_at", created_at_val)
+    resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     rows = resp.data or []
-    items: List[ForumComment] = []
-    for row in rows[:limit]:
-        items.append(ForumComment(**row))
-    next_cursor = None
-    if len(rows) > limit:
+    has_more = len(rows) > limit
+    if has_more:
         last = rows[limit - 1]
         next_cursor = _encode_cursor(last["created_at"], last["id"])
-    return ForumCommentListResponse(items=items, next_cursor=next_cursor)
+        rows = rows[:limit]
+    else:
+        next_cursor = None
+
+    # Compute reply counts
+    ids = [r["id"] for r in rows]
+    reply_counts = {cid: 0 for cid in ids}
+    if ids:
+        r2 = sb.table("forum_comments").select("parent_id").in_("parent_id", ids).is_("deleted_at", None).execute()
+        for rr in r2.data or []:
+            pid = rr.get("parent_id")
+            if pid in reply_counts:
+                reply_counts[pid] += 1
+
+    comments: List[ForumComment] = []
+    for r in rows:
+        comments.append(ForumComment(
+            id=r["id"],
+            post_id=r["post_id"],
+            parent_id=r.get("parent_id"),
+            depth=r["depth"],
+            body_markdown=r["body_markdown"],
+            author_user_id=r["author_user_id"],
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+            reply_count=reply_counts.get(r["id"], 0),
+        ))
+    comments = sorted(comments, key=lambda c: c.created_at)
+    return ForumCommentListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
     sb = get_supabase_client()
@@ -169,8 +199,8 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     if post.data.get("locked"):
         raise HTTPException(status_code=423, detail="post_locked")
     depth = 0
-    if payload.parent_comment_id:
-        parent = sb.table("forum_comments").select("depth").eq("id", payload.parent_comment_id).single().execute()
+    if payload.parent_id:
+        parent = sb.table("forum_comments").select("depth").eq("id", payload.parent_id).single().execute()
         if not parent.data:
             raise HTTPException(status_code=400, detail="invalid_parent_comment")
         depth = (parent.data.get("depth") or 0) + 1

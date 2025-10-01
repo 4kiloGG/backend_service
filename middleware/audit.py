@@ -3,7 +3,7 @@ import threading
 from typing import Dict, Tuple
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
-from core.metrics import inc
+from core.metrics import record_event
 
 _lock = threading.Lock()
 _rate_buckets: Dict[Tuple[str,str], Tuple[int, float]] = {}
@@ -39,12 +39,12 @@ class AuditLogMiddleware(BaseHTTPMiddleware):
                     count = 0
                     ts = now
                 if count >= self.burst:
-                    inc("rate_limit_block_total")
+                    record_event("rate_limit_block_total")
                     from fastapi.responses import JSONResponse
                     return JSONResponse(status_code=429, content={"error": {"code": "429", "message": "rate_limited"}})
                 _rate_buckets[key] = (count + 1, ts)
         response: Response = await call_next(request)
         if is_mutating:
-            inc("audit_mutation_total")
-            inc(f"audit_mutation_status_{response.status_code}")
+            record_event("audit_mutation_total")
+            record_event(f"audit_mutation_status_{response.status_code}")
         return response
