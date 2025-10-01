@@ -27,5 +27,5 @@ class StudentRegistrationRequest(BaseModel):
 
 
 class StudentRegistrationResponse(BaseModel):
-    id: uuid.UUID
+    id: str
     message: str
