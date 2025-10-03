@@ -1,6 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from typing import Optional, Union
-import uuid
 from schemas.account import AccountStatus
 
 class StudentRegistrationRequest(BaseModel):
@@ -28,6 +27,6 @@ class StudentRegistrationRequest(BaseModel):
 
 
 class StudentRegistrationResponse(BaseModel):
-    id: uuid.UUID
+    id: str
     status: AccountStatus
     message: str
