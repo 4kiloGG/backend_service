@@ -17,7 +17,7 @@ from security.authz import require_role
 
 router = APIRouter(prefix="/announcements", tags=["Announcements"])
 
-@router.get("/", response_model=AnnouncementListResponse)
+@router.get("", response_model=AnnouncementListResponse)
 def list_route(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = None, tag: Optional[str] = Query(None, description="Filter by single tag")):
 	return list_announcements(limit=limit, cursor=cursor, tag=tag)
 

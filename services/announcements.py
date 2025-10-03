@@ -10,7 +10,9 @@ from schemas.announcement import (
     AnnouncementListResponse,
     AnnouncementUpdate,
 )
-from core.metrics import inc
+from services.media import build_media_url
+from core.metrics import record_event
+from utils.uuid_utils import ensure_uuid
 
 CURSOR_SEPARATOR = "|"
 
@@ -29,7 +31,7 @@ def _decode_cursor(cursor: str) -> Tuple[str, str]:
 def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
-    query = sb.table("announcements").select("id,title,tags,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
+    query = sb.table("announcements").select("id,title,tags,image_path,image_alt,created_at").order("created_at", desc=True).order("id", desc=True).limit(limit + 1)
     if tag:
         # simple filter: tag contained in tags array (case-insensitive by lowering input)
         tag_lc = tag.lower().strip()
@@ -37,28 +39,35 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
         # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
-        # Fetch rows with created_at < cursor.created_at OR (created_at = cursor.created_at AND id < cursor.id)
         # Simplify by two queries if needed; here do single range then client filter.
         query = query.lt("created_at", created_at_val)
     resp = query.execute()
     data = resp.data or []
     # If we only did lt(created_at, val) we may miss same-timestamp older ids; acceptable for now.
-    items = [AnnouncementSummary(**row) for row in data[:limit]]
+    items: List[AnnouncementSummary] = []
+    for row in data[:limit]:
+        if row.get("image_path") and not row.get("image_url"):
+            row["image_url"] = build_media_url(row.get("image_path"))
+        items.append(AnnouncementSummary(**row))
     next_cursor = None
     if len(data) > limit:
         last = data[limit - 1]
         next_cursor = _encode_cursor(last["created_at"], last["id"])
-    inc("announcement_list_total")
+    record_event("announcement_list_total")
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
+
     sb = get_supabase_client()
     resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
     if not resp.data:
-        inc("announcement_get_not_found")
+        record_event("announcement_get_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
-    inc("announcement_get_total")
-    return Announcement(**resp.data)
+    record_event("announcement_get_total")
+    row = resp.data
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Announcement(**row)
 
 def create_announcement(payload: AnnouncementCreate) -> Announcement:
     sb = get_supabase_client()
@@ -66,44 +75,71 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     # If tags omitted, store empty list (avoid nulls)
     if insert_data.get("tags") is None:
         insert_data["tags"] = []
-    resp = sb.table("announcements").insert(insert_data).select("*").single().execute()
-    if not resp.data:
-        inc("announcement_create_error")
+    # Some versions of supabase-py / postgrest do not support chaining .select() after insert/update.
+    # Rely on returned representation; if absent, follow-up fetch.
+    try:
+        resp = sb.table("announcements").insert(insert_data).execute()
+    except Exception:
+        record_event("announcement_create_error")
+        raise HTTPException(status_code=500, detail="failed to create announcement")
+    row = None
+    if isinstance(resp.data, list) and resp.data:
+        row = resp.data[0]
+    elif isinstance(resp.data, dict) and resp.data:
+        # Some clients may already unwrap single row
+        row = resp.data
+    if not row:
+        # Fallback: attempt fetch by unique title + created_by maybe unreliable; safer to raise.
+        record_event("announcement_create_error")
         raise HTTPException(status_code=500, detail="failed to create announcement")
     if insert_data.get("tags"):
-        inc("announcement_create_with_tags_total")
-    inc("announcement_create_total")
-    return Announcement(**resp.data)
+        record_event("announcement_create_with_tags_total")
+    if insert_data.get("image_path"):
+        record_event("announcement_create_with_image_total")
+    record_event("announcement_create_total")
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Announcement(**row)
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
+
     sb = get_supabase_client()
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
         raise HTTPException(status_code=400, detail="no fields to update")
-    if "tags" in update_data and update_data["tags"] is None:
-        update_data["tags"] = []
+    # Normalize tags: if provided as empty list or None treat as []
+    if "tags" in update_data:
+        if update_data["tags"] in (None, []):
+            update_data["tags"] = []
     update_data["updated_at"] = datetime.utcnow().isoformat()
     try:
-        resp = sb.table("announcements").update(update_data).eq("id", id_).select("*").single().execute()
+        resp = sb.table("announcements").update(update_data).eq("id", id_).execute()
     except Exception:
-        inc("announcement_update_error")
+        record_event("announcement_update_error")
         raise HTTPException(status_code=500, detail="failed to update announcement")
-    if not resp.data:
-        inc("announcement_update_not_found")
+    # supabase-py v2 returns list of updated rows; ensure presence
+    data_rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
+    if not data_rows:
+        record_event("announcement_update_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
-    inc("announcement_update_total")
-    return Announcement(**resp.data)
+    record_event("announcement_update_total")
+    if update_data.get("image_path"):
+        record_event("announcement_update_with_image_total")
+    row = data_rows[0]
+    if row.get("image_path"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Announcement(**row)
 
 def delete_announcement(id_: str) -> None:
     sb = get_supabase_client()
     # Fetch to confirm existence first for clear 404 metrics
     exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
     if not exists.data:
-        inc("announcement_delete_not_found")
+        record_event("announcement_delete_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     try:
         sb.table("announcements").delete().eq("id", id_).execute()
     except Exception:
-        inc("announcement_delete_error")
+        record_event("announcement_delete_error")
         raise HTTPException(status_code=500, detail="failed to delete announcement")
-    inc("announcement_delete_total")
+    record_event("announcement_delete_total")

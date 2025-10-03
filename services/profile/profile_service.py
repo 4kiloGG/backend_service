@@ -1,5 +1,7 @@
 from typing import Any, Optional, Dict
 from core.supabase.client import get_supabase_client
+import uuid
+
 try:
     from postgrest.exceptions import APIError  # type: ignore
 except Exception:  # pragma: no cover

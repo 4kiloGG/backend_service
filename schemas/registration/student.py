@@ -1,6 +1,6 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from typing import Optional, Union
-
+from schemas.account import AccountStatus
 
 class StudentRegistrationRequest(BaseModel):
     """Incoming registration payload.
@@ -28,4 +28,5 @@ class StudentRegistrationRequest(BaseModel):
 
 class StudentRegistrationResponse(BaseModel):
     id: str
+    status: AccountStatus
     message: str

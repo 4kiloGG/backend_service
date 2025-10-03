@@ -1,6 +1,6 @@
 from typing import Optional, Union, Any
 from pydantic import BaseModel, Field, field_validator
-
+import uuid
 
 class StudentProfile(BaseModel):
     # Supabase may return UUID (str) or integer; store internally as string for consistency.
