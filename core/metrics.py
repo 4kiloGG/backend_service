@@ -1,32 +1,22 @@
-"""Lightweight in-memory metrics collection.
-Not production-grade (single-process). Replace with Prometheus lib later.
-"""
-from __future__ import annotations
-import threading, time
-from typing import Dict
+from prometheus_client import Counter, Gauge, generate_latest, CONTENT_TYPE_LATEST
+import time
 
-_LOCK = threading.Lock()
-_COUNTERS: Dict[str, int] = {}
-_START = time.time()
+# Counter for custom events, using a label for event type
+custom_events = Counter('custom_events_total', 'Custom event counts', ['event'])
 
-def inc(name: str, value: int = 1):
-    with _LOCK:
-        _COUNTERS[name] = _COUNTERS.get(name, 0) + value
+# Gauge for application uptime
+app_uptime = Gauge('app_uptime_seconds', 'Application uptime in seconds')
+_start_time = time.time()
 
-def snapshot() -> Dict[str, int]:
-    with _LOCK:
-        return dict(_COUNTERS)
+def record_event(event_name: str, value: int = 1):
+    """Increment the counter for a custom event."""
+    custom_events.labels(event=event_name).inc(value)
 
-def render_prometheus() -> str:
-    lines = [
-        "# HELP app_uptime_seconds Uptime in seconds",
-        "# TYPE app_uptime_seconds gauge",
-        f"app_uptime_seconds {{}} {int(time.time()-_START)}",
-    ]
-    for k, v in sorted(snapshot().items()):
-        metric = k.replace('-', '_')
-        lines.append(f"# TYPE {metric} counter")
-        lines.append(f"{metric} {{}} {v}")
-    return "\n".join(lines) + "\n"
+def update_uptime():
+    app_uptime.set(time.time() - _start_time)
 
-__all__ = ["inc", "render_prometheus"]
+def prometheus_metrics():
+    update_uptime()
+    return generate_latest(), CONTENT_TYPE_LATEST
+
+__all__ = ["record_event", "prometheus_metrics"]

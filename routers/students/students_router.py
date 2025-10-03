@@ -1,1 +1,27 @@
-# Students API router
+from fastapi import APIRouter, Depends, Query
+from typing import Optional
+from security.authz import require_role
+from schemas.family import StudentsListResponse, StudentSummary
+from services.students import list_students_service
+
+router = APIRouter(prefix="/students", tags=["Students"])
+
+
+
+@router.get("/", response_model=StudentsListResponse, dependencies=[Depends(require_role("admin"))])
+def students_list_route(
+    search: Optional[str] = Query(None, description="Case-insensitive search over first/last/full name"),
+    department: Optional[str] = None,
+    academic_year: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=1000, description="Max page size 1000"),
+    unassigned_only: bool = Query(False, description="Exclude students already assigned to a family"),
+    cursor: Optional[str] = None,
+):
+    return list_students_service(
+        search=search,
+        department=department,
+        academic_year=academic_year,
+        limit=limit,
+        unassigned_only=unassigned_only,
+        cursor=cursor,
+    )

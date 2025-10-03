@@ -2,6 +2,7 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
+import uuid
 
 MAX_TAGS = 6
 MAX_TAG_LENGTH = 24
@@ -16,6 +17,9 @@ class Announcement(BaseModel):
 	body: str
 	tags: List[str] = []
 	created_by: Optional[str] = None
+	image_path: Optional[str] = None
+	image_alt: Optional[str] = None
+	image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
 	created_at: datetime
 	updated_at: datetime
 
@@ -23,12 +27,17 @@ class AnnouncementSummary(BaseModel):
 	id: str
 	title: str
 	tags: List[str] = []
+	image_path: Optional[str] = None
+	image_alt: Optional[str] = None
+	image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
 	created_at: datetime
 
 class AnnouncementCreate(BaseModel):
 	title: str = Field(min_length=1, max_length=120)
 	body: str = Field(min_length=1, max_length=2000)
 	tags: Optional[List[str]] = Field(default=None, description="Optional list of lowercase tags")
+	image_path: Optional[str] = Field(default=None, description="Relative storage path of image")
+	image_alt: Optional[str] = Field(default=None, max_length=140)
 
 	@field_validator("tags")
 	@classmethod
@@ -62,6 +71,8 @@ class AnnouncementUpdate(BaseModel):
 	title: Optional[str] = Field(default=None, min_length=1, max_length=120)
 	body: Optional[str] = Field(default=None, min_length=1, max_length=2000)
 	tags: Optional[List[str]] = None
+	image_path: Optional[str] = None
+	image_alt: Optional[str] = Field(default=None, max_length=140)
 
 	@field_validator("tags")
 	@classmethod

@@ -1,7 +1,7 @@
 from core.supabase.client import get_supabase_client
 from schemas.auth.auth import AuthLoginRequest
 from typing import Any
-from core.metrics import inc
+from core.metrics import record_event
 
 
 def _get(obj: Any, key: str, default=None):
@@ -24,7 +24,7 @@ class AuthService:
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
-            inc('auth_login_failure')
+            record_event('auth_login_failure')
             raise ValueError(msg)
 
         session = _get(resp, "session")
@@ -41,10 +41,11 @@ class AuthService:
         role = _get(user_metadata, "role", "student")
         # Determine profile completeness (best-effort; ignore failures)
         profile_complete = False
+        account_status = "pending"  # default fallback
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department")
+                .select("phone,academic_year,department,account_verified")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -52,16 +53,22 @@ class AuthService:
             data = _get(prof_resp, "data") or {}
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            account_status = data.get("account_verified", "active")
         except Exception:
             pass
 
-        inc('auth_login_success')
+        # Check account status: only allow active users to login
+        if account_status != "active":
+            raise ValueError("Account is pending approval. Please wait for admin approval.")
+
+        record_event('auth_login_success')
         return {
             "access_token": access_token,
             "refresh_token": refresh_token,
             "user_id": user_id,
             "role": role,
             "profile_complete": profile_complete,
+            "account_status": account_status,
         }
 
     def refresh(self, refresh_token: str):
@@ -72,7 +79,7 @@ class AuthService:
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
-            inc('auth_refresh_failure')
+            record_event('auth_refresh_failure')
             raise ValueError(msg)
         session = _get(resp, "session")
         user = _get(resp, "user")
@@ -86,10 +93,11 @@ class AuthService:
             raise ValueError("Incomplete session data returned.")
         role = _get(user_metadata, "role", "student")
         profile_complete = False
+        account_status = "active"  # default fallback
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department")
+                .select("phone,academic_year,department,account_verified")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -97,13 +105,15 @@ class AuthService:
             data = _get(prof_resp, "data") or {}
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            account_status = data.get("account_verified", "active")
         except Exception:
             pass
-        inc('auth_refresh_success')
+        record_event('auth_refresh_success')
         return {
             "access_token": access_token,
             "refresh_token": new_refresh,
             "user_id": user_id,
             "role": role,
             "profile_complete": profile_complete,
+            "account_status": account_status,
         }

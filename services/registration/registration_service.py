@@ -39,6 +39,7 @@ class RegistrationService:
             profile["academic_year"] = str(profile["academic_year"]).strip()
         profile["user_id"] = user_id
         profile["role"] = "student"
+        profile["account_verified"] = "pending"  # New: set to pending for admin approval
         # Ensure progressive profile fields present
         for k in ["phone", "academic_year", "department"]:
             profile.setdefault(k, None)
