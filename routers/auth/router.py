@@ -11,8 +11,15 @@ def login(credentials: AuthLoginRequest):
     try:
         result = service.login(credentials)
         return AuthLoginResponse(**result)
-    except Exception as e:
+    except PermissionError as e:
+        # 403 Forbidden for email not verified, pending, rejected, disabled
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
+        # 401 Unauthorized for invalid credentials
         raise HTTPException(status_code=401, detail=str(e))
+    except Exception as e:
+        # 500 for unexpected errors
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 @router.post("/refresh", response_model=AuthLoginResponse)
