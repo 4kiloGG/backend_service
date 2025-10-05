@@ -17,19 +17,19 @@ def get_pending_users(user: dict = Depends(require_role("admin"))):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/users/{user_id}/approve")
-def approve_user(user_id: str, user: dict = Depends(require_role("admin"))):
+def approve_user(user_id: str, user: object = Depends(require_role("admin"))):
     """Approve a pending user account."""
     try:
-        admin_id = user["user_id"]
+        admin_id = user.user_id
         return service.approve_user(user_id, admin_id)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/users/{user_id}/reject")
-def reject_user(user_id: str, reason: str = None, user: dict = Depends(require_role("admin"))):
+def reject_user(user_id: str, reason: str = None, user: object = Depends(require_role("admin"))):
     """Reject a pending user account."""
     try:
-        admin_id = user["user_id"]
+        admin_id = user.user_id
         return service.reject_user(user_id, admin_id, reason)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

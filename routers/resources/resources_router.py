@@ -15,7 +15,7 @@ from security.authz import require_role
 router = APIRouter(prefix="/resources", tags=["Resources"])
 
 
-@router.get("/")
+@router.get("")
 def list_resources_route(
     type: Optional[str] = Query(None, pattern="^(academic|spiritual_book|song)$"),
     q: Optional[str] = Query(None, min_length=1, max_length=120),
@@ -37,7 +37,7 @@ def get_signed_url_route(resource_id: str, assetId: str = Query(..., alias="asse
 
 
 # Admin endpoints
-@router.post("/", dependencies=[Depends(require_role("admin"))])
+@router.post("", dependencies=[Depends(require_role("admin"))])
 def create_resource_route(payload: ResourceCreate) -> Dict[str, Any]:
     return create_resource(payload).model_dump()
 
