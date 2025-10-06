@@ -1,0 +1,215 @@
+"""Push notification API endpoints."""
+
+from fastapi import APIRouter, HTTPException, Depends
+from typing import List, Optional
+
+from security.authz import get_current_user, require_role
+from services.expo_push import expo_push_service
+from schemas.notifications import (
+    DeviceTokenCreate, DeviceToken, DevicePlatform,
+    PushNotificationPayload, PushNotificationRequest
+)
+
+router = APIRouter(prefix="/push", tags=["push_notifications"])
+
+
+@router.post("/register-device", response_model=dict)
+async def register_device_token(
+    device_data: DeviceTokenCreate,
+    current_user: dict = Depends(get_current_user)
+):
+    """Register a device token for push notifications."""
+    
+    try:
+        result = await expo_push_service.register_device_token(
+            user_id=current_user["id"],
+            token=device_data.token,
+            platform=device_data.platform,
+            device_name=device_data.device_name
+        )
+        return result
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/unregister-device")
+async def unregister_device_token(
+    token: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Unregister a device token."""
+    
+    try:
+        result = await expo_push_service.unregister_device_token(token)
+        return result
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/my-devices")
+async def get_my_devices(
+    current_user: dict = Depends(get_current_user)
+):
+    """Get current user's registered devices."""
+    
+    try:
+        # Get all active tokens for the user with device info
+        from core.supabase.client import get_supabase_client
+        supabase = get_supabase_client()
+        
+        response = (
+            supabase.table("device_tokens")
+            .select("id,token,platform,device_name,created_at,last_used_at")
+            .eq("user_id", current_user["id"])
+            .eq("is_active", True)
+            .order("last_used_at", desc=True)
+            .execute()
+        )
+        
+        return {"devices": response.data or []}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/test")
+async def send_test_notification(
+    current_user: dict = Depends(get_current_user)
+):
+    """Send a test push notification to current user."""
+    
+    try:
+        result = await expo_push_service.send_test_notification(current_user["id"])
+        return result
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Admin endpoints
+@router.post("/admin/send")
+async def admin_send_push_notification(
+    request: PushNotificationRequest,
+    current_user: dict = Depends(require_role("admin"))
+):
+    """Send push notification to specific user (admin only)."""
+    
+    try:
+        result = await expo_push_service.send_push_notification(
+            user_id=request.user_id,
+            title=request.notification.title,
+            body=request.notification.body,
+            data=request.notification.data,
+            action_url=request.notification.click_action,
+            platforms=request.platforms
+        )
+        return result
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/admin/broadcast")
+async def admin_broadcast_notification(
+    notification: PushNotificationPayload,
+    target_platforms: Optional[List[DevicePlatform]] = None,
+    current_user: dict = Depends(require_role("admin"))
+):
+    """Broadcast push notification to all users (admin only)."""
+    
+    try:
+        from core.supabase.client import get_supabase_client
+        supabase = get_supabase_client()
+        
+        # Get all active users
+        users_response = (
+            supabase.table("students")
+            .select("user_id")
+            .neq("user_id", None)
+            .execute()
+        )
+        
+        if not users_response.data:
+            return {"success": False, "message": "No users found"}
+        
+        results = []
+        success_count = 0
+        failure_count = 0
+        
+        # Send to each user
+        for user in users_response.data:
+            result = await expo_push_service.send_push_notification(
+                user_id=user["user_id"],
+                title=notification.title,
+                body=notification.body,
+                data=notification.data,
+                action_url=notification.click_action,
+                platforms=target_platforms
+            )
+            
+            results.append({
+                "user_id": user["user_id"],
+                "success": result["success"],
+                "message": result["message"]
+            })
+            
+            if result["success"]:
+                success_count += result.get("success_count", 0)
+                failure_count += result.get("failure_count", 0)
+        
+        return {
+            "success": True,
+            "message": f"Broadcast completed: {success_count} successful, {failure_count} failed",
+            "total_users": len(users_response.data),
+            "success_count": success_count,
+            "failure_count": failure_count,
+            "results": results
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/admin/stats")
+async def get_push_notification_stats(
+    current_user: dict = Depends(require_role("admin"))
+):
+    """Get push notification statistics (admin only)."""
+    
+    try:
+        from core.supabase.client import get_supabase_client
+        supabase = get_supabase_client()
+        
+        # Get device token statistics
+        stats_response = (
+            supabase.table("device_tokens")
+            .select("platform,is_active")
+            .execute()
+        )
+        
+        stats = {
+            "total_devices": len(stats_response.data) if stats_response.data else 0,
+            "active_devices": 0,
+            "platform_breakdown": {}
+        }
+        
+        if stats_response.data:
+            for device in stats_response.data:
+                platform = device["platform"]
+                is_active = device["is_active"]
+                
+                if platform not in stats["platform_breakdown"]:
+                    stats["platform_breakdown"][platform] = {"total": 0, "active": 0}
+                
+                stats["platform_breakdown"][platform]["total"] += 1
+                
+                if is_active:
+                    stats["active_devices"] += 1
+                    stats["platform_breakdown"][platform]["active"] += 1
+        
+        return stats
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
