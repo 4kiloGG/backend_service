@@ -73,7 +73,8 @@ class AdminApprove:
                 title="🎉 Account Approved!",
                 body=f"Welcome to Gibi Gubae, {first_name}! Your account has been approved.",
                 data={"type": "account_approved", "action": "dashboard"},
-                action_url="/dashboard"
+                action_url="/dashboard",
+                notification_type="account"
             ))
             print(f"[INFO] Push notification result: {push_result['message']}")
         except Exception as e:
@@ -129,7 +130,8 @@ class AdminApprove:
                 title="Account Registration Update",
                 body=f"Unfortunately, your account registration was not approved.{rejection_reason}",
                 data={"type": "account_rejected", "action": "support"},
-                action_url="/support"
+                action_url="/support",
+                notification_type="account"
             ))
             print(f"[INFO] Push notification result: {push_result['message']}")
         except Exception as e:

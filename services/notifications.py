@@ -13,6 +13,7 @@ from schemas.notifications import (
     NotificationTemplate, NOTIFICATION_TEMPLATES, NotificationPriority,
     NotificationType, BulkNotificationCreate
 )
+from schemas.notification_preferences import NotificationType as PrefNotificationType, NotificationChannel
 
 
 class NotificationService:
@@ -20,6 +21,36 @@ class NotificationService:
     
     def __init__(self):
         self.supabase = get_supabase_client()
+    
+    def _should_create_in_app_notification(self, user_id: str, notification_type: str) -> bool:
+        """Check if an in-app notification should be created based on user preferences."""
+        try:
+            # Import here to avoid circular imports
+            from services.notification_preferences import notification_preferences_service
+            
+            # Map notification types to preference types
+            type_mapping = {
+                "account": PrefNotificationType.ACCOUNT_UPDATES,
+                "security": PrefNotificationType.SECURITY_ALERTS,
+                "announcement": PrefNotificationType.ANNOUNCEMENTS,
+                "course": PrefNotificationType.COURSE_UPDATES,
+                "blog": PrefNotificationType.BLOG_COMMENTS,
+                "event": PrefNotificationType.EVENT_REMINDERS,
+            }
+            
+            pref_type = type_mapping.get(notification_type)
+            if not pref_type:
+                # Default to sending if type not mapped
+                return True
+            
+            return notification_preferences_service.should_send_notification(
+                user_id, pref_type, NotificationChannel.IN_APP
+            )
+            
+        except Exception as e:
+            print(f"[WARN] Error checking notification preferences: {e}")
+            # Default to sending on error (fail-safe)
+            return True
     
     def create_notification_sync(
         self, 
@@ -38,6 +69,12 @@ class NotificationService:
         
         try:
             rendered = template.render(**template_vars)
+            
+            # Check user preferences before creating in-app notification
+            if not self._should_create_in_app_notification(user_id, rendered["type"].value):
+                print(f"[INFO] Skipping in-app notification for user {user_id} due to preferences")
+                record_event("notification_skipped_preferences")
+                return None
             
             notification_data = {
                 "user_id": user_id,

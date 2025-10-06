@@ -23,6 +23,7 @@ from routers.admin.router import router as admin_router
 from routers.resources.resources_router import router as resources_router
 from routers.notifications.notifications_router import router as notifications_router
 from routers.push.push_router import router as push_router
+from routers.preferences.preferences_router import router as preferences_router
 
 from middleware.audit import AuditLogMiddleware
 
@@ -119,3 +120,4 @@ app.include_router(admin_router)
 app.include_router(resources_router)
 app.include_router(notifications_router)
 app.include_router(push_router)
+app.include_router(preferences_router)

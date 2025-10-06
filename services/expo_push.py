@@ -7,6 +7,7 @@ from datetime import datetime
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
 from schemas.notifications import DevicePlatform
+from schemas.notification_preferences import NotificationType as PrefNotificationType, NotificationChannel
 
 
 class ExpoPushService:
@@ -133,11 +134,16 @@ class ExpoPushService:
         body: str,
         data: Optional[Dict[str, str]] = None,
         action_url: Optional[str] = None,
-        platforms: Optional[List[DevicePlatform]] = None
+        platforms: Optional[List[DevicePlatform]] = None,
+        notification_type: Optional[str] = None
     ) -> Dict[str, Any]:
         """Send push notification to all user's devices via Expo."""
         
         try:
+            # Check user preferences before sending push notification
+            if notification_type and not self._should_send_push_notification(user_id, notification_type):
+                return {"success": False, "message": "Push notifications disabled for this type"}
+            
             # Get user's device tokens
             tokens = []
             if platforms:
@@ -261,6 +267,36 @@ class ExpoPushService:
         except Exception as e:
             print(f"[ERROR] Failed to cleanup failed tokens: {e}")
     
+    def _should_send_push_notification(self, user_id: str, notification_type: str) -> bool:
+        """Check if a push notification should be sent based on user preferences."""
+        try:
+            # Import here to avoid circular imports
+            from services.notification_preferences import notification_preferences_service
+            
+            # Map notification types to preference types
+            type_mapping = {
+                "account": PrefNotificationType.ACCOUNT_UPDATES,
+                "security": PrefNotificationType.SECURITY_ALERTS,
+                "announcement": PrefNotificationType.ANNOUNCEMENTS,
+                "course": PrefNotificationType.COURSE_UPDATES,
+                "blog": PrefNotificationType.BLOG_COMMENTS,
+                "event": PrefNotificationType.EVENT_REMINDERS,
+            }
+            
+            pref_type = type_mapping.get(notification_type)
+            if not pref_type:
+                # Default to sending if type not mapped
+                return True
+            
+            return notification_preferences_service.should_send_notification(
+                user_id, pref_type, NotificationChannel.PUSH
+            )
+            
+        except Exception as e:
+            print(f"[WARN] Error checking push notification preferences: {e}")
+            # Default to sending on error (fail-safe)
+            return True
+
     def _is_valid_expo_token(self, token: str) -> bool:
         """Validate Expo Push Token format."""
         
