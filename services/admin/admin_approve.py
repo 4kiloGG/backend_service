@@ -5,11 +5,14 @@ from schemas.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
+from services.notifications import NotificationService
+from schemas.notifications import NotificationType
 
 
 class AdminApprove:
     def __init__(self):
         self.supabase = get_supabase_client()
+        self.notification_service = NotificationService()
 
     def get_pending_users(self) -> List[Dict[str, Any]]:
         """Fetch all users with pending account status."""
@@ -38,13 +41,28 @@ class AdminApprove:
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
 
-        # Always attempt to send approval email
+        # Get user data for both email and notification
         user_data = self._get_user_data(user_id)
+        
+        # Always attempt to send approval email
         if user_data and user_data.get("email") and user_data.get("first_name"):
             try:
                 email_service.send_approval_email(user_data["email"], user_data["first_name"])
             except Exception as e:
                 print(f"[WARN] Failed to send approval email: {e}")
+
+        # Create in-app notification
+        try:
+            template_vars = {
+                "first_name": user_data.get("first_name", "User") if user_data else "User"
+            }
+            self.notification_service.create_notification_sync(
+                user_id=user_id,
+                template_name="account_approved",
+                template_vars=template_vars
+            )
+        except Exception as e:
+            print(f"[WARN] Failed to create approval notification: {e}")
 
         record_event("admin_user_approved")
         return {"message": "User approved successfully"}
@@ -60,15 +78,31 @@ class AdminApprove:
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
 
-        self._log_admin_action(admin_id, user_id, "reject", reason)
+        # Log the action (method currently commented out)
+        # self._log_admin_action(admin_id, user_id, "reject", reason)
 
-        # Always attempt to send rejection email
+        # Get user data for both email and notification
         user_data = self._get_user_data(user_id)
+        
+        # Always attempt to send rejection email
         if user_data and user_data.get("email") and user_data.get("first_name"):
             try:
                 email_service.send_rejection_email(user_data["email"], user_data["first_name"], reason)
             except Exception as e:
                 print(f"[WARN] Failed to send rejection email: {e}")
+
+        # Create in-app notification
+        try:
+            template_vars = {
+                "reason": f"Reason: {reason}" if reason else "Please contact support for more information."
+            }
+            self.notification_service.create_notification_sync(
+                user_id=user_id,
+                template_name="account_rejected",
+                template_vars=template_vars
+            )
+        except Exception as e:
+            print(f"[WARN] Failed to create rejection notification: {e}")
 
         record_event("admin_user_rejected")
         return {"message": "User rejected successfully"}
