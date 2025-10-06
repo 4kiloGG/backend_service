@@ -6,6 +6,7 @@ from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
 from services.notifications import NotificationService
+from services.expo_push import expo_push_service
 from schemas.notifications import NotificationType
 
 
@@ -50,7 +51,6 @@ class AdminApprove:
                 email_service.send_approval_email(user_data["email"], user_data["first_name"])
             except Exception as e:
                 print(f"[WARN] Failed to send approval email: {e}")
-
         # Create in-app notification
         try:
             template_vars = {
@@ -62,6 +62,22 @@ class AdminApprove:
                 template_vars=template_vars
             )
         except Exception as e:
+            print(f"[WARN] Failed to create approval notification: {e}")
+
+        # Send push notification (Triple Delivery Strategy)
+        try:
+            import asyncio
+            first_name = user_data.get("first_name", "User") if user_data else "User"
+            push_result = asyncio.run(expo_push_service.send_push_notification(
+                user_id=user_id,
+                title="🎉 Account Approved!",
+                body=f"Welcome to Gibi Gubae, {first_name}! Your account has been approved.",
+                data={"type": "account_approved", "action": "dashboard"},
+                action_url="/dashboard"
+            ))
+            print(f"[INFO] Push notification result: {push_result['message']}")
+        except Exception as e:
+            print(f"[WARN] Failed to send push notification: {e}")
             print(f"[WARN] Failed to create approval notification: {e}")
 
         record_event("admin_user_approved")
@@ -103,6 +119,21 @@ class AdminApprove:
             )
         except Exception as e:
             print(f"[WARN] Failed to create rejection notification: {e}")
+
+        # Send push notification (Triple Delivery Strategy)
+        try:
+            import asyncio
+            rejection_reason = f" Reason: {reason}" if reason else ""
+            push_result = asyncio.run(expo_push_service.send_push_notification(
+                user_id=user_id,
+                title="Account Registration Update",
+                body=f"Unfortunately, your account registration was not approved.{rejection_reason}",
+                data={"type": "account_rejected", "action": "support"},
+                action_url="/support"
+            ))
+            print(f"[INFO] Push notification result: {push_result['message']}")
+        except Exception as e:
+            print(f"[WARN] Failed to send push notification: {e}")
 
         record_event("admin_user_rejected")
         return {"message": "User rejected successfully"}
