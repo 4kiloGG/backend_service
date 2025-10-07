@@ -212,6 +212,7 @@ class NotificationTemplate(BaseModel):
 
 # Notification templates dictionary
 NOTIFICATION_TEMPLATES = {
+    # ===== ACCOUNT NOTIFICATIONS =====
     "account_approved": NotificationTemplate(
         type=NotificationType.ACCOUNT,
         title="🎉 Account Approved!",
@@ -228,6 +229,23 @@ NOTIFICATION_TEMPLATES = {
         action_url="/support"
     ),
     
+    "account_suspended": NotificationTemplate(
+        type=NotificationType.ACCOUNT,
+        title="⚠️ Account Suspended",
+        message="Your account has been temporarily suspended. {reason}",
+        priority=NotificationPriority.HIGH,
+        action_url="/support"
+    ),
+    
+    "account_reactivated": NotificationTemplate(
+        type=NotificationType.ACCOUNT,
+        title="✅ Account Reactivated",
+        message="Good news! Your account has been reactivated and you can now log in.",
+        priority=NotificationPriority.HIGH,
+        action_url="/dashboard"
+    ),
+
+    # ===== ANNOUNCEMENT NOTIFICATIONS =====
     "new_announcement": NotificationTemplate(
         type=NotificationType.ANNOUNCEMENT,
         title="📢 New Announcement",
@@ -236,6 +254,23 @@ NOTIFICATION_TEMPLATES = {
         action_url="/announcements/{announcement_id}"
     ),
     
+    "urgent_announcement": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="🚨 Urgent Announcement",
+        message="URGENT: {title} - {preview}",
+        priority=NotificationPriority.HIGH,
+        action_url="/announcements/{announcement_id}"
+    ),
+    
+    "policy_update": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="📋 Policy Update",
+        message="Important policy changes have been announced: {title}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/announcements/{announcement_id}"
+    ),
+
+    # ===== COURSE NOTIFICATIONS =====
     "course_update": NotificationTemplate(
         type=NotificationType.COURSE,
         title="📚 Course Update",
@@ -244,6 +279,89 @@ NOTIFICATION_TEMPLATES = {
         action_url="/courses/{course_id}"
     ),
     
+    "new_assignment": NotificationTemplate(
+        type=NotificationType.COURSE,
+        title="📝 New Assignment",
+        message="New assignment posted in {course_name}: {assignment_title}. Due: {due_date}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/courses/{course_id}/assignments/{assignment_id}"
+    ),
+    
+    "assignment_graded": NotificationTemplate(
+        type=NotificationType.COURSE,
+        title="📊 Assignment Graded",
+        message="Your assignment '{assignment_title}' has been graded. Score: {score}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/courses/{course_id}/grades"
+    ),
+    
+    "course_schedule_change": NotificationTemplate(
+        type=NotificationType.COURSE,
+        title="📅 Schedule Change",
+        message="Schedule update for {course_name}: {change_details}",
+        priority=NotificationPriority.HIGH,
+        action_url="/courses/{course_id}"
+    ),
+    
+    "exam_reminder": NotificationTemplate(
+        type=NotificationType.COURSE,
+        title="⏰ Exam Reminder",
+        message="Reminder: {exam_name} exam is scheduled for {exam_date} in {course_name}",
+        priority=NotificationPriority.HIGH,
+        action_url="/courses/{course_id}/exams"
+    ),
+
+    # ===== BLOG & SOCIAL NOTIFICATIONS =====
+    "blog_comment": NotificationTemplate(
+        type=NotificationType.SOCIAL,
+        title="💬 New Comment",
+        message="{commenter_name} commented on your blog post '{post_title}': {comment_preview}",
+        priority=NotificationPriority.LOW,
+        action_url="/blog/{post_id}#comment-{comment_id}"
+    ),
+    
+    "blog_reply": NotificationTemplate(
+        type=NotificationType.SOCIAL,
+        title="💬 Comment Reply",
+        message="{replier_name} replied to your comment on '{post_title}': {reply_preview}",
+        priority=NotificationPriority.LOW,
+        action_url="/blog/{post_id}#comment-{comment_id}"
+    ),
+    
+    "forum_reply": NotificationTemplate(
+        type=NotificationType.SOCIAL,
+        title="📝 Forum Reply",
+        message="{replier_name} replied to your forum topic '{topic_title}': {reply_preview}",
+        priority=NotificationPriority.LOW,
+        action_url="/forum/{topic_id}#reply-{reply_id}"
+    ),
+
+    # ===== EVENT NOTIFICATIONS =====
+    "event_reminder": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="📅 Event Reminder",
+        message="Reminder: '{event_title}' is happening {time_until}. Location: {location}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/events/{event_id}"
+    ),
+    
+    "event_cancelled": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="❌ Event Cancelled",
+        message="The event '{event_title}' scheduled for {event_date} has been cancelled. {reason}",
+        priority=NotificationPriority.HIGH,
+        action_url="/events"
+    ),
+    
+    "event_registration_confirmed": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="✅ Event Registration Confirmed",
+        message="Your registration for '{event_title}' is confirmed! Event date: {event_date}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/events/{event_id}"
+    ),
+
+    # ===== SECURITY NOTIFICATIONS =====
     "security_alert": NotificationTemplate(
         type=NotificationType.SECURITY,
         title="🔒 Security Alert",
@@ -252,11 +370,44 @@ NOTIFICATION_TEMPLATES = {
         action_url="/profile/security"
     ),
     
+    "password_reset": NotificationTemplate(
+        type=NotificationType.SECURITY,
+        title="🔑 Password Reset",
+        message="A password reset was requested for your account. If this wasn't you, please contact support.",
+        priority=NotificationPriority.HIGH,
+        action_url="/profile/security"
+    ),
+    
+    "login_new_device": NotificationTemplate(
+        type=NotificationType.SECURITY,
+        title="🔐 New Device Login",
+        message="Your account was accessed from a new device: {device_info}. Location: {location}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="/profile/security"
+    ),
+
+    # ===== SYSTEM NOTIFICATIONS =====
     "system_maintenance": NotificationTemplate(
         type=NotificationType.SYSTEM,
         title="🔧 System Maintenance",
         message="Scheduled maintenance: {maintenance_message}",
         priority=NotificationPriority.LOW,
         action_url=None
+    ),
+    
+    "system_update": NotificationTemplate(
+        type=NotificationType.SYSTEM,
+        title="🆕 System Update",
+        message="New features and improvements are now available: {update_summary}",
+        priority=NotificationPriority.LOW,
+        action_url="/updates"
+    ),
+    
+    "admin_broadcast": NotificationTemplate(
+        type=NotificationType.ANNOUNCEMENT,
+        title="{custom_title}",
+        message="{custom_message}",
+        priority=NotificationPriority.MEDIUM,
+        action_url="{custom_action_url}"
     ),
 }
