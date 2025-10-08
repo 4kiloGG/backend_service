@@ -34,3 +34,9 @@ class AttendanceQueryResponse(BaseModel):
     records: List[AttendanceResponse]
     next_cursor: Optional[str] = None
     has_more: bool = False
+
+class QRCodeResponse(BaseModel):
+    qr_code: str = Field(..., description="Base64 encoded PNG image of the QR code")
+    payload: str = Field(..., description="The encoded payload in the QR code")
+    target_type: Literal['course', 'event'] = Field(..., description="Whether this QR code is for a course or event")
+    target_id: str = Field(..., description="The ID of the course or event")
