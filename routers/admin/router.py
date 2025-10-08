@@ -1,0 +1,35 @@
+"""Admin router for user management endpoints."""
+
+from fastapi import APIRouter, HTTPException, Depends
+from services.admin.admin_approve import AdminApprove
+from security.authz import require_role
+from typing import List, Dict, Any
+
+router = APIRouter(prefix="/admin", tags=["Admin"])
+service = AdminApprove()
+
+@router.get("/users/pending", response_model=List[Dict[str, Any]])
+def get_pending_users(user: dict = Depends(require_role("admin"))):
+    """Get list of users pending approval."""
+    try:
+        return service.get_pending_users()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/users/{user_id}/approve")
+def approve_user(user_id: str, user: object = Depends(require_role("admin"))):
+    """Approve a pending user account."""
+    try:
+        admin_id = user.user_id
+        return service.approve_user(user_id, admin_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/users/{user_id}/reject")
+def reject_user(user_id: str, reason: str = None, user: object = Depends(require_role("admin"))):
+    """Reject a pending user account."""
+    try:
+        admin_id = user.user_id
+        return service.reject_user(user_id, admin_id, reason)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
