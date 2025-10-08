@@ -11,3 +11,4 @@ PyJWT[crypto]
 pytest
 python-multipart
 prometheus_client
+qrcode[pil]
