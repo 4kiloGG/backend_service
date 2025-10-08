@@ -11,6 +11,10 @@ class Settings(BaseSettings):
 	environment: str = Field("development", alias="ENV")
 	enable_authz: bool = Field(True, alias="ENABLE_AUTHZ")
 	media_bucket: str = Field("media", alias="MEDIA_BUCKET")
+	smtp_server: str = Field("smtp.gmail.com", alias="SMTP_SERVER")
+	smtp_port: int = Field(587, alias="SMTP_PORT")
+	sender_email: str | None = Field(None, alias="SENDER_EMAIL")
+	sender_password: str | None = Field(None, alias="SENDER_PASSWORD")
 
 	class Config:
 		env_file = ".env"
