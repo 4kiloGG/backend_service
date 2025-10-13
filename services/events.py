@@ -2,6 +2,7 @@ from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime, timedelta
 import base64
 import logging
+from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
@@ -60,6 +61,23 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
     record_event("events_upcoming_requests_total")
     record_event("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
+
+
+def get_event(event_id: str) -> Event:
+    sb = get_supabase_client()
+    resp = (
+        sb.table("events")
+        .select("*")
+        .eq("id", event_id)
+        .single()
+        .execute()
+    )
+    if not resp.data:
+        raise HTTPException(status_code=404, detail="event_not_found")
+    row = resp.data
+    if row.get("image_path") and not row.get("image_url"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+    return Event(**row)
 
 def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
     """Convert datetime objects to ISO strings (UTC) for persistence."""

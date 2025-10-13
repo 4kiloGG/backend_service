@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 
-from security.authz import get_current_user, require_role
+from security.authz import get_current_user, require_role, UserContext
 from services.expo_push import expo_push_service
 from schemas.notifications import (
     DeviceTokenCreate, DeviceToken, DevicePlatform,
@@ -16,13 +16,13 @@ router = APIRouter(prefix="/push", tags=["push_notifications"])
 @router.post("/register-device", response_model=dict)
 async def register_device_token(
     device_data: DeviceTokenCreate,
-    current_user: dict = Depends(get_current_user)
+    current_user: UserContext = Depends(get_current_user)
 ):
     """Register a device token for push notifications."""
     
     try:
         result = await expo_push_service.register_device_token(
-            user_id=current_user["id"],
+            user_id=current_user.user_id,
             token=device_data.token,
             platform=device_data.platform,
             device_name=device_data.device_name
@@ -36,7 +36,7 @@ async def register_device_token(
 @router.delete("/unregister-device")
 async def unregister_device_token(
     token: str,
-    current_user: dict = Depends(get_current_user)
+    current_user: UserContext = Depends(get_current_user)
 ):
     """Unregister a device token."""
     
@@ -50,7 +50,7 @@ async def unregister_device_token(
 
 @router.get("/my-devices")
 async def get_my_devices(
-    current_user: dict = Depends(get_current_user)
+    current_user: UserContext = Depends(get_current_user)
 ):
     """Get current user's registered devices."""
     
@@ -62,7 +62,7 @@ async def get_my_devices(
         response = (
             supabase.table("device_tokens")
             .select("id,token,platform,device_name,created_at,last_used_at")
-            .eq("user_id", current_user["id"])
+            .eq("user_id", current_user.user_id)
             .eq("is_active", True)
             .order("last_used_at", desc=True)
             .execute()
@@ -76,12 +76,12 @@ async def get_my_devices(
 
 @router.post("/test")
 async def send_test_notification(
-    current_user: dict = Depends(get_current_user)
+    current_user: UserContext = Depends(get_current_user)
 ):
     """Send a test push notification to current user."""
     
     try:
-        result = await expo_push_service.send_test_notification(current_user["id"])
+        result = await expo_push_service.send_test_notification(current_user.user_id)
         return result
         
     except Exception as e:
@@ -92,7 +92,7 @@ async def send_test_notification(
 @router.post("/admin/send")
 async def admin_send_push_notification(
     request: PushNotificationRequest,
-    current_user: dict = Depends(require_role("admin"))
+    current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send push notification to specific user (admin only)."""
     
@@ -115,7 +115,7 @@ async def admin_send_push_notification(
 async def admin_broadcast_notification(
     notification: PushNotificationPayload,
     target_platforms: Optional[List[DevicePlatform]] = None,
-    current_user: dict = Depends(require_role("admin"))
+    current_user: UserContext = Depends(require_role("admin"))
 ):
     """Broadcast push notification to all users (admin only)."""
     
@@ -174,7 +174,7 @@ async def admin_broadcast_notification(
 
 @router.get("/admin/stats")
 async def get_push_notification_stats(
-    current_user: dict = Depends(require_role("admin"))
+    current_user: UserContext = Depends(require_role("admin"))
 ):
     """Get push notification statistics (admin only)."""
     
