@@ -5,8 +5,9 @@ from schemas.attendance import (
     AttendanceCreateManualRequest,
     AttendanceResponse,
     AttendanceQueryResponse,
+    QRCodeResponse,
 )
-from services.attendance import mark_attendance_qr, mark_attendance_manual, list_attendance
+from services.attendance import mark_attendance_qr, mark_attendance_manual, list_attendance, generate_qr_code_for_course, generate_qr_code_for_event
 from security.authz import get_current_user, UserContext, require_role
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
@@ -32,3 +33,15 @@ def list_attendance_route(
     limit: int = Query(50, le=100),
 ):
     return list_attendance(course_id=course_id, event_id=event_id, student_id=student_id, cursor=cursor, limit=limit)
+
+
+@router.get("/qr/course/{course_id}", response_model=QRCodeResponse, dependencies=[Depends(require_role("admin", "qr-moderator"))])
+def generate_course_qr(course_id: str):
+    """Generate a QR code for course attendance tracking."""
+    return generate_qr_code_for_course(course_id)
+
+
+@router.get("/qr/event/{event_id}", response_model=QRCodeResponse, dependencies=[Depends(require_role("admin", "qr-moderator"))])
+def generate_event_qr(event_id: str):
+    """Generate a QR code for event attendance tracking."""
+    return generate_qr_code_for_event(event_id)
