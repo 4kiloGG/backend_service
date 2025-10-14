@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Header
+from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File
 from schemas.profile import StudentProfileUpdate, ProfileMeResponse, StudentProfile
 from services.profile.profile_service import ProfileService
 from utils.jwt import extract_user_id, JWTError
@@ -30,6 +30,17 @@ def update_me(payload: StudentProfileUpdate, user_id: str = Depends(get_current_
     updates = payload.dict_non_null()
     try:
         row, complete = service.update_profile(user_id, updates)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not row:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return ProfileMeResponse(profile=StudentProfile(**row), profile_complete=complete)
+
+
+@router.post("/me/photo", response_model=ProfileMeResponse)
+async def upload_photo(file: UploadFile = File(...), user_id: str = Depends(get_current_user_id)):
+    try:
+        row, complete = await service.set_profile_photo(user_id, file)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not row:

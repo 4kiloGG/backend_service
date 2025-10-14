@@ -1,6 +1,8 @@
-from typing import Optional, Union, Any
+from typing import Optional, Any, Literal
 from pydantic import BaseModel, Field, field_validator
-import uuid
+
+GenderLiteral = Literal["male", "female", "other"]
+LanguageLiteral = Literal["english", "amharic", "oromiffa", "tigrigna"]
 
 class StudentProfile(BaseModel):
     # Supabase may return UUID (str) or integer; store internally as string for consistency.
@@ -11,6 +13,10 @@ class StudentProfile(BaseModel):
     academic_year: Optional[str] = None
     department: Optional[str] = None
     role: Optional[str] = None
+    gender: Optional[GenderLiteral] = None
+    language: Optional[LanguageLiteral] = None
+    profile_image_path: Optional[str] = None
+    profile_image_url: Optional[str] = None
 
     @field_validator("id", mode="before")
     @classmethod
@@ -24,6 +30,9 @@ class StudentProfileUpdate(BaseModel):
     phone: Optional[str] = Field(None, description="E.164 format recommended")
     academic_year: Optional[str] = None
     department: Optional[str] = None
+    gender: Optional[GenderLiteral] = None
+    language: Optional[LanguageLiteral] = None
+    profile_image_path: Optional[str] = None
 
     def dict_non_null(self):
         return {k: v for k, v in self.model_dump().items() if v is not None}

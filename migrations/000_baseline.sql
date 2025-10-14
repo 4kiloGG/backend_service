@@ -18,6 +18,13 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 --   academic_year & department kept TEXT for flexibility; later replace with enums.
 --   email duplicated optionally for convenience (nullable).
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'language_pref') THEN
+        CREATE TYPE public.language_pref AS ENUM ('english','amharic','oromiffa','tigrigna');
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS public.students (
     id uuid DEFAULT uuid_generate_v4() PRIMARY KEY,
     user_id uuid NOT NULL UNIQUE,
@@ -26,6 +33,9 @@ CREATE TABLE IF NOT EXISTS public.students (
     academic_year text NULL,
     department text NULL,
     role text NULL DEFAULT 'student',
+    gender text NULL,
+    profile_image_path text NULL,
+    language public.language_pref NULL,
     created_at timestamptz DEFAULT now(),
     updated_at timestamptz DEFAULT now()
 );
