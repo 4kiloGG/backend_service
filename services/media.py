@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, Set
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
 
@@ -15,7 +15,7 @@ ALLOWED_AUDIO_MIME = {
     "audio/x-m4a",
 }
 
-_bucket_ensured: bool = False
+_ensured_buckets: Set[str] = set()
 
 def validate_mime(mime: str, allow_audio: bool = False) -> None:
     allowed = set(ALLOWED_IMAGE_MIME)
@@ -25,32 +25,40 @@ def validate_mime(mime: str, allow_audio: bool = False) -> None:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="unsupported_media_type")
 
-def ensure_media_bucket() -> None:
-    """Idempotently ensure the media bucket exists and is public.
-
-    Supabase will raise an error if the bucket already exists; we silently ignore.
-    We only attempt this once per process to avoid per-request overhead.
-    """
-    global _bucket_ensured
-    if _bucket_ensured:
+def ensure_bucket(bucket: str, *, public: bool = True) -> None:
+    global _ensured_buckets
+    if bucket in _ensured_buckets:
         return
-    settings = get_settings()
     sb = get_supabase_client()
     try:
-        # public=True ensures objects readable without signed URL when bucket is public
-        sb.storage.create_bucket(settings.media_bucket, public=True)
+        sb.storage.create_bucket(bucket, public=public)
     except Exception:
-        # Bucket likely exists – we don't differentiate here to avoid leaking details
+        # Bucket likely exists – suppress to keep idempotent behaviour
         pass
-    _bucket_ensured = True
+    _ensured_buckets.add(bucket)
 
-def build_media_url(path: Optional[str]) -> Optional[str]:
+def ensure_media_bucket() -> None:
+    settings = get_settings()
+    ensure_bucket(settings.media_bucket, public=True)
+
+def ensure_profile_bucket() -> None:
+    settings = get_settings()
+    ensure_bucket(settings.profile_bucket, public=True)
+
+def build_public_url(path: Optional[str], *, bucket: str) -> Optional[str]:
     if not path:
         return None
     if path.startswith("http://") or path.startswith("https://"):
         return path
     settings = get_settings()
     base = str(settings.supabase_url).rstrip('/')
-    bucket = settings.media_bucket
     # Avoid accidental double slashes while preserving nested folders
     return f"{base}/storage/v1/object/public/{bucket}/{path.lstrip('/')}"
+
+def build_media_url(path: Optional[str]) -> Optional[str]:
+    settings = get_settings()
+    return build_public_url(path, bucket=settings.media_bucket)
+
+def build_profile_url(path: Optional[str]) -> Optional[str]:
+    settings = get_settings()
+    return build_public_url(path, bucket=settings.profile_bucket)

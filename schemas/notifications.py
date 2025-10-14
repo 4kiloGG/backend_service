@@ -394,7 +394,6 @@ NOTIFICATION_TEMPLATES = {
         priority=NotificationPriority.LOW,
         action_url=None
     ),
-    
     "system_update": NotificationTemplate(
         type=NotificationType.SYSTEM,
         title="🆕 System Update",
