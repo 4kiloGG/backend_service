@@ -28,7 +28,8 @@ class EmailService:
 
             msg.attach(MIMEText(body, 'plain'))
 
-            server = smtplib.SMTP(self.smtp_server, self.smtp_port)
+            # Add timeout to prevent hanging
+            server = smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=10)
             server.starttls()
             server.login(self.sender_email, self.sender_password)
             text = msg.as_string()
