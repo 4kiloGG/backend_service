@@ -1,5 +1,6 @@
 from pydantic import BaseModel, EmailStr
 import uuid
+from schemas.account import AccountStatus
 
 class AuthLoginRequest(BaseModel):
     email: EmailStr
@@ -12,3 +13,4 @@ class AuthLoginResponse(BaseModel):
     user_id: str
     role: str
     profile_complete: bool = False
+    account_status: AccountStatus = AccountStatus.ACTIVE

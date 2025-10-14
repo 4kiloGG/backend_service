@@ -2,6 +2,9 @@ from __future__ import annotations
 from typing import Optional, List, Tuple, Dict, Any
 from datetime import datetime
 from fastapi import HTTPException
+import qrcode
+import io
+import base64
 
 from core.supabase.client import get_supabase_client
 from schemas.attendance import (
@@ -9,6 +12,7 @@ from schemas.attendance import (
     AttendanceCreateManualRequest,
     AttendanceResponse,
     AttendanceQueryResponse,
+    QRCodeResponse,
 )
 from services.utils import get_student_id_by_userid
 from core.metrics import record_event
@@ -134,7 +138,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
             "event_id": event_id,
             "timestamp": now_iso,
             "method": "manual",
-            "recorded_by": user_id,
+            "recorded_by": None,
         }
         resp = sb.table("attendance").insert(insert_data).execute()
         row = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
@@ -187,3 +191,93 @@ def list_attendance(course_id: Optional[str] = None, event_id: Optional[str] = N
             recorded_by=r.get("recorded_by"),
         ))
     return AttendanceQueryResponse(records=records, next_cursor=next_cursor, has_more=has_more)
+
+
+def generate_qr_code_for_course(course_id: str) -> QRCodeResponse:
+    """Generate a QR code for course attendance.
+    
+    Args:
+        course_id: The course ID to generate QR code for
+        
+    Returns:
+        QRCodeResponse with base64 encoded PNG image of the QR code
+        
+    Raises:
+        HTTPException: If course not found
+    """
+    # Verify course exists
+    _ensure_target_exists("course", course_id)
+    
+    # Create QR code payload
+    payload = f"course:{course_id}"
+    
+    # Generate QR code
+    qr = qrcode.QRCode(
+        version=1,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        box_size=10,
+        border=4,
+    )
+    qr.add_data(payload)
+    qr.make(fit=True)
+    
+    # Create image
+    img = qr.make_image(fill_color="black", back_color="white")
+    
+    # Convert to base64
+    buffer = io.BytesIO()
+    img.save(buffer, format='PNG')
+    img_str = base64.b64encode(buffer.getvalue()).decode()
+    
+    record_event("qr_code_generated_course")
+    return QRCodeResponse(
+        qr_code=img_str,
+        payload=payload,
+        target_type="course",
+        target_id=course_id
+    )
+
+
+def generate_qr_code_for_event(event_id: str) -> QRCodeResponse:
+    """Generate a QR code for event attendance.
+    
+    Args:
+        event_id: The event ID to generate QR code for
+        
+    Returns:
+        QRCodeResponse with base64 encoded PNG image of the QR code
+        
+    Raises:
+        HTTPException: If event not found
+    """
+    # Verify event exists
+    _ensure_target_exists("event", event_id)
+    
+    # Create QR code payload
+    payload = f"event:{event_id}"
+    
+    # Generate QR code
+    qr = qrcode.QRCode(
+        version=1,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        box_size=10,
+        border=4,
+    )
+    qr.add_data(payload)
+    qr.make(fit=True)
+    
+    # Create image
+    img = qr.make_image(fill_color="black", back_color="white")
+    
+    # Convert to base64
+    buffer = io.BytesIO()
+    img.save(buffer, format='PNG')
+    img_str = base64.b64encode(buffer.getvalue()).decode()
+    
+    record_event("qr_code_generated_event")
+    return QRCodeResponse(
+        qr_code=img_str,
+        payload=payload,
+        target_type="event",
+        target_id=event_id
+    )

@@ -1,4 +1,5 @@
 from core.supabase.client import get_supabase_client
+from schemas.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
 from typing import Any
 
@@ -39,6 +40,7 @@ class RegistrationService:
             profile["academic_year"] = str(profile["academic_year"]).strip()
         profile["user_id"] = user_id
         profile["role"] = "student"
+        profile["account_verified"] = "pending"  # New: set to pending for admin approval
         # Ensure progressive profile fields present
         for k in ["phone", "academic_year", "department"]:
             profile.setdefault(k, None)
@@ -54,4 +56,8 @@ class RegistrationService:
             if session is None
             else "Registration successful."
         )
-        return {"id": user_id, "message": message}
+        return {
+            "id": user_id,
+            "status": AccountStatus.PENDING,
+            "message": message,
+        }
