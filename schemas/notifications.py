@@ -218,7 +218,7 @@ NOTIFICATION_TEMPLATES = {
         title="🎉 Account Approved!",
         message="Welcome to Gibi Gubae, {first_name}! Your account has been approved and you can now access all features.",
         priority=NotificationPriority.HIGH,
-        action_url="/dashboard"
+        action_url="/(main)"
     ),
     
     "account_rejected": NotificationTemplate(
@@ -226,7 +226,7 @@ NOTIFICATION_TEMPLATES = {
         title="Account Registration Update",
         message="Unfortunately, your account registration was not approved. {reason}",
         priority=NotificationPriority.HIGH,
-        action_url="/support"
+        action_url="/(auth)/login"
     ),
     
     "account_suspended": NotificationTemplate(
@@ -242,7 +242,7 @@ NOTIFICATION_TEMPLATES = {
         title="✅ Account Reactivated",
         message="Good news! Your account has been reactivated and you can now log in.",
         priority=NotificationPriority.HIGH,
-        action_url="/dashboard"
+        action_url="/(main)"
     ),
 
     # ===== ANNOUNCEMENT NOTIFICATIONS =====
