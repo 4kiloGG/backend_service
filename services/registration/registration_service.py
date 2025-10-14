@@ -1,4 +1,5 @@
 from core.supabase.client import get_supabase_client
+from schemas.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
 from typing import Any
 
@@ -55,4 +56,8 @@ class RegistrationService:
             if session is None
             else "Registration successful."
         )
-        return {"id": user_id, "message": message}
+        return {
+            "id": user_id,
+            "status": AccountStatus.PENDING,
+            "message": message,
+        }

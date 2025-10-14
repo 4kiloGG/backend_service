@@ -5,7 +5,13 @@ from services.admin.admin_approve import AdminApprove
 from security.authz import require_role
 from typing import List, Dict, Any
 
+# Import broadcast router
+from routers.admin.broadcast.broadcast_router import router as broadcast_router
+
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+# Include broadcast router
+router.include_router(broadcast_router)
 service = AdminApprove()
 
 @router.get("/users/pending", response_model=List[Dict[str, Any]])
