@@ -1,13 +1,16 @@
 from typing import Any, Optional, Dict, Tuple
+import logging
+import uuid
+
 from fastapi import UploadFile
+
+from core.config import get_settings
 from core.supabase.client import get_supabase_client
 from services.media import (
     build_profile_url,
     ensure_profile_bucket,
     validate_mime,
 )
-from core.config import get_settings
-import uuid
 
 try:
     from postgrest.exceptions import APIError  # type: ignore
@@ -29,6 +32,7 @@ ALLOWED_LANGUAGES = {"english", "amharic", "oromiffa", "tigrigna"}
 class ProfileService:
     def __init__(self):
         self.supabase = get_supabase_client()
+        self.logger = logging.getLogger(__name__)
 
     def _decorate_row(self, row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         if not row:
@@ -174,10 +178,11 @@ class ProfileService:
                 file_options={
                     "content-type": content_type,
                     "cache-control": "public, max-age=31536000, immutable",
-                    "upsert": True,
+                    "upsert": "true",
                 },
             )
         except Exception as exc:  # pragma: no cover - storage client error surfaces as generic Exception
+            self.logger.exception("Profile image upload failed for user %s", user_id)
             raise ValueError("upload_failed") from exc
 
         row, complete = self.update_profile(user_id, {"profile_image_path": relative_path})

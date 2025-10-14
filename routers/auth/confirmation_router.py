@@ -12,6 +12,7 @@ SUPABASE_PROJECT_URL = str(settings.supabase_url)
 @router.get("/auth/confirm", response_class=HTMLResponse)
 async def confirm_email(request: Request):
     access_token = request.query_params.get("access_token")
+    print("The request for confirmation email was: ", request)
     type_ = request.query_params.get("type")
     if not access_token or type_ != "signup":
         raise HTTPException(status_code=400, detail="Invalid confirmation link.")
