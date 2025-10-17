@@ -6,7 +6,7 @@ from services.events import list_upcoming_events, create_event, update_event, de
 from schemas.event import Event, EventCreate, EventUpdate
 from security.authz import require_role
 from core.supabase.client import get_supabase_client
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 
 logger = logging.getLogger("events_router")
 

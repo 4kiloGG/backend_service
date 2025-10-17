@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from typing import Optional
 
 from security.authz import get_current_user, UserContext, require_role
-from services.notifications import notification_service
+from services.notification_service import notification_service
 from schemas.notifications import (
     NotificationListResponse, NotificationPollResponse, UnreadCountResponse,
     BulkNotificationCreate, NotificationCreate

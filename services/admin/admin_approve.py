@@ -5,7 +5,7 @@ from schemas.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
-from services.notifications import NotificationService
+from services.notification_service import NotificationService
 from services.expo_push import expo_push_service
 from schemas.notifications import NotificationType
 
