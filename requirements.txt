@@ -12,3 +12,5 @@ pytest
 python-multipart
 prometheus_client
 qrcode[pil]
+rq
+redis

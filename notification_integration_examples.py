@@ -9,7 +9,7 @@ Copy these patterns into your actual routers.
 # Add this to routers/announcements/announcements_router.py
 
 """
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 
 @router.post("/")
 async def create_announcement(
@@ -46,7 +46,7 @@ async def create_announcement(
 # Add this to routers/courses/courses_router.py
 
 """
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 
 @router.post("/{course_id}/assignments")
 async def create_assignment(
@@ -122,7 +122,7 @@ async def grade_assignment(
 # Add this to routers/blog/blog_router.py
 
 """
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 
 @router.post("/{post_id}/comments")
 async def create_comment(
@@ -161,7 +161,7 @@ async def create_comment(
 # Add this to routers/events/events_router.py
 
 """
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 from datetime import datetime, timedelta
 
 @router.post("/")
@@ -237,7 +237,7 @@ async def send_event_reminders(
 # Add this to auth/router.py
 
 """
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 
 @router.post("/reset-password")
 async def reset_password(reset_data: PasswordResetRequest):

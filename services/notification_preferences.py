@@ -1,3 +1,15 @@
+"""Compatibility shim for notification preferences service.
+
+Existing code may import services.notification_preferences. Keep that import working
+by re-exporting the implementation from services.notifications.notification_preferences.
+"""
+
+from services.notifications.notification_preferences import (
+    NotificationPreferencesService,
+    notification_preferences_service,
+)
+
+__all__ = ["NotificationPreferencesService", "notification_preferences_service"]
 """Notification preferences service."""
 
 from typing import List, Dict, Any, Optional
@@ -230,6 +242,48 @@ class NotificationPreferencesService:
             user_id=user_id,
             preferences=preferences
         )
+
+    def get_preferences_for_users(
+        self,
+        user_ids: List[str],
+        notification_type: NotificationType
+    ) -> Dict[str, NotificationPreference]:
+        """Bulk fetch preferences for a set of users for the same notification type.
+
+        Returns a map of user_id -> NotificationPreference. If a user's preference row is
+        missing or an error occurs, a default preference is returned for that user.
+        """
+        try:
+            # Query all preferences for the provided users and notification_type
+            response = (
+                self.supabase.table("notification_preferences")
+                .select("user_id,notification_type,email_enabled,push_enabled,in_app_enabled")
+                .in_("user_id", user_ids)
+                .eq("notification_type", notification_type.value)
+                .execute()
+            )
+
+            prefs_map: Dict[str, NotificationPreference] = {}
+            rows = response.data or []
+            for row in rows:
+                prefs_map[row["user_id"]] = NotificationPreference(
+                    notification_type=notification_type,
+                    email_enabled=row.get("email_enabled", True),
+                    push_enabled=row.get("push_enabled", True),
+                    in_app_enabled=row.get("in_app_enabled", True)
+                )
+
+            # Fill missing users with defaults
+            for uid in user_ids:
+                if uid not in prefs_map:
+                    prefs_map[uid] = self._create_default_preference(uid, notification_type)
+
+            return prefs_map
+
+        except Exception as e:
+            print(f"[WARN] Failed to bulk fetch preferences: {e}")
+            # Fallback: return defaults for all users
+            return {uid: self._create_default_preference(uid, notification_type) for uid in user_ids}
     
     def delete_user_preferences(self, user_id: str) -> bool:
         """Delete all preferences for a user (for account deletion)."""

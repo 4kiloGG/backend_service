@@ -6,7 +6,7 @@ from typing import List, Dict, Any, Optional
 
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
-from services.notification_integrator import notification_integrator
+from services.notifications.integrator import notification_integrator
 from schemas.broadcast import (
     BroadcastNotificationRequest, BroadcastResponse, BroadcastHistory,
     BroadcastStats, BroadcastTargetType, BroadcastPriority

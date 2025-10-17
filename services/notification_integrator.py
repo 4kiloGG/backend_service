@@ -4,7 +4,7 @@ import asyncio
 from typing import Dict, Any, Optional, List
 from datetime import datetime, timedelta
 
-from services.notifications import NotificationService
+from services.notification_service import NotificationService
 from services.expo_push import expo_push_service
 from utils.email import email_service
 from core.metrics import record_event
