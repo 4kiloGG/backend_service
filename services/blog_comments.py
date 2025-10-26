@@ -3,6 +3,34 @@ from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.blog import BlogCommentsListResponse, BlogComment, CreateBlogCommentRequest, UpdateBlogCommentRequest
 from services.blog import get_blog_post_by_id
+from services.notifications.orchestrator import notification_orchestrator
+
+
+def _get_user_name(sb, user_id: str) -> str:
+    try:
+        resp = (
+            sb.table("students")
+            .select("first_name,last_name")
+            .eq("user_id", user_id)
+            .single()
+            .execute()
+        )
+    except Exception:
+        return "Someone"
+
+    row = resp.data or {}
+    first = (row.get("first_name") or "").strip()
+    last = (row.get("last_name") or "").strip()
+    if first and last:
+        return f"{first} {last}".strip()
+    return first or last or "Someone"
+
+
+def _preview(text: str, limit: int = 140) -> str:
+    stripped = (text or "").strip()
+    if len(stripped) <= limit:
+        return stripped
+    return f"{stripped[:limit - 3]}..."
 
 
 def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Optional[str] = None, limit: int = 50) -> BlogCommentsListResponse:
@@ -59,9 +87,9 @@ def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Op
 
 
 def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCommentRequest) -> BlogComment:
-    # Verify post exists
+    # Verify post exists and capture metadata
     try:
-        get_blog_post_by_id(post_id)
+        post = get_blog_post_by_id(post_id)
     except HTTPException as e:
         if e.status_code == 404:
             raise
@@ -80,7 +108,7 @@ def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCo
         row = None
     if not row:
         raise HTTPException(status_code=500, detail="blog_comment_create_failed")
-    return BlogComment(
+    comment = BlogComment(
         id=row["id"],
         post_id=row["post_id"],
         author_user_id=row["author_user_id"],
@@ -90,6 +118,43 @@ def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCo
         parent_id=row.get("parent_id"),
         reply_count=0,
     )
+    try:
+        commenter_name = _get_user_name(sb, author_user_id)
+        if post.author_user_id != author_user_id:
+            notification_orchestrator.notify_blog_comment(
+                post_author_id=post.author_user_id,
+                commenter_name=commenter_name,
+                post_slug=post.slug,
+                post_title=post.title,
+                comment_id=comment.id,
+                comment_preview=_preview(comment.body_markdown),
+            )
+
+        if payload.parent_id:
+            try:
+                parent_resp = (
+                    sb.table("blog_comments")
+                    .select("author_user_id")
+                    .eq("id", payload.parent_id)
+                    .single()
+                    .execute()
+                )
+                parent_author = parent_resp.data.get("author_user_id") if parent_resp.data else None
+            except Exception:
+                parent_author = None
+            if parent_author and parent_author not in {author_user_id, post.author_user_id}:
+                notification_orchestrator.notify_blog_comment_reply(
+                    comment_author_id=parent_author,
+                    replier_name=commenter_name,
+                    post_slug=post.slug,
+                    post_title=post.title,
+                    comment_id=comment.id,
+                    reply_preview=_preview(comment.body_markdown),
+                )
+    except Exception:
+        pass
+
+    return comment
 
 
 def update_blog_comment(comment_id: str, author_user_id: str, payload: UpdateBlogCommentRequest, is_admin: bool) -> BlogComment:

@@ -4,10 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Path
 from typing import Optional
 
 from security.authz import get_current_user, UserContext, require_role
-from services.notification_service import notification_service
-from schemas.notifications import (
-    NotificationListResponse, NotificationPollResponse, UnreadCountResponse,
-    BulkNotificationCreate, NotificationCreate
+from services.notifications.service import notification_service
+from schemas.notification import (
+    BulkNotificationCreate,
+    NotificationCreate,
+    NotificationListResponse,
+    NotificationPollResponse,
+    UnreadCountResponse,
 )
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])

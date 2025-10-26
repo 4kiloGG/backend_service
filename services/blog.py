@@ -1,5 +1,5 @@
 from typing import Optional, Tuple, List, Dict, Any
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 import base64
 from core.supabase.client import get_supabase_client
 from schemas.blog import BlogPost, BlogPostCreate, BlogPostUpdate, BlogListResponse, ImageItem
@@ -7,8 +7,58 @@ from services.media import build_media_url
 from datetime import datetime
 import uuid
 from utils.uuid_utils import ensure_uuid
+from services.notifications.orchestrator import notification_orchestrator
 
 CURSOR_SEP = "|"
+
+def _collect_active_user_ids(sb, exclude: Optional[str] = None) -> List[str]:
+    response = (
+        sb.table("students")
+        .select("user_id")
+        .eq("account_verified", "active")
+    )
+    rows = response.execute().data or []
+    user_ids = []
+    for row in rows:
+        uid = row.get("user_id")
+        if not uid:
+            continue
+        if exclude and uid == exclude:
+            continue
+        user_ids.append(uid)
+    return user_ids
+
+
+def _build_blog_preview(post: BlogPost) -> str:
+    if post.summary:
+        base = post.summary.strip()
+    else:
+        base = post.body_markdown.strip()
+    if len(base) <= 140:
+        return base
+    return f"{base[:137]}..."
+
+
+def _queue_blog_publish_notification(
+    sb,
+    post: BlogPost,
+    *,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
+    recipients = _collect_active_user_ids(sb, exclude=post.author_user_id)
+    if not recipients:
+        return
+    preview = _build_blog_preview(post)
+    notification_orchestrator.notify_blog_post_published(
+        user_ids=recipients,
+        post_id=post.id,
+        title=post.title,
+        preview=preview,
+        slug=post.slug,
+        delivery_mode="queued",
+        background_tasks=background_tasks,
+    )
+
 
 def _encode_cursor(created_at: str, id_: str) -> str:
     raw = f"{created_at}{CURSOR_SEP}{id_}".encode()
@@ -65,7 +115,6 @@ def get_blog_post(slug: str) -> BlogPost:
     return BlogPost(**row)
 
 def get_blog_post_by_id(post_id: str) -> BlogPost:
-
     sb = get_supabase_client()
     resp = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
     rows = resp.data or []
@@ -84,8 +133,7 @@ def _slugify(title: str) -> str:
         base = base.replace('--', '-')
     return base[:80]
 
-def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
-
+def create_blog_post(payload: BlogPostCreate, author_user_id: str, *, background_tasks: Optional[BackgroundTasks] = None) -> BlogPost:
     sb = get_supabase_client()
     slug_base = _slugify(payload.title)
     slug = slug_base
@@ -130,16 +178,31 @@ def create_blog_post(payload: BlogPostCreate, author_user_id: str) -> BlogPost:
         row["hero_image_url"] = build_media_url(row["hero_image_path"])
     if row.get("images") is None:
         row["images"] = []
-    return BlogPost(**row)
+    post = BlogPost(**row)
 
-def update_blog_post(post_id: str, payload: BlogPostUpdate, author_user_id: str, is_admin: bool) -> BlogPost:
+    if post.status == "published":
+        try:
+            _queue_blog_publish_notification(sb, post, background_tasks=background_tasks)
+        except Exception:
+            # fail silently; logging handled upstream if needed
+            pass
 
+    return post
 
+def update_blog_post(
+    post_id: str,
+    payload: BlogPostUpdate,
+    author_user_id: str,
+    is_admin: bool,
+    *,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> BlogPost:
     sb = get_supabase_client()
     # fetch to verify ownership unless admin
     current = sb.table("blog_posts").select("author_user_id, status").eq("id", post_id).single().execute()
     if not current.data:
         raise HTTPException(status_code=404, detail="blog_post_not_found")
+    previously_published = current.data.get("status") == "published"
     if (current.data.get("author_user_id") != author_user_id) and not is_admin:
         raise HTTPException(status_code=403, detail="forbidden")
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
@@ -181,7 +244,15 @@ def update_blog_post(post_id: str, payload: BlogPostUpdate, author_user_id: str,
         row["hero_image_url"] = build_media_url(row["hero_image_path"])
     if row.get("images") is None:
         row["images"] = []
-    return BlogPost(**row)
+    post = BlogPost(**row)
+
+    if post.status == "published" and not previously_published:
+        try:
+            _queue_blog_publish_notification(sb, post, background_tasks=background_tasks)
+        except Exception:
+            pass
+
+    return post
 
 def delete_blog_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
 

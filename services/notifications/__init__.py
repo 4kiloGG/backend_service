@@ -1,19 +1,25 @@
-"""Notification service package.
+"""Notification service package exports and helpers."""
 
-Exports helper functions to enqueue and run RQ workers for notification batch processing.
-"""
-
-from .enqueue import enqueue_notification_batch
-
-
-def run_worker():
-	"""Lazy import and run the notifications worker.
-
-	Importing the worker at package import time caused circular import errors in
-	some call sites. Import inside this helper to avoid that.
-	"""
-	from .worker import run_worker as _run  # local import to avoid cycles
-	return _run()
+from .celery_app import celery_app, get_celery_app, run_worker
+from .orchestrator import (
+    DeliverySummary,
+    NotificationOrchestrator,
+    NotificationRequest,
+    notification_orchestrator,
+)
+from .queues.enqueue import enqueue_notification_batch
+from .service import NotificationService, notification_service
 
 
-__all__ = ["enqueue_notification_batch", "run_worker"]
+__all__ = [
+    "DeliverySummary",
+    "NotificationOrchestrator",
+    "NotificationRequest",
+    "notification_orchestrator",
+    "NotificationService",
+    "notification_service",
+    "enqueue_notification_batch",
+    "run_worker",
+    "celery_app",
+    "get_celery_app",
+]
