@@ -3,12 +3,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Dict
 from security.authz import get_current_user, UserContext
-from services.notification_preferences import notification_preferences_service
-from schemas.notification_preferences import (
+from services.notifications.preferences.service import notification_preferences_service
+from schemas.notification import (
+    NotificationPreferenceSettings,
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
-    NotificationPreferenceSettings,
-    UserNotificationSummary
+    UserNotificationSummary,
 )
 
 router = APIRouter(prefix="/notifications/preferences", tags=["Notification Preferences"])

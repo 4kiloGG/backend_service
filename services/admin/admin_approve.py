@@ -1,13 +1,12 @@
 """Admin services for user management."""
 
 from core.supabase.client import get_supabase_client
-from schemas.account import AccountStatus
+from schemas.registration.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
-from services.notification_service import NotificationService
-from services.expo_push import expo_push_service
-from schemas.notifications import NotificationType
+from services.notifications.service import NotificationService
+from services.notifications.channels.push_expo import expo_push_service
 
 
 class AdminApprove:

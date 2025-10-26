@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Query, Depends, BackgroundTasks
 from typing import Optional
 from schemas.announcement import (
 	Announcement,
@@ -26,8 +26,8 @@ def get_route(announcement_id: str):
 	return get_announcement(announcement_id)
 
 @router.post("/", response_model=Announcement, dependencies=[Depends(require_role("admin"))])
-def create_route(payload: AnnouncementCreate):
-	return create_announcement(payload)
+def create_route(payload: AnnouncementCreate, background_tasks: BackgroundTasks):
+	return create_announcement(payload, background_tasks=background_tasks)
 
 @router.put("/{announcement_id}", response_model=Announcement, dependencies=[Depends(require_role("admin"))])
 def update_route(announcement_id: str, payload: AnnouncementUpdate):

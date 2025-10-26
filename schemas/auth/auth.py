@@ -1,6 +1,5 @@
 from pydantic import BaseModel, EmailStr
-import uuid
-from schemas.account import AccountStatus
+from schemas.registration.account import AccountStatus
 
 class AuthLoginRequest(BaseModel):
     email: EmailStr

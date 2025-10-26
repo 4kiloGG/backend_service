@@ -4,10 +4,13 @@ from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 
 from security.authz import get_current_user, require_role, UserContext
-from services.expo_push import expo_push_service
-from schemas.notifications import (
-    DeviceTokenCreate, DeviceToken, DevicePlatform,
-    PushNotificationPayload, PushNotificationRequest
+from services.notifications.channels.push_expo import expo_push_service
+from schemas.notification import (
+    DevicePlatform,
+    DeviceToken,
+    DeviceTokenCreate,
+    PushNotificationPayload,
+    PushNotificationRequest,
 )
 
 router = APIRouter(prefix="/push", tags=["push_notifications"])
