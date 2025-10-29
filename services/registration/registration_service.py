@@ -1,5 +1,5 @@
 from core.supabase.client import get_supabase_client
-from schemas.account import AccountStatus
+from schemas.registration.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
 from typing import Any
 
