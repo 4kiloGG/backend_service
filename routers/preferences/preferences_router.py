@@ -3,12 +3,12 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Dict
 from security.authz import get_current_user, UserContext
-from services.notification_preferences import notification_preferences_service
-from schemas.notification_preferences import (
+from services.notifications.preferences.service import notification_preferences_service
+from schemas.notification import (
+    NotificationPreferenceSettings,
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
-    NotificationPreferenceSettings,
-    UserNotificationSummary
+    UserNotificationSummary,
 )
 
 router = APIRouter(prefix="/notifications/preferences", tags=["Notification Preferences"])
@@ -59,8 +59,12 @@ async def update_notification_preferences(
             preferences_dict["course_updates"] = preferences_update.course_updates
         if preferences_update.security_alerts is not None:
             preferences_dict["security_alerts"] = preferences_update.security_alerts
+        if preferences_update.blog_updates is not None:
+            preferences_dict["blog_updates"] = preferences_update.blog_updates
         if preferences_update.blog_comments is not None:
             preferences_dict["blog_comments"] = preferences_update.blog_comments
+        if preferences_update.forum_comments is not None:
+            preferences_dict["forum_comments"] = preferences_update.forum_comments
         if preferences_update.event_reminders is not None:
             preferences_dict["event_reminders"] = preferences_update.event_reminders
         

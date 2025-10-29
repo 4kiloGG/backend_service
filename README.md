@@ -7,14 +7,33 @@ Core API for Gibi Gubae platform.
 SUPABASE_URL=...
 SUPABASE_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
+CELERY_BROKER_URL=rediss://...
+# optional
+CELERY_RESULT_BACKEND=rediss://...
 # optional
 ENV=development
+# email delivery
+SMTP_SERVER=smtp.gmail.com
+SMTP_PORT=587
+SMTP_TIMEOUT=30
+SENDER_EMAIL=notifications@example.com
+SENDER_PASSWORD=your-app-password
+# If port 587 (STARTTLS) is blocked in your network, switch to implicit TLS:
+# SMTP_PORT=465
+# SMTP_USE_SSL=true
+# optional web base for email links
+APP_BASE_URL=https://app.example.com
 ```
 
 ## Run Locally
 ```
 pip install -r requirements.txt
 uvicorn main:app --reload
+# in a separate shell
+celery -A services.notifications.celery_app worker -Q notifications --loglevel=info
+
+# one-shot helper to run both (useful for Render free tier)
+python scripts/run_backend_with_worker.py
 ```
 Visit http://127.0.0.1:8000/health
 
@@ -33,7 +52,7 @@ Render supports deploying directly from your GitHub repo (no credit card for bas
 	```
 7. Start Command:
 	```
-	uvicorn main:app --host 0.0.0.0 --port $PORT
+	python scripts/run_backend_with_worker.py
 	```
 8. Add Environment Variables (see list above) in the Render UI.
 9. Create Web Service and wait for build.

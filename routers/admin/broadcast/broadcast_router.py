@@ -4,10 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List
 
 from security.authz import get_current_user, require_role
-from services.broadcast_service import broadcast_service
-from schemas.broadcast import (
-    BroadcastNotificationRequest, BroadcastResponse, BroadcastHistory,
-    BroadcastStats, BroadcastTargetType
+from services.notifications.broadcast import broadcast_service
+from schemas.notification import (
+    BroadcastHistory,
+    BroadcastNotificationRequest,
+    BroadcastResponse,
+    BroadcastStats,
+    BroadcastTargetType,
 )
 
 router = APIRouter(prefix="/admin/broadcast", tags=["Admin Broadcasting"])

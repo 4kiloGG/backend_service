@@ -1,7 +1,8 @@
+import logging
 from typing import List, Optional, Tuple
 from datetime import datetime
 import base64, json
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.announcement import (
     Announcement,
@@ -13,8 +14,11 @@ from schemas.announcement import (
 from services.media import build_media_url
 from core.metrics import record_event
 from utils.uuid_utils import ensure_uuid
+from services.notifications.orchestrator import notification_orchestrator
 
 CURSOR_SEPARATOR = "|"
+
+logger = logging.getLogger("announcements")
 
 def _encode_cursor(created_at: str, id_: str) -> str:
     raw = f"{created_at}{CURSOR_SEPARATOR}{id_}".encode()
@@ -69,7 +73,7 @@ def get_announcement(id_: str) -> Announcement:
         row["image_url"] = build_media_url(row.get("image_path"))
     return Announcement(**row)
 
-def create_announcement(payload: AnnouncementCreate) -> Announcement:
+def create_announcement(payload: AnnouncementCreate, *, background_tasks: Optional[BackgroundTasks] = None) -> Announcement:
     sb = get_supabase_client()
     insert_data = payload.model_dump()
     # If tags omitted, store empty list (avoid nulls)
@@ -99,7 +103,44 @@ def create_announcement(payload: AnnouncementCreate) -> Announcement:
     record_event("announcement_create_total")
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
-    return Announcement(**row)
+
+    announcement = Announcement(**row)
+
+    if announcement.tags is not None:
+        tags_lower = {tag.lower() for tag in announcement.tags}
+    else:
+        tags_lower = set()
+
+    try:
+        response = (
+            sb.table("students")
+            .select("user_id")
+            .eq("account_verified", "active")
+        )
+        result = response.execute()
+        rows = result.data or []
+        user_ids = [item.get("user_id") for item in rows if item.get("user_id")]
+        if user_ids:
+            preview = announcement.body
+            if len(preview) > 140:
+                preview = f"{preview[:137]}..."
+            urgent = "urgent" in tags_lower
+            notification_orchestrator.notify_new_announcement(
+                user_ids=user_ids,
+                announcement_id=announcement.id,
+                title=announcement.title,
+                preview=preview,
+                urgent=urgent,
+                delivery_mode="queued",
+                background_tasks=background_tasks,
+            )
+    except Exception as exc:
+        logger.warning(
+            "announcement_notification_failed",
+            extra={"announcement_id": announcement.id, "error": str(exc)},
+        )
+
+    return announcement
 
 def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
 
