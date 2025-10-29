@@ -59,8 +59,12 @@ async def update_notification_preferences(
             preferences_dict["course_updates"] = preferences_update.course_updates
         if preferences_update.security_alerts is not None:
             preferences_dict["security_alerts"] = preferences_update.security_alerts
+        if preferences_update.blog_updates is not None:
+            preferences_dict["blog_updates"] = preferences_update.blog_updates
         if preferences_update.blog_comments is not None:
             preferences_dict["blog_comments"] = preferences_update.blog_comments
+        if preferences_update.forum_comments is not None:
+            preferences_dict["forum_comments"] = preferences_update.forum_comments
         if preferences_update.event_reminders is not None:
             preferences_dict["event_reminders"] = preferences_update.event_reminders
         
