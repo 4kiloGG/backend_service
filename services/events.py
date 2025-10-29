@@ -1,16 +1,92 @@
 from typing import List, Optional, Tuple, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import base64
 import logging
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.event import Event, EventCreate, EventUpdate
 from services.media import build_media_url
 from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
+from services.notifications.orchestrator import notification_orchestrator
 
 logger = logging.getLogger("events")
+
+def _format_time_until(delta: timedelta) -> str:
+    days = delta.days
+    if days > 1:
+        return f"in {days} days"
+    if days == 1:
+        return "in 1 day"
+    hours = delta.seconds // 3600
+    if hours >= 1:
+        return f"in {hours} hour{'s' if hours != 1 else ''}"
+    minutes = (delta.seconds % 3600) // 60
+    if minutes >= 1:
+        return f"in {minutes} minute{'s' if minutes != 1 else ''}"
+    return "soon"
+
+
+def _format_time_description(delta: timedelta) -> str:
+    if delta >= timedelta(0):
+        return _format_time_until(delta)
+
+    past = abs(delta)
+    days = past.days
+    if days > 1:
+        return f"{days} days ago"
+    if days == 1:
+        return "1 day ago"
+    hours = past.seconds // 3600
+    if hours >= 1:
+        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+    minutes = (past.seconds % 3600) // 60
+    if minutes >= 1:
+        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+    return "just now"
+
+
+def _queue_event_notifications(
+    event: Event,
+    sb,
+    *,
+    background_tasks: Optional[BackgroundTasks] = None,
+) -> None:
+    starts_at = event.starts_at
+    if starts_at.tzinfo is not None:
+        starts_at_utc = starts_at.astimezone(timezone.utc)
+    else:
+        starts_at_utc = starts_at.replace(tzinfo=timezone.utc)
+
+    now_utc = datetime.now(timezone.utc)
+    horizon = timedelta(days=7)
+    tolerance = timedelta(hours=6)
+    delta = starts_at_utc - now_utc
+    if not (-tolerance <= delta <= horizon):
+        return
+
+    response = (
+        sb.table("students")
+        .select("user_id")
+        .eq("account_verified", "active")
+    )
+    result = response.execute()
+    rows = result.data or []
+    user_ids = [row.get("user_id") for row in rows if row.get("user_id")]
+    if not user_ids:
+        return
+
+    notification_orchestrator.notify_event_reminder(
+        user_ids=user_ids,
+        event_id=event.id,
+        event_title=event.title,
+        time_until=_format_time_description(delta),
+        location=event.location or "TBD",
+        delivery_mode="queued",
+        background_tasks=background_tasks,
+    )
+
 
 CURSOR_SEP = "|"
 
@@ -89,7 +165,7 @@ def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
             out[k] = v.isoformat()
     return out
 
-def create_event(payload: EventCreate) -> Event:
+def create_event(payload: EventCreate, *, background_tasks: Optional[BackgroundTasks] = None) -> Event:
     sb = get_supabase_client()
     insert_data = _serialize_dates(payload.model_dump())
     # Enforce ends_at >= starts_at if both provided
@@ -120,7 +196,17 @@ def create_event(payload: EventCreate) -> Event:
         record_event("events_create_with_image_total")
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
-    return Event(**row)
+    event = Event(**row)
+
+    try:
+        _queue_event_notifications(event, sb, background_tasks=background_tasks)
+    except Exception as exc:
+        logger.warning(
+            "event_notification_failed",
+            extra={"event_id": event.id, "error": str(exc)},
+        )
+
+    return event
 
 def update_event(event_id: str, payload: EventUpdate) -> Event:
 

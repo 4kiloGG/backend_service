@@ -12,12 +12,22 @@ class Settings(BaseSettings):
 	enable_authz: bool = Field(True, alias="ENABLE_AUTHZ")
 	media_bucket: str = Field("media", alias="MEDIA_BUCKET")
 	profile_bucket: str = Field("profile-images", alias="PROFILE_BUCKET")
+	app_base_url: str | None = Field(None, alias="APP_BASE_URL")
 	smtp_server: str = Field("smtp.gmail.com", alias="SMTP_SERVER")
 	smtp_port: int = Field(587, alias="SMTP_PORT")
+	smtp_timeout: int = Field(30, alias="SMTP_TIMEOUT")
+	smtp_use_ssl: bool = Field(False, alias="SMTP_USE_SSL")
 	sender_email: str | None = Field(None, alias="SENDER_EMAIL")
 	sender_password: str | None = Field(None, alias="SENDER_PASSWORD")
 	firebase_credentials_path: str | None = Field(None, alias="FIREBASE_CREDENTIALS_PATH")
 	firebase_project_id: str | None = Field(None, alias="FIREBASE_PROJECT_ID")
+	# Upstash / Redis settings
+	upstash_redis_url: str | None = Field(None, alias="UPSTASH_REDIS_URL")
+	upstash_redis_rest_url: str | None = Field(None, alias="UPSTASH_REDIS_REST_URL")
+	upstash_redis_rest_token: str | None = Field(None, alias="UPSTASH_REDIS_REST_TOKEN")
+	redis_url: str | None = Field(None, alias="REDIS_URL")
+	celery_broker_url: str | None = Field(None, alias="CELERY_BROKER_URL")
+	celery_result_backend_url: str | None = Field(None, alias="CELERY_RESULT_BACKEND")
 
 	class Config:
 		env_file = ".env"
@@ -28,6 +38,36 @@ class Settings(BaseSettings):
 	def effective_supabase_key(self) -> str:
 		# Prefer service role for server-side privileged operations; fallback to explicit key if provided.
 		return self.supabase_service_role_key or self.supabase_key  # type: ignore
+
+	@property
+	def effective_redis_url(self) -> str | None:
+		"""Return a Redis URL suitable for redis-py. Priority:
+		1. UPSTASH_REDIS_URL (direct redis URI)
+		2. REDIS_URL
+		3. Construct from UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN if provided (Upstash REST-to-redis conversion).
+		"""
+		if self.upstash_redis_url:
+			return self.upstash_redis_url
+		if self.redis_url:
+			return self.redis_url
+		# If only REST URL + token are provided, try to construct an equivalent wss URL for upstash.
+		if self.upstash_redis_rest_url and self.upstash_redis_rest_token:
+			# Upstash provides both a REST endpoint and a redis-compatible URL. If only REST variables are set
+			# the REST URL cannot be used directly by redis-py. Return None to indicate no direct redis URL.
+			return None
+		return None
+
+	@property
+	def effective_celery_broker(self) -> str | None:
+		"""Broker URL used by Celery (falls back to Redis URL)."""
+		return self.celery_broker_url or self.effective_redis_url
+
+	@property
+	def effective_celery_backend(self) -> str | None:
+		"""Result backend URL used by Celery."""
+		if self.celery_result_backend_url:
+			return self.celery_result_backend_url
+		return self.effective_celery_broker
 
 @lru_cache
 def get_settings() -> Settings:

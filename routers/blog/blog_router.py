@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, Depends, HTTPException
+from fastapi import APIRouter, Query, Depends, HTTPException, BackgroundTasks
 from typing import Optional
 from schemas.blog import BlogPost, BlogPostCreate, BlogPostUpdate, BlogListResponse
 from schemas.blog import BlogCommentsListResponse, BlogComment, CreateBlogCommentRequest
@@ -37,13 +37,13 @@ def get_post_by_id(post_id: str):
     return get_blog_post_by_id(post_id)
 
 @router.post("/posts", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
-def create_post(payload: BlogPostCreate, user: UserContext = Depends(get_current_user)):
-    return create_blog_post(payload, user.user_id)
+def create_post(payload: BlogPostCreate, background_tasks: BackgroundTasks, user: UserContext = Depends(get_current_user)):
+    return create_blog_post(payload, user.user_id, background_tasks=background_tasks)
 
 @router.patch("/posts/{post_id}", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
-def update_post(post_id: str, payload: BlogPostUpdate, user: UserContext = Depends(get_current_user)):
+def update_post(post_id: str, payload: BlogPostUpdate, background_tasks: BackgroundTasks, user: UserContext = Depends(get_current_user)):
     # Admins can edit all; (later) add author-specific rule if we enable non-admin authors
-    return update_blog_post(post_id, payload, user.user_id, is_admin=True)
+    return update_blog_post(post_id, payload, user.user_id, is_admin=True, background_tasks=background_tasks)
 
 @router.delete("/posts/{post_id}", status_code=204, dependencies=[Depends(require_role("admin"))])
 def remove_post(post_id: str, user: UserContext = Depends(get_current_user)):
@@ -51,9 +51,9 @@ def remove_post(post_id: str, user: UserContext = Depends(get_current_user)):
     return None
 
 @router.post("/posts/{post_id}/publish", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
-def publish_post(post_id: str, user: UserContext = Depends(get_current_user)):
+def publish_post(post_id: str, background_tasks: BackgroundTasks, user: UserContext = Depends(get_current_user)):
     # Reuse update logic setting status=published
-    return update_blog_post(post_id, BlogPostUpdate(status="published"), user.user_id, is_admin=True)
+    return update_blog_post(post_id, BlogPostUpdate(status="published"), user.user_id, is_admin=True, background_tasks=background_tasks)
 
 
 # Reactions for blog posts -----------------------------------------------------

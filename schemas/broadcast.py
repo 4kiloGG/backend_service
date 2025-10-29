@@ -1,22 +1,27 @@
-"""Admin broadcasting system for sending notifications to multiple users."""
+"""Schemas for admin broadcast workflows."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
-from enum import Enum
 
 
 class BroadcastTargetType(str, Enum):
-    """Types of broadcast targets."""
+    """Supported audience selectors for broadcast campaigns."""
+
     ALL_USERS = "all_users"
     STUDENTS = "students"
     TEACHERS = "teachers"
     ADMINS = "admins"
     SPECIFIC_USERS = "specific_users"
-    ACTIVE_USERS = "active_users"  # Users active in last 30 days
+    ACTIVE_USERS = "active_users"
 
 
 class BroadcastPriority(str, Enum):
-    """Priority levels for broadcast notifications."""
+    """Priority levels consumers can choose for broadcasts."""
+
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -24,27 +29,36 @@ class BroadcastPriority(str, Enum):
 
 
 class BroadcastChannels(BaseModel):
-    """Channels for broadcast delivery."""
+    """Channel toggles for a broadcast send."""
+
     email: bool = True
     push: bool = True
     in_app: bool = True
 
 
 class BroadcastNotificationRequest(BaseModel):
-    """Request model for broadcasting notifications."""
-    title: str = Field(..., max_length=255, description="Notification title")
-    message: str = Field(..., max_length=1000, description="Notification message")
-    target_type: BroadcastTargetType = Field(..., description="Who to send to")
-    target_user_ids: Optional[List[str]] = Field(None, description="Specific user IDs (if target_type is specific_users)")
-    priority: BroadcastPriority = Field(default=BroadcastPriority.MEDIUM, description="Broadcast priority")
-    channels: BroadcastChannels = Field(default_factory=BroadcastChannels, description="Delivery channels")
+    """Inbound payload when scheduling or sending a broadcast."""
+
+    title: str = Field(..., max_length=255)
+    message: str = Field(..., max_length=1000)
+    target_type: BroadcastTargetType
+    target_user_ids: Optional[List[str]] = Field(
+        None, description="Specific user IDs (when target_type is specific_users)"
+    )
+    priority: BroadcastPriority = Field(
+        BroadcastPriority.MEDIUM, description="Broadcast priority"
+    )
+    channels: BroadcastChannels = Field(
+        default_factory=BroadcastChannels, description="Enabled delivery channels"
+    )
     action_url: Optional[str] = Field(None, max_length=500, description="Deep link URL")
     schedule_for: Optional[str] = Field(None, description="Schedule for later (ISO datetime)")
     expires_hours: Optional[int] = Field(24, description="Notification expiry in hours")
 
 
 class BroadcastResponse(BaseModel):
-    """Response model for broadcast operations."""
+    """API response after queuing or executing a broadcast."""
+
     broadcast_id: str
     target_count: int
     message: str
@@ -54,7 +68,8 @@ class BroadcastResponse(BaseModel):
 
 
 class BroadcastHistory(BaseModel):
-    """Historical broadcast record."""
+    """Historical record used for audit or dashboards."""
+
     id: str
     title: str
     message: str
@@ -67,14 +82,15 @@ class BroadcastHistory(BaseModel):
     created_by: str
     created_at: str
     completed_at: Optional[str] = None
-    status: str  # pending, sending, completed, failed
+    status: str
 
 
 class BroadcastStats(BaseModel):
-    """Statistics for broadcast notifications."""
+    """Aggregated statistics for broadcast activity."""
+
     total_broadcasts: int
     total_recipients: int
     success_rate: float
     recent_broadcasts: List[BroadcastHistory]
-    channel_usage: Dict[str, int]  # Count by channel
-    priority_distribution: Dict[str, int]  # Count by priority
+    channel_usage: Dict[str, int]
+    priority_distribution: Dict[str, int]

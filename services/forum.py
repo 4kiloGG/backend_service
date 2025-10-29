@@ -10,6 +10,32 @@ from schemas.forum import (
     ForumPostListResponse, ForumCommentListResponse, ImageItem
 )
 from services.media import build_media_url
+from services.notifications.orchestrator import notification_orchestrator
+def _get_user_name(sb, user_id: str) -> str:
+    try:
+        resp = (
+            sb.table("students")
+            .select("first_name,last_name")
+            .eq("user_id", user_id)
+            .single()
+            .execute()
+        )
+    except Exception:
+        return "Someone"
+
+    row = resp.data or {}
+    first = (row.get("first_name") or "").strip()
+    last = (row.get("last_name") or "").strip()
+    if first and last:
+        return f"{first} {last}".strip()
+    return first or last or "Someone"
+
+
+def _preview(text: str, limit: int = 140) -> str:
+    stripped = (text or "").strip()
+    if len(stripped) <= limit:
+        return stripped
+    return f"{stripped[:limit - 3]}..."
 
 CURSOR_SEP = "|"
 
@@ -193,7 +219,7 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
     sb = get_supabase_client()
     # validate post exists
-    post = sb.table("forum_posts").select("locked").eq("id", payload.post_id).single().execute()
+    post = sb.table("forum_posts").select("locked,author_user_id,title").eq("id", payload.post_id).single().execute()
     if not post.data:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
     if post.data.get("locked"):
@@ -217,7 +243,45 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     row = resp.data[0] if isinstance(resp.data, list) and resp.data else None
     if not row:
         raise HTTPException(status_code=500, detail="forum_comment_create_failed")
-    return ForumComment(**row)
+    comment = ForumComment(**row)
+
+    try:
+        commenter_name = _get_user_name(sb, author_user_id)
+        post_author = post.data.get("author_user_id")
+        if post_author and post_author != author_user_id:
+            notification_orchestrator.notify_forum_comment(
+                post_author_id=post_author,
+                commenter_name=commenter_name,
+                topic_id=comment.post_id,
+                topic_title=post.data.get("title") or "Forum Post",
+                comment_id=comment.id,
+                comment_preview=_preview(comment.body_markdown),
+            )
+
+        if payload.parent_id:
+                try:
+                    parent_resp = (
+                        sb.table("forum_comments")
+                        .select("author_user_id")
+                        .eq("id", payload.parent_id)
+                        .single()
+                        .execute()
+                    )
+                    parent_author = parent_resp.data.get("author_user_id") if parent_resp.data else None
+                except Exception:
+                    parent_author = None
+        if parent_author and parent_author not in {author_user_id, post_author}:
+            notification_orchestrator.notify_forum_reply(
+                comment_author_id=parent_author,
+                replier_name=commenter_name,
+                topic_id=comment.post_id,
+                reply_id=comment.id,
+                reply_preview=_preview(comment.body_markdown),
+            )
+    except Exception:
+        pass
+
+    return comment
 
 def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_user_id: str, is_admin: bool) -> ForumComment:
     sb = get_supabase_client()

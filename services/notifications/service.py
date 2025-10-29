@@ -1,19 +1,28 @@
-"""Core notification service for managing in-app notifications."""
+"""Core notification service for managing in-app notifications.
+"""
 
 import time
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any
 from datetime import datetime, timedelta
 from fastapi import HTTPException
 
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
-from schemas.notifications import (
-    Notification, NotificationCreate, NotificationSummary, 
-    NotificationListResponse, NotificationPollResponse, UnreadCountResponse,
-    NotificationTemplate, NOTIFICATION_TEMPLATES, NotificationPriority,
-    NotificationType, BulkNotificationCreate
+from schemas.notification import (
+    BulkNotificationCreate,
+    NOTIFICATION_TEMPLATES,
+    Notification,
+    NotificationChannel,
+    NotificationCreate,
+    NotificationListResponse,
+    NotificationPollResponse,
+    NotificationPreferenceType as PrefNotificationType,
+    NotificationPriority,
+    NotificationSummary,
+    NotificationTemplate,
+    NotificationType,
+    UnreadCountResponse,
 )
-from schemas.notification_preferences import NotificationType as PrefNotificationType, NotificationChannel
 
 
 class NotificationService:
@@ -26,7 +35,9 @@ class NotificationService:
         """Check if an in-app notification should be created based on user preferences."""
         try:
             # Import here to avoid circular imports
-            from services.notification_preferences import notification_preferences_service
+            from services.notifications.preferences.service import (
+                notification_preferences_service,
+            )
             
             # Map notification types to preference types
             type_mapping = {
@@ -34,7 +45,9 @@ class NotificationService:
                 "security": PrefNotificationType.SECURITY_ALERTS,
                 "announcement": PrefNotificationType.ANNOUNCEMENTS,
                 "course": PrefNotificationType.COURSE_UPDATES,
-                "blog": PrefNotificationType.BLOG_COMMENTS,
+                "blog": PrefNotificationType.BLOG_UPDATES,
+                "blog_comment": PrefNotificationType.BLOG_COMMENTS,
+                "forum_comment": PrefNotificationType.FORUM_COMMENTS,
                 "event": PrefNotificationType.EVENT_REMINDERS,
             }
             
