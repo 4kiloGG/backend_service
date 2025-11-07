@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from backend.main import app
+from main import app
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
 import os

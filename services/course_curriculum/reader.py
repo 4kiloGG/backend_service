@@ -1,0 +1,379 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone, timedelta, time
+from typing import Dict, List
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+
+from core.supabase.client import get_supabase_client
+from schemas.course_curriculum import (
+    CourseCurriculumResponse,
+    CourseOfferingDetail,
+    CourseWeekDetail,
+    CourseWeekWithSessionsResponse,
+    CurrentSessionWindowResponse,
+    CourseChapterSummary,
+    CourseChapterSessionSummary,
+    SessionBlock,
+    SessionResource,
+    SessionWithChapter,
+)
+
+
+ADMIN_ROLES = {"admin", "course_manager"}
+
+MEETING_DAY_INDEX = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
+
+
+def _normalize_dt(value: datetime | None) -> datetime | None:
+    if not value:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _week_is_released(week: CourseWeekDetail) -> bool:
+    if not week.is_published:
+        return False
+    released_at = _normalize_dt(week.released_at)
+    if released_at is None:
+        return True
+    return released_at <= datetime.now(timezone.utc)
+
+
+def _week_visible_for_role(week: CourseWeekDetail, user_role: str | None) -> bool:
+    if user_role in ADMIN_ROLES:
+        return True
+    return _week_is_released(week)
+
+
+def _fetch_sessions_by_week(week_ids: List[str]) -> Dict[str, List[SessionWithChapter]]:
+    if not week_ids:
+        return {}
+
+    sb = get_supabase_client()
+
+    sessions_resp = (
+        sb.table("course_chapter_sessions")
+        .select("id,chapter_id,week_id,sequence_in_week,continuation_of,session_title,session_overview,is_final_segment,created_at")
+        .in_("week_id", week_ids)
+        .order("week_id")
+        .order("sequence_in_week")
+        .execute()
+    )
+    session_rows = sessions_resp.data or []
+
+    if not session_rows:
+        return {week_id: [] for week_id in week_ids}
+
+    chapter_ids = list({row["chapter_id"] for row in session_rows if row.get("chapter_id")})
+    chapters_map: Dict[str, CourseChapterSummary] = {}
+    if chapter_ids:
+        chapters_resp = (
+            sb.table("course_chapters")
+            .select("id,course_id,sequence,title,description,learning_objectives,created_at")
+            .in_("id", chapter_ids)
+            .execute()
+        )
+        chapters_map = {row["id"]: CourseChapterSummary(**row) for row in chapters_resp.data or [] if row.get("id")}
+
+    session_ids = [row["id"] for row in session_rows if row.get("id")]
+
+    blocks_map: Dict[str, List[SessionBlock]] = defaultdict(list)
+    if session_ids:
+        blocks_resp = (
+            sb.table("course_session_blocks")
+            .select("id,session_id,block_type,heading,content,sequence,created_at")
+            .in_("session_id", session_ids)
+            .order("session_id")
+            .order("sequence")
+            .execute()
+        )
+        block_rows = blocks_resp.data or []
+        block_ids = [row["id"] for row in block_rows if row.get("id")]
+
+        resources_map: Dict[str, List[SessionResource]] = defaultdict(list)
+        if block_ids:
+            resources_resp = (
+                sb.table("course_session_resources")
+                .select("id,block_id,resource_type,title,description,url,storage_path,metadata,created_at")
+                .in_("block_id", block_ids)
+                .order("created_at")
+                .execute()
+            )
+            for res in resources_resp.data or []:
+                block_id = res.get("block_id")
+                if not block_id:
+                    continue
+                resources_map[block_id].append(SessionResource(**res))
+
+        for block in block_rows:
+            block_id = block.get("id")
+            session_id = block.get("session_id")
+            if not block_id or not session_id:
+                continue
+            resources = resources_map.get(block_id, [])
+            blocks_map[session_id].append(SessionBlock(**block, resources=resources))
+
+    sessions_by_week: Dict[str, List[SessionWithChapter]] = defaultdict(list)
+    for row in session_rows:
+        week_id = row.get("week_id")
+        chapter_id = row.get("chapter_id")
+        session_id = row.get("id")
+        if not week_id or not session_id:
+            continue
+        chapter = chapters_map.get(chapter_id)
+        if not chapter:
+            # Skip sessions whose chapter we cannot load (due to RLS or missing data)
+            continue
+        session_summary = CourseChapterSessionSummary(**row)
+        blocks = blocks_map.get(session_id, [])
+        sessions_by_week[week_id].append(
+            SessionWithChapter(session=session_summary, chapter=chapter, blocks=blocks)
+        )
+
+    # Ensure every requested week has an entry
+    for week_id in week_ids:
+        sessions_by_week.setdefault(week_id, [])
+
+    return sessions_by_week
+
+
+def _load_offering(offering_id: str) -> CourseOfferingDetail:
+    sb = get_supabase_client()
+    resp = (
+        sb.table("course_offerings")
+        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .eq("id", offering_id)
+        .single()
+        .execute()
+    )
+    data = resp.data
+    if not data:
+        raise HTTPException(status_code=404, detail="course_offering_not_found")
+    return CourseOfferingDetail(**data)
+
+
+def _safe_timezone(tz_name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(tz_name)
+    except Exception:
+        return ZoneInfo("UTC")
+
+
+def _select_week_for_datetime(
+    visible_weeks: List[CourseWeekDetail],
+    all_weeks: List[CourseWeekDetail],
+    target_dt: datetime,
+) -> CourseWeekDetail | None:
+    def _eligible(weeks: List[CourseWeekDetail]) -> List[CourseWeekDetail]:
+        out: List[CourseWeekDetail] = []
+        for week in weeks:
+            released_at = _normalize_dt(week.released_at)
+            if released_at is not None and released_at <= target_dt:
+                out.append(week)
+        return out
+
+    visible_candidates = _eligible(visible_weeks)
+    if visible_candidates:
+        return max(visible_candidates, key=lambda w: w.week_number)
+
+    all_candidates = _eligible(all_weeks)
+    if all_candidates:
+        chosen = max(all_candidates, key=lambda w: w.week_number)
+        if chosen in visible_weeks:
+            return chosen
+
+    if visible_weeks:
+        return min(visible_weeks, key=lambda w: w.week_number)
+
+    return None
+
+
+def _filter_weeks(
+    weeks: List[CourseWeekDetail],
+    user_role: str | None,
+) -> List[CourseWeekDetail]:
+    if user_role in ADMIN_ROLES:
+        return weeks
+    return [week for week in weeks if _week_visible_for_role(week, user_role)]
+
+
+def _determine_upcoming_week(
+    weeks: List[CourseWeekDetail],
+    user_role: str | None,
+) -> int | None:
+    if not weeks:
+        return None
+    if user_role in ADMIN_ROLES:
+        for week in weeks:
+            if not _week_is_released(week):
+                return week.week_number
+        return None
+    for week in weeks:
+        if not _week_visible_for_role(week, user_role):
+            return week.week_number
+    return None
+
+
+def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -> CourseCurriculumResponse:
+    sb = get_supabase_client()
+    offering_resp = (
+        sb.table("course_offerings")
+        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .eq("id", offering_id)
+        .single()
+        .execute()
+    )
+    offering_data = offering_resp.data
+    if not offering_data:
+        raise HTTPException(status_code=404, detail="course_offering_not_found")
+
+    offering = CourseOfferingDetail(**offering_data)
+
+    weeks_resp = (
+        sb.table("course_weeks")
+        .select("id,offering_id,week_number,title,notes,is_published,released_at,created_at")
+        .eq("offering_id", offering_id)
+        .order("week_number")
+        .execute()
+    )
+    week_rows = weeks_resp.data or []
+    week_models = [CourseWeekDetail(**row) for row in week_rows if row.get("id")]
+
+    visible_weeks = _filter_weeks(week_models, user_role)
+    sessions_by_week = _fetch_sessions_by_week([week.id for week in visible_weeks])
+
+    weeks_payload = [
+        CourseWeekWithSessionsResponse(
+            week=week,
+            sessions=sessions_by_week.get(week.id, []),
+        )
+        for week in visible_weeks
+    ]
+
+    upcoming = _determine_upcoming_week(week_models, user_role)
+    offering = offering.model_copy(update={
+        "total_weeks": len(week_models),
+        "upcoming_week_number": upcoming,
+    })
+
+    return CourseCurriculumResponse(
+        offering=offering,
+        weeks=weeks_payload,
+    )
+
+
+def get_current_session_window(
+    offering_id: str,
+    *,
+    user_role: str | None = None,
+    reference_time: datetime | None = None,
+) -> CurrentSessionWindowResponse:
+    now = reference_time or datetime.now(timezone.utc)
+    offering = _load_offering(offering_id)
+
+    tz = _safe_timezone(offering.timezone)
+    local_now = now.astimezone(tz)
+
+    meeting_day = MEETING_DAY_INDEX.get(str(offering.meeting_day).lower(), 0)
+    meeting_time = offering.meeting_time
+    if isinstance(meeting_time, str):
+        meeting_time = time.fromisoformat(meeting_time)
+
+    next_delta_days = (meeting_day - local_now.weekday()) % 7
+    next_date = local_now.date() + timedelta(days=next_delta_days)
+    next_meeting_start = datetime.combine(next_date, meeting_time, tzinfo=tz)
+    if next_delta_days == 0 and local_now > next_meeting_start:
+        next_meeting_start = next_meeting_start + timedelta(days=7)
+
+    previous_meeting_start = next_meeting_start - timedelta(days=7)
+
+    release_delta = timedelta(minutes=offering.release_offset_minutes or 0)
+    attendance_delta = timedelta(minutes=offering.attendance_window_minutes or 0)
+
+    prev_window_start = previous_meeting_start - release_delta
+    prev_window_end = previous_meeting_start + attendance_delta
+
+    if prev_window_start <= local_now <= prev_window_end:
+        meeting_reference = previous_meeting_start
+        window_start_local = prev_window_start
+        window_end_local = prev_window_end
+    else:
+        meeting_reference = next_meeting_start
+        window_start_local = next_meeting_start - release_delta
+        window_end_local = next_meeting_start + attendance_delta
+
+    window_open = window_start_local <= local_now <= window_end_local
+
+    sb = get_supabase_client()
+    weeks_resp = (
+        sb.table("course_weeks")
+        .select("id,offering_id,week_number,title,notes,is_published,released_at,created_at")
+        .eq("offering_id", offering_id)
+        .order("week_number")
+        .execute()
+    )
+    week_rows = weeks_resp.data or []
+    week_models = [CourseWeekDetail(**row) for row in week_rows if row.get("id")]
+    visible_weeks = _filter_weeks(week_models, user_role)
+
+    target_week = _select_week_for_datetime(
+        visible_weeks,
+        week_models,
+        meeting_reference.astimezone(timezone.utc),
+    )
+
+    week_payload: CourseWeekWithSessionsResponse | None = None
+    if target_week and (target_week in visible_weeks or user_role in ADMIN_ROLES):
+        sessions_by_week = _fetch_sessions_by_week([target_week.id])
+        week_payload = CourseWeekWithSessionsResponse(
+            week=target_week,
+            sessions=sessions_by_week.get(target_week.id, []),
+        )
+
+    return CurrentSessionWindowResponse(
+        offering_id=offering.id,
+        window_open=window_open,
+        window_starts_at=window_start_local.astimezone(timezone.utc),
+        window_ends_at=window_end_local.astimezone(timezone.utc),
+        timezone=offering.timezone,
+        week=week_payload,
+    )
+
+
+def get_week_with_sessions(week_id: str, *, user_role: str | None = None) -> CourseWeekWithSessionsResponse:
+    sb = get_supabase_client()
+    week_resp = (
+        sb.table("course_weeks")
+        .select("id,offering_id,week_number,title,notes,is_published,released_at,created_at")
+        .eq("id", week_id)
+        .single()
+        .execute()
+    )
+    week_data = week_resp.data
+    if not week_data:
+        raise HTTPException(status_code=404, detail="course_week_not_found")
+
+    week = CourseWeekDetail(**week_data)
+
+    if not _week_visible_for_role(week, user_role):
+        raise HTTPException(status_code=403, detail="week_not_released")
+
+    sessions_by_week = _fetch_sessions_by_week([week.id])
+
+    return CourseWeekWithSessionsResponse(
+        week=week,
+        sessions=sessions_by_week.get(week.id, []),
+    )

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from schemas.courses import (
     MyCoursesResponse,
     CourseRecordingsListResponse,
@@ -19,6 +20,28 @@ from schemas.courses import (
     CourseDetailResponse,
     DeleteEnrollmentResponse,
 )
+from schemas.course_curriculum import (
+    CourseCurriculumResponse,
+    CourseOfferingCreateRequest,
+    CourseOfferingDetail,
+    CourseOfferingUpdateRequest,
+    CourseWeekCreateRequest,
+    CourseWeekDetail,
+    CourseWeekPublishRequest,
+    ChapterCreateRequest,
+    CourseChapterSessionSummary,
+    CourseChapterSummary,
+    ChapterSessionCreateRequest,
+        ChapterSessionUpdateRequest,
+    SessionBlockCreateRequest,
+        SessionBlockUpdateRequest,
+    SessionBlock,
+    SessionResourceCreateRequest,
+        SessionResourceUpdateRequest,
+    SessionResource,
+    CourseWeekWithSessionsResponse,
+    CurrentSessionWindowResponse,
+)
 from services.courses import (
     list_my_courses,
     list_course_recordings,
@@ -33,6 +56,27 @@ from services.courses import (
     list_courses_admin,
     get_course_admin,
     delete_enrollment,
+)
+from services.course_curriculum import (
+    attach_resource_to_block,
+    create_chapter,
+    create_chapter_session,
+    create_offering,
+    create_session_block,
+    create_week,
+    get_offering_curriculum,
+    get_week_with_sessions,
+    get_current_session_window,
+    list_chapters,
+    list_sessions_for_week,
+    toggle_week_publish,
+    update_offering,
+        update_chapter_session,
+        delete_chapter_session,
+        update_session_block,
+        delete_session_block,
+        update_session_resource,
+        delete_session_resource,
 )
 from security.authz import get_current_user, UserContext, require_role
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
@@ -149,3 +193,180 @@ def get_recording_comment_reaction_summary(comment_id: str, user: UserContext = 
         raise HTTPException(status_code=404, detail="recording_comment_not_found")
     summary = svc_get_summary(user.user_id, "recording_comment", comment_id)
     return ReactionSummaryResponse(**summary)
+
+
+# Curriculum management -------------------------------------------------------
+
+@router.post(
+    "/{course_id}/offerings",
+    response_model=CourseOfferingDetail,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_offering_route(course_id: str, payload: CourseOfferingCreateRequest):
+    return create_offering(course_id, payload)
+
+
+@router.patch(
+    "/offerings/{offering_id}",
+    response_model=CourseOfferingDetail,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_offering_route(offering_id: str, payload: CourseOfferingUpdateRequest):
+    return update_offering(offering_id, payload)
+
+
+@router.post(
+    "/offerings/{offering_id}/weeks",
+    response_model=CourseWeekDetail,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_week_route(offering_id: str, payload: CourseWeekCreateRequest):
+    return create_week(offering_id, payload)
+
+
+@router.post(
+    "/weeks/{week_id}/publish",
+    response_model=CourseWeekDetail,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def publish_week_route(week_id: str, payload: CourseWeekPublishRequest):
+    return toggle_week_publish(week_id, payload)
+
+
+@router.get(
+    "/{course_id}/chapters",
+    response_model=list[CourseChapterSummary],
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def list_chapters_route(course_id: str):
+    return list_chapters(course_id)
+
+
+@router.post(
+    "/{course_id}/chapters",
+    response_model=CourseChapterSummary,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_chapter_route(course_id: str, payload: ChapterCreateRequest):
+    return create_chapter(course_id, payload)
+
+
+@router.post(
+    "/weeks/{week_id}/sessions",
+    response_model=CourseChapterSessionSummary,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_session_route(week_id: str, payload: ChapterSessionCreateRequest):
+    effective_payload = payload.model_copy(update={"week_id": week_id})
+    return create_chapter_session(effective_payload)
+
+
+@router.get(
+    "/weeks/{week_id}/sessions",
+    response_model=list[CourseChapterSessionSummary],
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def list_sessions_route(week_id: str):
+    return list_sessions_for_week(week_id)
+
+
+@router.post(
+    "/sessions/{session_id}/blocks",
+    response_model=SessionBlock,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_block_route(session_id: str, payload: SessionBlockCreateRequest):
+    return create_session_block(session_id, payload)
+
+
+@router.post(
+    "/blocks/{block_id}/resources",
+    response_model=SessionResource,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def attach_resource_route(block_id: str, payload: SessionResourceCreateRequest):
+    return attach_resource_to_block(block_id, payload)
+
+
+@router.patch(
+    "/sessions/{session_id}",
+    response_model=CourseChapterSessionSummary,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_session_route(session_id: str, payload: ChapterSessionUpdateRequest):
+    return update_chapter_session(session_id, payload)
+
+
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def delete_session_route(session_id: str):
+    delete_chapter_session(session_id)
+    return Response(status_code=204)
+
+
+@router.patch(
+    "/blocks/{block_id}",
+    response_model=SessionBlock,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_block_route(block_id: str, payload: SessionBlockUpdateRequest):
+    return update_session_block(block_id, payload)
+
+
+@router.delete(
+    "/blocks/{block_id}",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def delete_block_route(block_id: str):
+    delete_session_block(block_id)
+    return Response(status_code=204)
+
+
+@router.patch(
+    "/resources/{resource_id}",
+    response_model=SessionResource,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_resource_route(resource_id: str, payload: SessionResourceUpdateRequest):
+    return update_session_resource(resource_id, payload)
+
+
+@router.delete(
+    "/resources/{resource_id}",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def delete_resource_route(resource_id: str):
+    delete_session_resource(resource_id)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/offerings/{offering_id}/curriculum",
+    response_model=CourseCurriculumResponse,
+    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+)
+def get_curriculum_route(offering_id: str, user: UserContext = Depends(get_current_user)):
+    return get_offering_curriculum(offering_id, user_role=user.role)
+
+
+@router.get(
+    "/offerings/{offering_id}/sessions/current",
+    response_model=CurrentSessionWindowResponse,
+    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+)
+def get_current_session_route(offering_id: str, user: UserContext = Depends(get_current_user)):
+    return get_current_session_window(offering_id, user_role=user.role)
+
+
+@router.get(
+    "/weeks/{week_id}/curriculum",
+    response_model=CourseWeekWithSessionsResponse,
+    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+)
+def get_week_curriculum_route(week_id: str, user: UserContext = Depends(get_current_user)):
+    return get_week_with_sessions(week_id, user_role=user.role)

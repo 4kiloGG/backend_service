@@ -7,8 +7,8 @@ from utils.jwt import extract_user_id, JWTError
 from core.config import get_settings
 
 # Supported roles (enum values in students.role)
-VALID_ROLES = {"student", "admin", "qr-moderator"}
-ROLE_ORDER = ["student", "qr-moderator", "admin"]  # ascending privilege
+VALID_ROLES = {"student", "course_manager", "admin", "qr-moderator"}
+ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin"]  # ascending privilege
 ROLE_RANK = {r: i for i, r in enumerate(ROLE_ORDER)}
 
 _CACHE: Dict[str, Tuple[str, float]] = {}

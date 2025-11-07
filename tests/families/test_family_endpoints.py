@@ -1,6 +1,6 @@
 import uuid
 from fastapi.testclient import TestClient
-from backend.main import app
+from main import app
 from core.supabase.client import get_supabase_client
 import pytest
 
