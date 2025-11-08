@@ -1,5 +1,7 @@
+from datetime import date
+from typing import List, Optional
+
 from core.supabase.client import get_supabase_client
-from utils.uuid_utils import ensure_uuid
 from .utils import get_student_id_by_userid
 from schemas.courses import (
     MyCoursesResponse,
@@ -20,12 +22,19 @@ from schemas.courses import (
     AdminCoursesListResponse,
     CourseDetailResponse,
     DeleteEnrollmentResponse,
-    RecordingComment
+    RecordingComment,
+    CourseResourcesListResponse,
+    CreateCourseResourceRequest,
+    CreateCourseResourceResponse,
+    ResourceDetailResponse,
 )
-from schemas.courses import RecordingComment
+from .course_curriculum import (
+    list_course_resources_for_course,
+    create_course_resource_for_course,
+    get_course_resource_by_id,
+)
 import uuid
 from fastapi import HTTPException
-from typing import Optional
 
 def list_my_courses(user_id: str) -> MyCoursesResponse:
     student_id = get_student_id_by_userid(user_id)
@@ -57,6 +66,9 @@ def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
     if not resp:
         raise HTTPException(status_code=404, detail=f"not_found, course_id={course_id}")
     return CourseRecordingsListResponse(items=resp.data or [])
+def list_course_resources(course_id: str) -> CourseResourcesListResponse:
+    items = list_course_resources_for_course(course_id)
+    return CourseResourcesListResponse(items=items)
 
 
 def _has_course_admin_privileges(role: str) -> bool:
@@ -77,6 +89,13 @@ def create_recording(course_id: str, payload: CreateRecordingRequest, user_role:
     }
     rec = sb.table("course_recordings").insert(insert_payload).execute().data[0]
     return CreateRecordingResponse(recording=rec)
+
+
+def create_course_resource(course_id: str, payload: CreateCourseResourceRequest, user_role: str) -> CreateCourseResourceResponse:
+    if not _has_course_admin_privileges(user_role):
+        raise HTTPException(status_code=403, detail="insufficient_role")
+    resource = create_course_resource_for_course(course_id, payload)
+    return CreateCourseResourceResponse(resource=resource)
 
 
 
@@ -139,8 +158,25 @@ def create_recording_comment(recording_id: str, user_id: str, payload: CreateRec
         "body": payload.body,
         "sentiment": payload.sentiment,
     }
+    if payload.parent_id:
+        parent_resp = (
+            sb.table("recording_comments")
+            .select("id,recording_id")
+            .eq("id", payload.parent_id)
+            .limit(1)
+            .execute()
+        )
+        parent_row = parent_resp.data[0] if parent_resp.data else None
+        if not parent_row or parent_row.get("recording_id") != recording_id:
+            raise HTTPException(status_code=400, detail="invalid_parent_id")
+        insert_payload["parent_id"] = payload.parent_id
     rec = sb.table("recording_comments").insert(insert_payload).execute().data[0]
     return CreateRecordingCommentResponse(comment=rec)
+
+
+def get_course_resource(resource_id: str) -> ResourceDetailResponse:
+    resource = get_course_resource_by_id(resource_id)
+    return ResourceDetailResponse(resource=resource)
 
 
 def create_course(payload: CreateCourseRequest, role: str) -> CreateCourseResponse:
@@ -225,7 +261,7 @@ def list_enrollments(course_id: str, role: str) -> EnrollmentListResponse:
 
     sb = get_supabase_client()
     # Need student names; do manual join since Supabase python client lacks ORM joins. Assuming students table holds first_name,last_name.
-    enroll_resp = sb.table("course_enrollments").select("id,student_id,completed_at").eq("course_id", course_id).order("enrolled_at", desc=True).execute()
+    enroll_resp = sb.table("course_enrollments").select("student_id,completed_at").eq("course_id", course_id).order("enrolled_at", desc=True).execute()
     enroll_rows = enroll_resp.data or []
     if not enroll_rows:
         return EnrollmentListResponse(items=[])
@@ -251,7 +287,6 @@ def list_enrollments(course_id: str, role: str) -> EnrollmentListResponse:
         else:
             full_name, year = name_tuple, None
         enriched.append({
-            "id": r.get("id"),
             "student_id": r.get("student_id"),
             "completed_at": r.get("completed_at"),
             "student_name": full_name,

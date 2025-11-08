@@ -3,11 +3,14 @@ from fastapi import APIRouter, Depends, Query, Response
 from schemas.courses import (
     MyCoursesResponse,
     CourseRecordingsListResponse,
+    CourseResourcesListResponse,
     CreateRecordingRequest,
     CreateRecordingResponse,
     RecordingCommentsListResponse,
     CreateRecordingCommentRequest,
     CreateRecordingCommentResponse,
+    CreateCourseResourceRequest,
+    CreateCourseResourceResponse,
     CreateCourseRequest,
     CreateCourseResponse,
     UpdateCourseRequest,
@@ -19,6 +22,7 @@ from schemas.courses import (
     AdminCoursesListResponse,
     CourseDetailResponse,
     DeleteEnrollmentResponse,
+    ResourceDetailResponse,
 )
 from schemas.course_curriculum import (
     CourseCurriculumResponse,
@@ -45,13 +49,16 @@ from schemas.course_curriculum import (
 from services.courses import (
     list_my_courses,
     list_course_recordings,
+    list_course_resources,
     create_recording,
+    create_course_resource,
     list_recording_comments,
     create_recording_comment,
     create_course,
     update_course,
     upsert_enrollments,
     get_recording,
+    get_course_resource,
     list_enrollments,
     list_courses_admin,
     get_course_admin,
@@ -100,6 +107,21 @@ def course_recordings_route(course_id: str):
 def create_recording_route(course_id: str, payload: CreateRecordingRequest, user: UserContext = Depends(get_current_user)):
     return create_recording(course_id, payload, user.role)
 
+
+
+@router.get("/{course_id}/resources", response_model=CourseResourcesListResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+def course_resources_route(course_id: str):
+    return list_course_resources(course_id)
+
+
+@router.post("/{course_id}/resources", response_model=CreateCourseResourceResponse, dependencies=[Depends(require_role("admin", "course_manager"))])
+def create_course_resource_route(course_id: str, payload: CreateCourseResourceRequest, user: UserContext = Depends(get_current_user)):
+    return create_course_resource(course_id, payload, user.role)
+
+
+@router.get("/resources/{resource_id}", response_model=ResourceDetailResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+def course_resource_detail_route(resource_id: str):
+    return get_course_resource(resource_id)
 
 
 @router.get("/recordings/{recording_id}/comments", response_model=RecordingCommentsListResponse, dependencies=[Depends(require_role("student", "admin"))])

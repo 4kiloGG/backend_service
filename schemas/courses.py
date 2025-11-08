@@ -1,7 +1,6 @@
 from pydantic import BaseModel, Field
-from typing import List, Optional
+from typing import Any, Dict, List
 from datetime import date, datetime
-import uuid
 
 class Course(BaseModel):
     id: str
@@ -52,6 +51,54 @@ class MyCoursesResponse(BaseModel):
 class CourseRecordingsListResponse(BaseModel):
     items: List[CourseRecording]
 
+
+class CourseResource(BaseModel):
+    id: str
+    course_id: str
+    offering_id: str | None = None
+    session_id: str | None = None
+    block_id: str | None = None
+    resource_type: str
+    title: str
+    description: str | None = None
+    url: str | None = None
+    storage_path: str | None = None
+    cover_image_url: str | None = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    session_date: date | None = None
+    duration_sec: int | None = None
+    created_at: datetime
+    updated_at: datetime | None = None
+    week_number: int | None = None
+    session_sequence_in_week: int | None = None
+    session_title: str | None = None
+    chapter_title: str | None = None
+
+
+class CourseResourcesListResponse(BaseModel):
+    items: List[CourseResource]
+
+
+class CreateCourseResourceRequest(BaseModel):
+    title: str
+    resource_type: str = Field(pattern="^(pdf|audio|video|image|link|document|other)$")
+    description: str | None = None
+    session_date: date | None = None
+    url: str | None = None
+    storage_path: str | None = None
+    cover_image_url: str | None = None
+    duration_sec: int | None = Field(default=None, ge=0)
+    metadata: Dict[str, Any] | None = None
+    session_id: str | None = None
+    block_id: str | None = None
+
+
+class CreateCourseResourceResponse(BaseModel):
+    resource: CourseResource
+
+
+class ResourceDetailResponse(BaseModel):
+    resource: CourseResource
 
 
 class RecordingCommentsListResponse(BaseModel):
@@ -119,6 +166,7 @@ class CreateRecordingResponse(BaseModel):
 class CreateRecordingCommentRequest(BaseModel):
     body: str
     sentiment: str = Field(default="neutral", pattern="^(neutral|question|emotion|insight)$")
+    parent_id: str | None = None
 
 
 class CreateRecordingCommentResponse(BaseModel):
@@ -136,3 +184,5 @@ class CourseDetailResponse(BaseModel):
 class DeleteEnrollmentResponse(BaseModel):
     deleted: bool
     enrollment_id: str
+
+

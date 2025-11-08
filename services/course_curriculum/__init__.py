@@ -1,6 +1,11 @@
 """High-level interface for the redesigned course curriculum domain."""
 
 from .reader import get_offering_curriculum, get_week_with_sessions, get_current_session_window
+from .resources import (
+    list_course_resources_for_course,
+    create_course_resource_for_course,
+    get_course_resource_by_id,
+)
 from .writer import (
     create_offering,
     update_offering,
@@ -40,4 +45,8 @@ __all__ = [
     "delete_session_block",
     "update_session_resource",
     "delete_session_resource",
+    "list_course_resources_for_course",
+    "create_course_resource_for_course",
+    "get_course_resource_by_id"
 ]
+
