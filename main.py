@@ -24,6 +24,7 @@ from routers.resources.resources_router import router as resources_router
 from routers.notifications.notifications_router import router as notifications_router
 from routers.push.push_router import router as push_router
 from routers.preferences.preferences_router import router as preferences_router
+from core.supabase.client import is_service_role_key_configured
 
 from middleware.audit import AuditLogMiddleware
 
@@ -31,8 +32,10 @@ configure_logging()
 logger = logging.getLogger("api")
 settings = get_settings()
 app = FastAPI(title="Gibi Gubae API")
-app.add_middleware(CORSMiddleware,
-    allow_origins=settings.allowed_origins,
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins if settings.environment == "production" else [],
+    allow_origin_regex=None if settings.environment == "production" else ".*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -44,23 +47,27 @@ async def request_logger(request: Request, call_next):
     start = time.time()
     rid = str(uuid.uuid4())
     request.state.request_id = rid
+    response = await call_next(request)
+    # Add Private Network header for Chrome PNA preflight/requests when applicable
     try:
-        response = await call_next(request)
-        return response
-    finally:
-        dur_ms = int((time.time()-start)*1000)
-        logger.info(
-            "request",
-            extra={
-                "extra": {
-                    "request_id": rid,
-                    "method": request.method,
-                    "path": request.url.path,
-                    "status": getattr(getattr(request, 'response', None), 'status_code', None),
-                    "duration_ms": dur_ms,
-                }
-            },
-        )
+        if request.headers.get("access-control-request-private-network", "").lower() == "true":
+            response.headers["Access-Control-Allow-Private-Network"] = "true"
+    except Exception:
+        pass
+    dur_ms = int((time.time()-start)*1000)
+    logger.info(
+        "request",
+        extra={
+            "extra": {
+                "request_id": rid,
+                "method": request.method,
+                "path": request.url.path,
+                "status": getattr(getattr(request, 'response', None), 'status_code', None),
+                "duration_ms": dur_ms,
+            }
+        },
+    )
+    return response
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
@@ -121,3 +128,12 @@ app.include_router(resources_router)
 app.include_router(notifications_router)
 app.include_router(push_router)
 app.include_router(preferences_router)
+
+# Log a quick diagnostic on startup about service role key presence (without exposing secrets)
+try:
+    logger.info(
+        "supabase_key_role",
+        extra={"extra": {"service_role": bool(is_service_role_key_configured())}},
+    )
+except Exception:
+    pass
