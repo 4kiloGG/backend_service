@@ -57,6 +57,7 @@ def _find_existing_attendance(
     course_id: Optional[str],
     event_id: Optional[str],
     course_offering_id: Optional[str],
+    week_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     sb = get_supabase_client()
     query = sb.table("attendance").select("*").eq("student_id", student_id)
@@ -66,6 +67,8 @@ def _find_existing_attendance(
         query = query.eq("event_id", event_id)
     if course_offering_id:
         query = query.eq("course_offering_id", course_offering_id)
+    if week_id:
+        query = query.eq("week_id", week_id)
     resp = query.limit(1).execute()
     rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
     return rows[0] if rows else None
@@ -87,6 +90,7 @@ def _attendance_response(row: Dict[str, Any], method: str) -> AttendanceResponse
         course_id=row.get("course_id"),
         course_offering_id=row.get("course_offering_id"),
         event_id=row.get("event_id"),
+        week_id=row.get("week_id"),
         timestamp=_parse_timestamp(row.get("timestamp")),
         method=method,  # type: ignore[arg-type]
         recorded_by=row.get("recorded_by"),
@@ -108,6 +112,8 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
     event_id: Optional[str] = None
     course_offering_id: Optional[str] = None
 
+    week_id: Optional[str] = None
+
     if kind == "course":
         course_id = target_id
     elif kind == "event":
@@ -118,12 +124,20 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
         window = get_current_session_window(target_id, user_role="student")
         if not window.window_open:
             raise HTTPException(status_code=403, detail="attendance_window_closed")
+        # Associate with the target week if provided in the window payload
+        try:
+            week_obj = getattr(window, "week", None)
+            if week_obj and getattr(week_obj, "week", None):
+                week_id = week_obj.week.id  # type: ignore[attr-defined]
+        except Exception:
+            week_id = None
 
     existing = _find_existing_attendance(
         student_id,
         course_id=course_id,
         event_id=event_id,
         course_offering_id=course_offering_id,
+        week_id=week_id,
     )
     if existing:
         record_event("attendance_qr_duplicate")
@@ -136,6 +150,7 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
         "course_id": course_id,
         "event_id": event_id,
         "course_offering_id": course_offering_id,
+        "week_id": week_id,
         "timestamp": now_iso,
         "method": "qr",
         "recorded_by": None,
@@ -152,6 +167,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
     course_id = payload.course_id
     event_id = payload.event_id
     course_offering_id = payload.course_offering_id
+    week_id = getattr(payload, "week_id", None)
 
     if not any([course_id, event_id, course_offering_id]):
         raise HTTPException(status_code=400, detail="target_required")
@@ -172,6 +188,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
             course_id=course_id,
             event_id=event_id,
             course_offering_id=course_offering_id,
+            week_id=week_id,
         )
         if existing:
             responses.append(_attendance_response(existing, method="manual"))
@@ -182,6 +199,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
             "course_id": course_id,
             "event_id": event_id,
             "course_offering_id": course_offering_id,
+            "week_id": week_id,
             "timestamp": now_iso,
             "method": "manual",
             "recorded_by": user_id,
@@ -201,6 +219,7 @@ def list_attendance(
     course_offering_id: Optional[str] = None,
     event_id: Optional[str] = None,
     student_id: Optional[str] = None,
+    week_id: Optional[str] = None,
     cursor: Optional[str] = None,
     limit: int = 50,
 ) -> AttendanceQueryResponse:
@@ -220,6 +239,8 @@ def list_attendance(
         query = query.eq("event_id", event_id)
     if student_id:
         query = query.eq("student_id", student_id)
+    if week_id:
+        query = query.eq("week_id", week_id)
     if cursor:
         query = query.lt("timestamp", cursor)
 

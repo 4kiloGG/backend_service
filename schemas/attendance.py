@@ -14,6 +14,7 @@ class AttendanceCreateManualRequest(BaseModel):
     course_id: Optional[str] = Field(None, description="Target course ID (mutually exclusive with event_id)")
     course_offering_id: Optional[str] = Field(None, description="Target course offering ID (mutually exclusive with course_id and event_id)")
     event_id: Optional[str] = Field(None, description="Target event ID (mutually exclusive with course_id)")
+    week_id: Optional[str] = Field(None, description="When marking weekly attendance, the course_week.id to associate the record with")
     student_ids: List[str] = Field(..., min_length=1, description="List of student IDs to mark present")
 
     @model_validator(mode='after')
@@ -29,6 +30,7 @@ class AttendanceResponse(BaseModel):
     course_id: Optional[str] = None
     course_offering_id: Optional[str] = None
     event_id: Optional[str] = None
+    week_id: Optional[str] = None
     timestamp: datetime
     method: AttendanceMethod
     recorded_by: Optional[str] = None

@@ -22,6 +22,7 @@ create table if not exists course_enrollments (
 );
 
 create index if not exists idx_course_enrollments_student on course_enrollments(student_id);
+create index if not exists idx_course_enrollments_course on course_enrollments(course_id);
 
 create table if not exists course_recordings (
   id uuid primary key default gen_random_uuid(),

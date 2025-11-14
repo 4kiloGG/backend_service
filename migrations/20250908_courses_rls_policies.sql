@@ -4,13 +4,20 @@
 -- service_role key bypasses all RLS automatically.
 -- student identity is assumed to match auth.uid() (string) stored in course_enrollments.student_id.
 
--- Helper: enrollment check (stable)
+-- Helper: enrollment check (stable, SECURITY DEFINER to avoid RLS recursion)
 create or replace function public.is_enrolled(course uuid)
-returns boolean language sql stable as $$
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
   select exists (
-    select 1 from course_enrollments ce
+    select 1
+    from course_enrollments ce
+    join students s on s.id = ce.student_id
     where ce.course_id = course
-      and ce.student_id = auth.uid()::text
+      and s.user_id = auth.uid()
   );
 $$;
 
@@ -46,7 +53,9 @@ for all using ((auth.jwt() ->> 'role') = 'admin') with check ((auth.jwt() ->> 'r
 -- COURSE ENROLLMENTS
 create policy enrollments_select_own on course_enrollments
 for select using (
-  (auth.jwt() ->> 'role') = 'admin' or student_id = auth.uid()::text
+  (auth.jwt() ->> 'role') = 'admin' or exists (
+    select 1 from students s where s.id = course_enrollments.student_id and s.user_id = auth.uid()
+  )
 );
 
 create policy enrollments_admin_all on course_enrollments
@@ -82,9 +91,13 @@ for insert with check (
 
 create policy comments_modify_own on recording_comments
 for update using (
-  (auth.jwt() ->> 'role') = 'admin' or student_id = auth.uid()::text
+  (auth.jwt() ->> 'role') = 'admin' or exists (
+    select 1 from students s where s.id = recording_comments.student_id and s.user_id = auth.uid()
+  )
 ) with check (
-  (auth.jwt() ->> 'role') = 'admin' or student_id = auth.uid()::text
+  (auth.jwt() ->> 'role') = 'admin' or exists (
+    select 1 from students s where s.id = recording_comments.student_id and s.user_id = auth.uid()
+  )
 );
 
 create policy comments_admin_all on recording_comments

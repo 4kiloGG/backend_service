@@ -37,6 +37,7 @@ def list_attendance_route(
     course_offering_id: Optional[str] = Query(None),
     event_id: Optional[str] = Query(None),
     student_id: Optional[str] = Query(None),
+    week_id: Optional[str] = Query(None),
     cursor: Optional[str] = Query(None),
     limit: int = Query(50, le=100),
 ):
@@ -45,6 +46,7 @@ def list_attendance_route(
         course_offering_id=course_offering_id,
         event_id=event_id,
         student_id=student_id,
+        week_id=week_id,
         cursor=cursor,
         limit=limit,
     )

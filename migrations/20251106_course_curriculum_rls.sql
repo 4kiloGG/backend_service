@@ -3,9 +3,71 @@
 -- Relies on the helper function public.is_enrolled(course uuid) defined in earlier migrations.
 
 -- Helper to check if caller is admin or course manager
+-- Standardized admin check: delegate to existing is_admin() if present, else role claim fallback.
 create or replace function public.has_course_admin_role()
 returns boolean language sql stable as $$
-  select lower(coalesce(auth.jwt() ->> 'role', '')) in ('admin', 'course_manager');
+  select coalesce( (
+    select is_admin()  -- Supabase custom function expected
+  ), lower(coalesce(auth.jwt() ->> 'role', '')) in ('admin','course_manager'));
+$$;
+
+-- SECURITY DEFINER helpers to evaluate visibility fast without nested RLS
+create or replace function public.user_can_view_offering(offering uuid, uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from course_offerings co
+    join course_enrollments ce on ce.course_id = co.course_id
+    join students s on s.id = ce.student_id
+    where co.id = offering
+      and s.user_id = uid
+  );
+$$;
+
+create or replace function public.user_can_view_week(week uuid, uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from course_weeks cw
+    join course_offerings co on co.id = cw.offering_id
+    join course_enrollments ce on ce.course_id = co.course_id
+    join students s on s.id = ce.student_id
+    where cw.id = week
+      and cw.is_published
+      and (cw.released_at is null or cw.released_at <= timezone('utc', now()))
+      and s.user_id = uid
+  );
+$$;
+
+create or replace function public.user_can_view_session(session uuid, uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from course_chapter_sessions cs
+    join course_weeks cw on cw.id = cs.week_id
+    join course_offerings co on co.id = cw.offering_id
+    join course_enrollments ce on ce.course_id = co.course_id
+    join students s on s.id = ce.student_id
+    where cs.id = session
+      and cw.is_published
+      and (cw.released_at is null or cw.released_at <= timezone('utc', now()))
+      and s.user_id = uid
+  );
 $$;
 
 -- Helper to determine whether the current user can view a course offering
@@ -38,35 +100,39 @@ returns boolean language sql stable as $$
          );
 $$;
 
--- Helper to determine whether a session is visible
+-- Flattened: avoid calling week_is_visible to prevent recursion
 create or replace function public.session_is_visible(session uuid)
 returns boolean language sql stable as $$
-  with data as (
-    select cs.week_id,
-           cw.offering_id,
-           co.course_id
-    from course_chapter_sessions cs
-    join course_weeks cw on cw.id = cs.week_id
-    join course_offerings co on co.id = cw.offering_id
-    where cs.id = session
-    limit 1
-  )
   select public.has_course_admin_role()
-         or (
-           exists(select 1 from data)
-           and public.week_is_visible((select week_id from data))
+         or exists (
+           select 1
+           from course_chapter_sessions cs
+           join course_weeks cw on cw.id = cs.week_id
+           join course_offerings co on co.id = cw.offering_id
+           join course_enrollments ce on ce.course_id = co.course_id
+           join students s on s.id = ce.student_id
+           where cs.id = session
+             and cw.is_published
+             and (cw.released_at is null or cw.released_at <= timezone('utc', now()))
+             and s.user_id = auth.uid()
          );
 $$;
 
--- Helper to determine chapter visibility (any visible session)
+-- Flattened: avoid calling session_is_visible per row
 create or replace function public.chapter_is_visible(chapter uuid)
 returns boolean language sql stable as $$
   select public.has_course_admin_role()
          or exists (
            select 1
            from course_chapter_sessions cs
+           join course_weeks cw on cw.id = cs.week_id
+           join course_offerings co on co.id = cw.offering_id
+           join course_enrollments ce on ce.course_id = co.course_id
+           join students s on s.id = ce.student_id
            where cs.chapter_id = chapter
-             and public.session_is_visible(cs.id)
+             and cw.is_published
+             and (cw.released_at is null or cw.released_at <= timezone('utc', now()))
+             and s.user_id = auth.uid()
          );
 $$;
 
@@ -92,19 +158,20 @@ drop policy if exists blocks_admin_all on course_session_blocks;
 drop policy if exists resources_select on course_session_resources;
 drop policy if exists resources_admin_all on course_session_resources;
 
--- course_offerings
+-- IMPORTANT: Avoid self-referencing course_offerings inside its own policy to prevent recursion.
+-- Use the row's course_id directly instead of calling offering_is_visible(id).
 create policy offerings_select on course_offerings
 for select using (
-  public.has_course_admin_role() or public.offering_is_visible(id)
+  public.has_course_admin_role() or public.user_can_view_offering(id, auth.uid())
 );
 
 create policy offerings_admin_all on course_offerings
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
--- course_weeks
+-- Inline conditions to avoid selecting from course_weeks within its own policy
 create policy weeks_select on course_weeks
 for select using (
-  public.has_course_admin_role() or public.week_is_visible(id)
+  public.has_course_admin_role() or public.user_can_view_week(id, auth.uid())
 );
 
 create policy weeks_admin_all on course_weeks
@@ -122,7 +189,7 @@ for all using (public.has_course_admin_role()) with check (public.has_course_adm
 -- course_chapter_sessions
 create policy sessions_select on course_chapter_sessions
 for select using (
-  public.has_course_admin_role() or public.session_is_visible(id)
+  public.has_course_admin_role() or public.user_can_view_session(id, auth.uid())
 );
 
 create policy sessions_admin_all on course_chapter_sessions
@@ -131,7 +198,7 @@ for all using (public.has_course_admin_role()) with check (public.has_course_adm
 -- course_session_blocks
 create policy blocks_select on course_session_blocks
 for select using (
-  public.has_course_admin_role() or public.session_is_visible(session_id)
+  public.has_course_admin_role() or public.user_can_view_session(session_id, auth.uid())
 );
 
 create policy blocks_admin_all on course_session_blocks
@@ -140,9 +207,9 @@ for all using (public.has_course_admin_role()) with check (public.has_course_adm
 -- course_session_resources
 create policy resources_select on course_session_resources
 for select using (
-  public.has_course_admin_role() or public.session_is_visible((
+  public.has_course_admin_role() or public.user_can_view_session((
     select session_id from course_session_blocks where id = course_session_resources.block_id
-  ))
+  ), auth.uid())
 );
 
 create policy resources_admin_all on course_session_resources
