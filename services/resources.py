@@ -148,11 +148,16 @@ def update_resource(resource_id: str, payload: ResourceUpdate) -> ResourceDetail
 
 def delete_resource(resource_id: str) -> None:
     sb = get_supabase_client()
-    # Rely on cascade delete for resource_assets and academic_meta
-    res = sb.table("resources").delete().eq("id", resource_id).execute()
-    rows = res.data if isinstance(res.data, list) else ([res.data] if res.data else [])
-    if not rows:
-        raise HTTPException(status_code=404, detail="resource_not_found")
+    # Idempotent delete with verification: if it's already gone, treat as success.
+    exists = sb.table("resources").select("id").eq("id", resource_id).limit(1).execute().data
+    if not exists:
+        return None
+    # Attempt delete (cascade via FK)
+    sb.table("resources").delete().eq("id", resource_id).execute()
+    # Verify deletion actually occurred; if not, expose policy block to client
+    still_there = sb.table("resources").select("id").eq("id", resource_id).limit(1).execute().data
+    if still_there:
+        raise HTTPException(status_code=403, detail="delete_blocked_by_policies")
     return None
 
 

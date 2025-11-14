@@ -7,7 +7,14 @@ class Settings(BaseSettings):
 	supabase_url: AnyHttpUrl = Field(..., alias="SUPABASE_URL")
 	supabase_key: str | None = Field(None, alias="SUPABASE_KEY")
 	supabase_service_role_key: str = Field(..., alias="SUPABASE_SERVICE_ROLE_KEY")
-	allowed_origins: List[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://localhost:8081", "http://localhost:8000"])
+	allowed_origins: List[str] = Field(default_factory=lambda: [
+		"http://localhost:3000",
+		"http://localhost:8000",
+		"http://localhost:8081",
+		"http://127.0.0.1:8081",
+		"http://localhost:19006",
+		"http://127.0.0.1:19006",
+	])
 	environment: str = Field("development", alias="ENV")
 	enable_authz: bool = Field(True, alias="ENABLE_AUTHZ")
 	media_bucket: str = Field("media", alias="MEDIA_BUCKET")

@@ -95,6 +95,7 @@ Use the Render "Logs" tab. Health endpoint: `/health` returns `{ "status": "ok" 
 | Crash on start (BaseSettings import error) | Missing `pydantic-settings` or wrong import | Confirm requirements & import from `pydantic_settings` |
 | 500 Supabase error | Missing env vars | Re-check variable names in dashboard |
 | Slow first request | Cold start on free tier | Keep occasional pings or upgrade plan |
+| 500 server_misconfigured_service_role_key_required on admin writes | Server is using anon key so RLS blocks inserts/updates/deletes | Set SUPABASE_SERVICE_ROLE_KEY in environment and restart. Never expose this key to clients. |
 
 ### Redeploy Manually
 Click "Manual Deploy" > "Clear build cache & deploy" if requirements changed.

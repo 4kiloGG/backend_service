@@ -10,6 +10,9 @@ from services.resources import (
     upload_resource_asset,
 )
 from schemas.resources import ResourceCreate, ResourceUpdate, AssetUploadResult
+from core.supabase.client import is_service_role_key_configured
+import logging
+from fastapi import HTTPException
 from security.authz import require_role
 
 router = APIRouter(prefix="/resources", tags=["Resources"])
@@ -39,21 +42,29 @@ def get_signed_url_route(resource_id: str, assetId: str = Query(..., alias="asse
 # Admin endpoints
 @router.post("", dependencies=[Depends(require_role("admin"))])
 def create_resource_route(payload: ResourceCreate) -> Dict[str, Any]:
+    if not is_service_role_key_configured():
+        logging.getLogger("resources").warning("service_role_key_missing; attempting create_resource with non-privileged key; may fail due to RLS")
     return create_resource(payload).model_dump()
 
 
 @router.put("/{resource_id}", dependencies=[Depends(require_role("admin"))])
 def update_resource_route(resource_id: str, payload: ResourceUpdate) -> Dict[str, Any]:
+    if not is_service_role_key_configured():
+        logging.getLogger("resources").warning("service_role_key_missing; attempting update_resource with non-privileged key; may fail due to RLS")
     return update_resource(resource_id, payload).model_dump()
 
 
 @router.delete("/{resource_id}", status_code=204, dependencies=[Depends(require_role("admin"))])
 def delete_resource_route(resource_id: str):
+    if not is_service_role_key_configured():
+        logging.getLogger("resources").warning("service_role_key_missing; attempting delete_resource with non-privileged key; may fail due to RLS")
     delete_resource(resource_id)
     return None
 
 
 @router.post("/{resource_id}/assets", response_model=AssetUploadResult, dependencies=[Depends(require_role("admin"))])
 async def upload_asset_route(resource_id: str, kind: str = Query(..., pattern="^(pdf|doc|image)$"), file: UploadFile = File(...)):
+    if not is_service_role_key_configured():
+        logging.getLogger("resources").warning("service_role_key_missing; attempting upload_resource_asset with non-privileged key; may fail due to RLS")
     data = await file.read()
     return upload_resource_asset(resource_id, kind, data, file.content_type or "application/octet-stream")
