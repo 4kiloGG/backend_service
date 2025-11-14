@@ -165,6 +165,30 @@ def _load_offering(offering_id: str) -> CourseOfferingDetail:
     return CourseOfferingDetail(**data)
 
 
+def list_offerings_for_course(course_id: str) -> list[CourseOfferingDetail]:
+    """Return all offerings for a course.
+
+    Exposes minimal fields required by mobile to select an offering.
+    """
+    sb = get_supabase_client()
+    resp = (
+        sb.table("course_offerings")
+        .select(
+            "id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
+        )
+        .eq("course_id", course_id)
+        .order("created_at")
+        .execute()
+    )
+    rows = resp.data or []
+    return [CourseOfferingDetail(**row) for row in rows]
+
+
+def get_offering_detail(offering_id: str) -> CourseOfferingDetail:
+    """Public wrapper for loading a single offering."""
+    return _load_offering(offering_id)
+
+
 def _safe_timezone(tz_name: str) -> ZoneInfo:
     try:
         return ZoneInfo(tz_name)

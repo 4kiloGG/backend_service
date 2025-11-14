@@ -72,6 +72,8 @@ from services.course_curriculum import (
     create_session_block,
     create_week,
     get_offering_curriculum,
+    list_offerings_for_course,
+    get_offering_detail,
     get_week_with_sessions,
     get_current_session_window,
     list_chapters,
@@ -235,6 +237,24 @@ def create_offering_route(course_id: str, payload: CourseOfferingCreateRequest):
 )
 def update_offering_route(offering_id: str, payload: CourseOfferingUpdateRequest):
     return update_offering(offering_id, payload)
+
+
+@router.get(
+    "/{course_id}/offerings",
+    response_model=list[CourseOfferingDetail],
+    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+)
+def list_offerings_route(course_id: str, user: UserContext = Depends(get_current_user)):
+    return list_offerings_for_course(course_id)
+
+
+@router.get(
+    "/offerings/{offering_id}",
+    response_model=CourseOfferingDetail,
+    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+)
+def get_offering_route(offering_id: str, user: UserContext = Depends(get_current_user)):
+    return get_offering_detail(offering_id)
 
 
 @router.post(
