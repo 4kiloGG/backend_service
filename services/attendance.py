@@ -168,6 +168,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
     event_id = payload.event_id
     course_offering_id = payload.course_offering_id
     week_id = getattr(payload, "week_id", None)
+    recorded_by = get_student_id_by_userid(user_id)
 
     if not any([course_id, event_id, course_offering_id]):
         raise HTTPException(status_code=400, detail="target_required")
@@ -202,7 +203,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
             "week_id": week_id,
             "timestamp": now_iso,
             "method": "manual",
-            "recorded_by": user_id,
+            "recorded_by": recorded_by,
         }
         resp = sb.table("attendance").insert(insert_data).execute()
         row = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
