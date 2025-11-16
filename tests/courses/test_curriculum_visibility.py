@@ -20,7 +20,7 @@ CHAPTER_TWO_ID = "chapter-002"
 SESSION_ONE_ID = "session-001"
 SESSION_TWO_ID = "session-002"
 
-NOW = datetime(2025, 11, 6, 12, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc)
 
 
 class FakeQuery:
@@ -171,6 +171,34 @@ def build_fake_tables() -> dict[str, list[dict[str, object]]]:
         ],
         "course_session_blocks": [],
         "course_session_resources": [],
+        "course_week_quizzes": [
+            {
+                "id": "quiz-001",
+                "week_id": RELEASED_WEEK_ID,
+                "title": "Week 1 Quiz",
+                "description": "Basics",
+                "passing_score": 1,
+                "time_limit_minutes": 10,
+                "max_attempts": 2,
+                "published": True,
+                "created_at": NOW - timedelta(days=40),
+                "updated_at": NOW - timedelta(days=30),
+            }
+        ],
+        "course_week_quiz_questions": [
+            {
+                "id": "quiz-question-001",
+                "quiz_id": "quiz-001",
+                "question_type": "multiple_choice",
+                "prompt": "What is 2+2?",
+                "options": ["3", "4"],
+                "answer_key": "4",
+                "points": 2,
+                "sequence": 1,
+                "created_at": NOW - timedelta(days=39),
+                "updated_at": NOW - timedelta(days=35),
+            }
+        ],
     }
 
 
@@ -221,6 +249,25 @@ def test_admin_curriculum_sees_all_weeks():
         weeks = [week["week"]["week_number"] for week in payload["weeks"]]
         assert weeks == [1, 2, 3]
         assert payload["offering"]["upcoming_week_number"] == 2
+    finally:
+        clear_user_override()
+
+
+def test_curriculum_includes_quiz_summary():
+    tables = build_fake_tables()
+    reader_module.get_supabase_client = lambda: FakeSupabaseClient(tables)
+    set_user_role("student")
+    client = TestClient(app)
+    try:
+        response = client.get(f"/courses/offerings/{OFFERING_ID}/curriculum")
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        first_week = payload["weeks"][0]
+        quiz_summary = first_week.get("quiz_summary")
+        assert quiz_summary is not None
+        assert quiz_summary["quiz"]["id"] == "quiz-001"
+        assert quiz_summary["question_count"] == 1
+        assert quiz_summary["max_score"] == 2
     finally:
         clear_user_override()
 

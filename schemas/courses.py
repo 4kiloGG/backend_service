@@ -149,14 +149,30 @@ class RecordingDetailResponse(BaseModel):
 
 
 class EnrollmentListItem(BaseModel):
+    id: str | None = None
     student_id: str
-    completed_at: datetime | None = None
     student_name: str | None = None
+    department: str | None = None
     academic_year: str | None = None
+    gender: str | None = None
+    enrolled_at: datetime | None = None
+    completed_at: datetime | None = None
 
 
 class EnrollmentListResponse(BaseModel):
     items: List[EnrollmentListItem]
+
+
+class EnrollmentCandidate(BaseModel):
+    student_id: str
+    student_name: str | None = None
+    department: str | None = None
+    academic_year: str | None = None
+    gender: str | None = None
+
+
+class EnrollmentCandidatesResponse(BaseModel):
+    items: List[EnrollmentCandidate]
 
 
 class CreateRecordingResponse(BaseModel):

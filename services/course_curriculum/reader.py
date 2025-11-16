@@ -19,6 +19,8 @@ from schemas.course_curriculum import (
     SessionBlock,
     SessionResource,
     SessionWithChapter,
+    CourseWeekQuizSummary,
+    CourseWeekQuiz,
 )
 
 
@@ -150,6 +152,55 @@ def _fetch_sessions_by_week(week_ids: List[str]) -> Dict[str, List[SessionWithCh
     return sessions_by_week
 
 
+def _fetch_quiz_summaries(sb, week_ids: List[str]) -> Dict[str, CourseWeekQuizSummary]:
+    if not week_ids:
+        return {}
+
+    quiz_resp = (
+        sb.table("course_week_quizzes")
+        .select("id,week_id,title,description,passing_score,time_limit_minutes,max_attempts,published,created_by,updated_by,created_at,updated_at")
+        .in_("week_id", week_ids)
+        .execute()
+    )
+    quiz_rows = quiz_resp.data or []
+    if not quiz_rows:
+        return {}
+
+    quiz_ids = [row.get("id") for row in quiz_rows if row.get("id")]
+    question_counts: Dict[str, int] = defaultdict(int)
+    question_points: Dict[str, int] = defaultdict(int)
+
+    if quiz_ids:
+        questions_resp = (
+            sb.table("course_week_quiz_questions")
+            .select("quiz_id,points")
+            .in_("quiz_id", quiz_ids)
+            .execute()
+        )
+        for row in questions_resp.data or []:
+            quiz_id = row.get("quiz_id")
+            if not quiz_id:
+                continue
+            question_counts[quiz_id] += 1
+            points = row.get("points") or 0
+            question_points[quiz_id] += points
+
+    summaries: Dict[str, CourseWeekQuizSummary] = {}
+    for row in quiz_rows:
+        week_id = row.get("week_id")
+        quiz_id = row.get("id")
+        if not week_id or not quiz_id:
+            continue
+        quiz = CourseWeekQuiz(**row)
+        summaries[week_id] = CourseWeekQuizSummary(
+            quiz=quiz,
+            question_count=question_counts.get(quiz_id, 0),
+            max_score=question_points.get(quiz_id, 0),
+        )
+
+    return summaries
+
+
 def _load_offering(offering_id: str) -> CourseOfferingDetail:
     sb = get_supabase_client()
     resp = (
@@ -277,12 +328,15 @@ def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -
     week_models = [CourseWeekDetail(**row) for row in week_rows if row.get("id")]
 
     visible_weeks = _filter_weeks(week_models, user_role)
-    sessions_by_week = _fetch_sessions_by_week([week.id for week in visible_weeks])
+    week_ids = [week.id for week in visible_weeks]
+    sessions_by_week = _fetch_sessions_by_week(week_ids)
+    quiz_summaries = _fetch_quiz_summaries(sb, week_ids)
 
     weeks_payload = [
         CourseWeekWithSessionsResponse(
             week=week,
             sessions=sessions_by_week.get(week.id, []),
+            quiz_summary=quiz_summaries.get(week.id),
         )
         for week in visible_weeks
     ]
@@ -362,9 +416,11 @@ def get_current_session_window(
     week_payload: CourseWeekWithSessionsResponse | None = None
     if target_week and (target_week in visible_weeks or user_role in ADMIN_ROLES):
         sessions_by_week = _fetch_sessions_by_week([target_week.id])
+        quiz_summary = _fetch_quiz_summaries(sb, [target_week.id]).get(target_week.id)
         week_payload = CourseWeekWithSessionsResponse(
             week=target_week,
             sessions=sessions_by_week.get(target_week.id, []),
+            quiz_summary=quiz_summary,
         )
 
     return CurrentSessionWindowResponse(
@@ -396,8 +452,10 @@ def get_week_with_sessions(week_id: str, *, user_role: str | None = None) -> Cou
         raise HTTPException(status_code=403, detail="week_not_released")
 
     sessions_by_week = _fetch_sessions_by_week([week.id])
+    quiz_summary = _fetch_quiz_summaries(sb, [week.id]).get(week.id)
 
     return CourseWeekWithSessionsResponse(
         week=week,
         sessions=sessions_by_week.get(week.id, []),
+        quiz_summary=quiz_summary,
     )

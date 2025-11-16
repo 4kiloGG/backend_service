@@ -19,6 +19,7 @@ from schemas.courses import (
     EnrollmentUpsertResponse,
     RecordingDetailResponse,
     EnrollmentListResponse,
+    EnrollmentCandidatesResponse,
     AdminCoursesListResponse,
     CourseDetailResponse,
     DeleteEnrollmentResponse,
@@ -45,6 +46,16 @@ from schemas.course_curriculum import (
     SessionResource,
     CourseWeekWithSessionsResponse,
     CurrentSessionWindowResponse,
+    WeekQuizCreateRequest,
+    WeekQuizUpdateRequest,
+    QuizQuestionAdminResponse,
+    QuizQuestion,
+    QuizQuestionCreateRequest,
+    QuizQuestionUpdateRequest,
+    WeekQuizLearnerResponse,
+    QuizAttemptSubmitRequest,
+    QuizAttemptSummary,
+    QuizAttemptListResponse,
 )
 from services.courses import (
     list_my_courses,
@@ -60,6 +71,7 @@ from services.courses import (
     get_recording,
     get_course_resource,
     list_enrollments,
+    list_enrollment_candidates,
     list_courses_admin,
     get_course_admin,
     delete_enrollment,
@@ -86,6 +98,18 @@ from services.course_curriculum import (
         delete_session_block,
         update_session_resource,
         delete_session_resource,
+)
+from services.course_curriculum.quizzes import (
+    get_week_quiz_admin,
+    create_week_quiz,
+    update_week_quiz,
+    delete_week_quiz,
+    create_quiz_question,
+    update_quiz_question,
+    delete_quiz_question,
+    get_week_quiz_for_student,
+    submit_quiz_attempt,
+    list_quiz_attempts,
 )
 from security.authz import get_current_user, UserContext, require_role
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
@@ -157,13 +181,157 @@ def recording_detail_route(recording_id: str):
 
 
 @router.get("/{course_id}/enrollments", response_model=EnrollmentListResponse, dependencies=[Depends(require_role("admin"))])
-def list_enrollments_route(course_id: str, user: UserContext = Depends(get_current_user)):
-    return list_enrollments(course_id, user.role)
+def list_enrollments_route(
+    course_id: str,
+    search: str | None = Query(None, description="Partial student name or ID"),
+    department: str | None = Query(None, description="Department code"),
+    batch: str | None = Query(None, description="Academic year / batch"),
+    gender: str | None = Query(None, description="Gender filter"),
+    user: UserContext = Depends(get_current_user)
+):
+    return list_enrollments(course_id, user.role, search=search, department=department, batch=batch, gender=gender)
+
+
+@router.get(
+    "/{course_id}/enrollment-candidates",
+    response_model=EnrollmentCandidatesResponse,
+    dependencies=[Depends(require_role("admin"))],
+)
+def list_enrollment_candidates_route(
+    course_id: str,
+    search: str | None = Query(None, description="Partial student name or ID"),
+    department: str | None = Query(None, description="Department code"),
+    batch: str | None = Query(None, description="Academic year / batch"),
+    gender: str | None = Query(None, description="Gender filter"),
+    limit: int = Query(50, ge=1, le=200),
+    user: UserContext = Depends(get_current_user),
+):
+    return list_enrollment_candidates(
+        course_id,
+        user.role,
+        search=search,
+        department=department,
+        batch=batch,
+        gender=gender,
+        limit=limit,
+    )
 
 
 @router.delete("/{course_id}/enrollments/{enrollment_id}", response_model=DeleteEnrollmentResponse, dependencies=[Depends(require_role("admin"))])
 def delete_enrollment_route(course_id: str, enrollment_id: str, user: UserContext = Depends(get_current_user)):
     return delete_enrollment(course_id, enrollment_id, user.role)
+
+
+@router.get(
+    "/weeks/{week_id}/quiz",
+    response_model=QuizQuestionAdminResponse,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def get_week_quiz_admin_route(week_id: str, user: UserContext = Depends(get_current_user)):
+    return get_week_quiz_admin(week_id, user.role)
+
+
+@router.post(
+    "/weeks/{week_id}/quiz",
+    response_model=QuizQuestionAdminResponse,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_week_quiz_route(
+    week_id: str,
+    payload: WeekQuizCreateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    return create_week_quiz(week_id, payload, user.role, user.user_id)
+
+
+@router.patch(
+    "/quizzes/{quiz_id}",
+    response_model=QuizQuestionAdminResponse,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_week_quiz_route(
+    quiz_id: str,
+    payload: WeekQuizUpdateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    return update_week_quiz(quiz_id, payload, user.role, user.user_id)
+
+
+@router.delete(
+    "/weeks/{week_id}/quiz",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def delete_week_quiz_route(week_id: str, user: UserContext = Depends(get_current_user)):
+    delete_week_quiz(week_id, user.role)
+    return Response(status_code=204)
+
+
+@router.post(
+    "/quizzes/{quiz_id}/questions",
+    response_model=QuizQuestion,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def create_quiz_question_route(
+    quiz_id: str,
+    payload: QuizQuestionCreateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    return create_quiz_question(quiz_id, payload, user.role)
+
+
+@router.patch(
+    "/quizzes/questions/{question_id}",
+    response_model=QuizQuestion,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def update_quiz_question_route(
+    question_id: str,
+    payload: QuizQuestionUpdateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    return update_quiz_question(question_id, payload, user.role)
+
+
+@router.delete(
+    "/quizzes/questions/{question_id}",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def delete_quiz_question_route(question_id: str, user: UserContext = Depends(get_current_user)):
+    delete_quiz_question(question_id, user.role)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/weeks/{week_id}/quiz/learner",
+    response_model=WeekQuizLearnerResponse,
+    dependencies=[Depends(require_role("student", "admin", "course_manager"))],
+)
+def get_week_quiz_learner_route(week_id: str, user: UserContext = Depends(get_current_user)):
+    return get_week_quiz_for_student(week_id, user.user_id, user.role)
+
+
+@router.post(
+    "/quizzes/{quiz_id}/attempts",
+    response_model=QuizAttemptSummary,
+    dependencies=[Depends(require_role("student", "admin", "course_manager"))],
+)
+def submit_week_quiz_attempt_route(
+    quiz_id: str,
+    payload: QuizAttemptSubmitRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    return submit_quiz_attempt(quiz_id, payload, user.user_id)
+
+
+@router.get(
+    "/quizzes/{quiz_id}/attempts",
+    response_model=QuizAttemptListResponse,
+    dependencies=[Depends(require_role("admin", "course_manager"))],
+)
+def list_quiz_attempts_route(quiz_id: str, user: UserContext = Depends(get_current_user)):
+    return list_quiz_attempts(quiz_id, user.role)
 
 
 

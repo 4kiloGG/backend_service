@@ -23,6 +23,23 @@ from .requests import (
     SessionResourceCreateRequest,
     SessionResourceUpdateRequest,
 )
+from .quizzes import (
+    CourseWeekQuiz,
+    CourseWeekQuizSummary,
+    WeekQuizCreateRequest,
+    WeekQuizUpdateRequest,
+    WeekQuizPublishRequest,
+    QuizQuestion,
+    QuizQuestionCreateRequest,
+    QuizQuestionUpdateRequest,
+    QuizQuestionAdminResponse,
+    QuizQuestionLearner,
+    WeekQuizLearnerResponse,
+    QuizAttemptAnswer,
+    QuizAttemptSubmitRequest,
+    QuizAttemptSummary,
+    QuizAttemptListResponse,
+)
 
 __all__ = [
     "CourseOfferingBase",
@@ -49,4 +66,19 @@ __all__ = [
     "SessionBlockUpdateRequest",
     "SessionResourceCreateRequest",
     "SessionResourceUpdateRequest",
+    "CourseWeekQuiz",
+    "CourseWeekQuizSummary",
+    "WeekQuizCreateRequest",
+    "WeekQuizUpdateRequest",
+    "WeekQuizPublishRequest",
+    "QuizQuestion",
+    "QuizQuestionCreateRequest",
+    "QuizQuestionUpdateRequest",
+    "QuizQuestionAdminResponse",
+    "QuizQuestionLearner",
+    "WeekQuizLearnerResponse",
+    "QuizAttemptAnswer",
+    "QuizAttemptSubmitRequest",
+    "QuizAttemptSummary",
+    "QuizAttemptListResponse",
 ]

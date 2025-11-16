@@ -1,8 +1,9 @@
 from datetime import date
-from typing import List, Optional
+from typing import List, Optional, Dict
 
 from core.supabase.client import get_supabase_client
 from .utils import get_student_id_by_userid
+from postgrest.exceptions import APIError
 from schemas.courses import (
     MyCoursesResponse,
     CourseRecordingsListResponse,
@@ -19,6 +20,7 @@ from schemas.courses import (
     EnrollmentUpsertResponse,
     RecordingDetailResponse,
     EnrollmentListResponse,
+    EnrollmentCandidatesResponse,
     AdminCoursesListResponse,
     CourseDetailResponse,
     DeleteEnrollmentResponse,
@@ -255,44 +257,169 @@ def get_recording(recording_id: str) -> RecordingDetailResponse:
     return RecordingDetailResponse(recording=data)
 
 
-def list_enrollments(course_id: str, role: str) -> EnrollmentListResponse:
+def list_enrollments(
+    course_id: str,
+    role: str,
+    *,
+    search: str | None = None,
+    department: str | None = None,
+    batch: str | None = None,
+    gender: str | None = None,
+) -> EnrollmentListResponse:
     if not _has_course_admin_privileges(role):
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
-    # Need student names; do manual join since Supabase python client lacks ORM joins. Assuming students table holds first_name,last_name.
-    enroll_resp = sb.table("course_enrollments").select("student_id,completed_at").eq("course_id", course_id).order("enrolled_at", desc=True).execute()
+    # Need student metadata; do manual join since Supabase python client lacks ORM joins. Assuming students table holds profile fields.
+    include_ids = True
+    try:
+        enroll_resp = (
+            sb.table("course_enrollments")
+            .select("id,student_id,completed_at,enrolled_at")
+            .eq("course_id", course_id)
+            .order("enrolled_at", desc=True)
+            .execute()
+        )
+    except APIError as exc:
+        if "course_enrollments.id" not in str(exc):
+            raise
+        include_ids = False
+        enroll_resp = (
+            sb.table("course_enrollments")
+            .select("student_id,completed_at,enrolled_at")
+            .eq("course_id", course_id)
+            .order("enrolled_at", desc=True)
+            .execute()
+        )
     enroll_rows = enroll_resp.data or []
     if not enroll_rows:
         return EnrollmentListResponse(items=[])
     # Collect student ids
     student_ids = list({r["student_id"] for r in enroll_rows if r.get("student_id")})
     # Fetch in batches of 1000 just in case
-    names: dict[str, str] = {}
+    student_meta: Dict[str, Dict[str, str | None]] = {}
     if student_ids:
         # Supabase limitation: use 'in_' filter
         for chunk_start in range(0, len(student_ids), 100):
             chunk = student_ids[chunk_start: chunk_start + 100]
-            resp = sb.table("students").select("id,first_name,last_name,academic_year").in_("id", chunk).execute()
+            resp = (
+                sb.table("students")
+                .select("id,first_name,last_name,academic_year,department,gender")
+                .in_("id", chunk)
+                .execute()
+            )
             for s in (resp.data or []):
                 first = s.get("first_name") or ""
                 last = s.get("last_name") or ""
                 full = (first + " " + last).strip() or s.get("id")
-                names[s.get("id")] = (full, s.get("academic_year"))
+                student_meta[s.get("id")] = {
+                    "student_name": full,
+                    "academic_year": s.get("academic_year"),
+                    "department": s.get("department"),
+                    "gender": s.get("gender"),
+                }
+
+    def _normalize_filter_value(value: str | None) -> str | None:
+        if not value:
+            return None
+        val = value.strip().lower()
+        if not val or val in {"all", "any"}:
+            return None
+        return val
+
+    search_lc = (search or "").strip().lower()
+    department_filter = _normalize_filter_value(department)
+    batch_filter = _normalize_filter_value(batch)
+    gender_filter = _normalize_filter_value(gender)
     enriched = []
     for r in enroll_rows:
-        name_tuple = names.get(r.get("student_id"))
-        if isinstance(name_tuple, tuple):
-            full_name, year = name_tuple
-        else:
-            full_name, year = name_tuple, None
+        meta = student_meta.get(r.get("student_id"), {})
+        haystack = " ".join(filter(None, [meta.get("student_name"), r.get("student_id")])).strip().lower()
+        if search_lc and search_lc not in haystack:
+            continue
+        if department_filter:
+            dept_val = (meta.get("department") or "").strip().lower()
+            if not dept_val or dept_val != department_filter:
+                continue
+        if batch_filter:
+            year_val = (meta.get("academic_year") or "").strip().lower()
+            if not year_val or year_val != batch_filter:
+                continue
+        if gender_filter:
+            gender_val = (meta.get("gender") or "").strip().lower()
+            if not gender_val or gender_val != gender_filter:
+                continue
         enriched.append({
+            "id": r.get("id") if include_ids else None,
             "student_id": r.get("student_id"),
+            "student_name": meta.get("student_name"),
+            "department": meta.get("department"),
+            "academic_year": meta.get("academic_year"),
+            "gender": meta.get("gender"),
+            "enrolled_at": r.get("enrolled_at"),
             "completed_at": r.get("completed_at"),
-            "student_name": full_name,
-            "academic_year": year,
         })
     return EnrollmentListResponse(items=enriched)
+
+
+def list_enrollment_candidates(
+    course_id: str,
+    role: str,
+    *,
+    search: str | None = None,
+    department: str | None = None,
+    batch: str | None = None,
+    gender: str | None = None,
+    limit: int = 50,
+) -> EnrollmentCandidatesResponse:
+    if not _has_course_admin_privileges(role):
+        raise HTTPException(status_code=403, detail="forbidden")
+
+    sb = get_supabase_client()
+    enroll_resp = sb.table("course_enrollments").select("student_id").eq("course_id", course_id).execute()
+    enrolled_ids = {row.get("student_id") for row in (enroll_resp.data or []) if row.get("student_id")}
+
+    query = (
+        sb.table("students")
+        .select("id,first_name,last_name,department,academic_year,gender")
+        .order("first_name")
+    )
+    if department:
+        query = query.eq("department", department)
+    if batch:
+        query = query.eq("academic_year", batch)
+    if gender:
+        query = query.eq("gender", gender)
+
+    # Fetch extra rows to account for filtering/search exclusions
+    fetch_limit = min(max(limit * 4, 100), 500)
+    resp = query.limit(fetch_limit).execute()
+    rows = resp.data or []
+
+    search_lc = (search or "").strip().lower()
+    items = []
+    for r in rows:
+        student_id = r.get("id")
+        if not student_id or student_id in enrolled_ids:
+            continue
+        first = r.get("first_name") or ""
+        last = r.get("last_name") or ""
+        full_name = (first + " " + last).strip() or student_id
+        if search_lc:
+            haystack = " ".join([first, last, full_name, student_id]).lower()
+            if search_lc not in haystack:
+                continue
+        items.append({
+            "student_id": student_id,
+            "student_name": full_name,
+            "department": r.get("department"),
+            "academic_year": r.get("academic_year"),
+            "gender": r.get("gender"),
+        })
+        if len(items) >= limit:
+            break
+
+    return EnrollmentCandidatesResponse(items=items)
 
 
 def list_courses_admin(role: str) -> AdminCoursesListResponse:

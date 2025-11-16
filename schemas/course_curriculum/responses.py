@@ -8,6 +8,7 @@ from .chapters import CourseChapterSummary, CourseChapterSessionSummary
 from .content import SessionBlock
 from .offerings import CourseOfferingDetail
 from .weeks import CourseWeekDetail
+from .quizzes import CourseWeekQuizSummary
 
 
 class SessionWithChapter(BaseModel):
@@ -21,6 +22,7 @@ class CourseWeekWithSessionsResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="ignore")
     week: CourseWeekDetail
     sessions: list[SessionWithChapter] = Field(default_factory=list)
+    quiz_summary: CourseWeekQuizSummary | None = None
 
 
 class CourseCurriculumResponse(BaseModel):
