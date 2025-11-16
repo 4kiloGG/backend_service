@@ -78,12 +78,22 @@ class ProfileService:
         allowed = {
             k: v
             for k, v in updates.items()
-            if k in {"phone", "academic_year", "department", "gender", "language", "profile_image_path"}
+            if k in {"first_name", "last_name", "phone", "academic_year", "department", "gender", "language", "profile_image_path"}
         }
         if not allowed:
             row = self._fetch_row(user_id)
             return row, self.is_complete(row) if row else False
 
+        if "first_name" in allowed and allowed["first_name"] is not None:
+            first_name_val = str(allowed["first_name"]).strip()
+            if not first_name_val:
+                raise ValueError("invalid_first_name")
+            allowed["first_name"] = first_name_val
+        if "last_name" in allowed and allowed["last_name"] is not None:
+            last_name_val = str(allowed["last_name"]).strip()
+            if not last_name_val:
+                raise ValueError("invalid_last_name")
+            allowed["last_name"] = last_name_val
         if "gender" in allowed and allowed["gender"] is not None:
             gender_val = str(allowed["gender"]).lower()
             if gender_val not in ALLOWED_GENDERS:
@@ -187,3 +197,41 @@ class ProfileService:
 
         row, complete = self.update_profile(user_id, {"profile_image_path": relative_path})
         return row, complete
+
+    def get_profile_photo_signed_url(self, user_id: str, expires_in: int = 3600) -> str:
+        """Get a signed URL for the user's profile photo."""
+        row = self._fetch_row(user_id)
+        if not row:
+            raise ValueError("profile_not_found")
+        path = row.get("profile_image_path")
+        if not path:
+            raise ValueError("no_profile_photo")
+        settings = get_settings()
+        try:
+            signed = self.supabase.storage.from_(settings.profile_bucket).create_signed_url(path, expires_in)
+            self.logger.debug(f"Raw signed URL response type: {type(signed)}, value: {signed}")
+            
+            # Handle different response formats from supabase-py
+            if isinstance(signed, str):
+                url = signed
+            elif isinstance(signed, dict):
+                url = signed.get("signedURL") or signed.get("signed_url") or signed.get("signedUrl") or signed.get("url")
+            else:
+                # Try to get attribute if it's an object
+                url = getattr(signed, "signedURL", None) or getattr(signed, "signed_url", None) or getattr(signed, "url", None)
+            
+            if not url:
+                self.logger.warning(f"Signed URL response format unexpected: {type(signed)} = {signed}")
+                raise RuntimeError("no_signed_url")
+            
+            # Ensure it's a full URL (not relative)
+            if isinstance(url, str) and not url.startswith("http"):
+                # If it's a relative path, construct full URL
+                base = str(settings.supabase_url).rstrip('/')
+                url = f"{base}{url}" if url.startswith('/') else f"{base}/{url}"
+            
+            self.logger.debug(f"Final signed URL: {url[:100]}...")  # Log first 100 chars
+            return url
+        except Exception as exc:
+            self.logger.exception("Failed to create signed URL for profile photo")
+            raise ValueError("signed_url_failed") from exc
