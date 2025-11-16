@@ -46,3 +46,13 @@ async def upload_photo(file: UploadFile = File(...), user_id: str = Depends(get_
     if not row:
         raise HTTPException(status_code=404, detail="Profile not found")
     return ProfileMeResponse(profile=StudentProfile(**row), profile_complete=complete)
+
+
+@router.get("/me/photo/signed-url")
+def get_profile_photo_signed_url(user_id: str = Depends(get_current_user_id), expires_in: int = 3600):
+    """Get a signed URL for the user's profile photo. Useful if bucket is not public."""
+    try:
+        signed_url = service.get_profile_photo_signed_url(user_id, expires_in)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"url": signed_url, "expires_in": expires_in}

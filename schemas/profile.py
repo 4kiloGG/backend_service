@@ -8,6 +8,8 @@ class StudentProfile(BaseModel):
     # Supabase may return UUID (str) or integer; store internally as string for consistency.
     id: Optional[str] = Field(None, description="Primary key / identifier of student row (coerced to string)")
     user_id: str
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
     academic_year: Optional[str] = None
@@ -27,6 +29,8 @@ class StudentProfile(BaseModel):
 
 
 class StudentProfileUpdate(BaseModel):
+    first_name: Optional[str] = Field(None, min_length=1, max_length=100, description="First name")
+    last_name: Optional[str] = Field(None, min_length=1, max_length=100, description="Last name")
     phone: Optional[str] = Field(None, description="E.164 format recommended")
     academic_year: Optional[str] = None
     department: Optional[str] = None
