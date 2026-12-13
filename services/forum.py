@@ -59,7 +59,10 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
         query = query.eq("category", category)
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
-        query = query.lt("created_at", created_at_val)
+        # Tiebreak on id so rows with the same created_at are not skipped or repeated
+        query = query.or_(
+            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
+        )
     resp = query.execute()
     rows = resp.data or []
     items: List[ForumPost] = []
@@ -118,12 +121,21 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
 
 def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: str, is_admin: bool) -> ForumPost:
     sb = get_supabase_client()
-    current = sb.table("forum_posts").select("author_user_id, locked").eq("id", post_id).single().execute()
-    if not current.data:
+    rows = (
+        sb.table("forum_posts")
+        .select("author_user_id,locked")
+        .eq("id", post_id)
+        .is_("deleted_at", None)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not rows:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
-    if current.data.get("locked") and not is_admin:
+    current = rows[0]
+    if current.get("locked") and not is_admin:
         raise HTTPException(status_code=423, detail="post_locked")
-    if (current.data.get("author_user_id") != author_user_id) and not is_admin:
+    if (current.get("author_user_id") != author_user_id) and not is_admin:
         raise HTTPException(status_code=403, detail="forbidden")
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
@@ -158,10 +170,19 @@ def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: st
 
 def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
     sb = get_supabase_client()
-    current = sb.table("forum_posts").select("author_user_id").eq("id", post_id).single().execute()
-    if not current.data:
+    rows = (
+        sb.table("forum_posts")
+        .select("author_user_id")
+        .eq("id", post_id)
+        .is_("deleted_at", None)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not rows:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
-    if (current.data.get("author_user_id") != author_user_id) and not is_admin:
+    current = rows[0]
+    if (current.get("author_user_id") != author_user_id) and not is_admin:
         raise HTTPException(status_code=403, detail="forbidden")
     try:
         sb.table("forum_posts").update({"deleted_at": datetime.utcnow().isoformat()}).eq("id", post_id).execute()
@@ -179,7 +200,9 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
     if cursor:
         # We moved to descending cursor like other comment systems
         created_at_val, id_val = _decode_cursor(cursor)
-        q = q.lt("created_at", created_at_val)
+        q = q.or_(
+            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
+        )
     resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     rows = resp.data or []
     has_more = len(rows) > limit
@@ -218,18 +241,27 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
 
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
     sb = get_supabase_client()
-    # validate post exists
-    post = sb.table("forum_posts").select("locked,author_user_id,title").eq("id", payload.post_id).single().execute()
-    if not post.data:
+    # validate post exists (limit(1): .single() raises on 0 rows instead of returning empty)
+    post_rows = (
+        sb.table("forum_posts")
+        .select("locked,author_user_id,title")
+        .eq("id", payload.post_id)
+        .is_("deleted_at", None)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not post_rows:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
-    if post.data.get("locked"):
+    post_row = post_rows[0]
+    if post_row.get("locked"):
         raise HTTPException(status_code=423, detail="post_locked")
     depth = 0
     if payload.parent_id:
-        parent = sb.table("forum_comments").select("depth").eq("id", payload.parent_id).single().execute()
-        if not parent.data:
+        parent_rows = sb.table("forum_comments").select("depth").eq("id", payload.parent_id).limit(1).execute().data or []
+        if not parent_rows:
             raise HTTPException(status_code=400, detail="invalid_parent_comment")
-        depth = (parent.data.get("depth") or 0) + 1
+        depth = (parent_rows[0].get("depth") or 0) + 1
         if depth > 4:
             raise HTTPException(status_code=400, detail="max_depth_exceeded")
     insert_data = payload.model_dump()
@@ -247,13 +279,13 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
 
     try:
         commenter_name = _get_user_name(sb, author_user_id)
-        post_author = post.data.get("author_user_id")
+        post_author = post_row.get("author_user_id")
         if post_author and post_author != author_user_id:
             notification_orchestrator.notify_forum_comment(
                 post_author_id=post_author,
                 commenter_name=commenter_name,
                 topic_id=comment.post_id,
-                topic_title=post.data.get("title") or "Forum Post",
+                topic_title=post_row.get("title") or "Forum Post",
                 comment_id=comment.id,
                 comment_preview=_preview(comment.body_markdown),
             )
@@ -286,10 +318,19 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
 
 def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_user_id: str, is_admin: bool) -> ForumComment:
     sb = get_supabase_client()
-    current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
-    if not current.data:
+    rows = (
+        sb.table("forum_comments")
+        .select("author_user_id")
+        .eq("id", comment_id)
+        .is_("deleted_at", None)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not rows:
         raise HTTPException(status_code=404, detail="forum_comment_not_found")
-    if (current.data.get("author_user_id") != author_user_id) and not is_admin:
+    current = rows[0]
+    if (current.get("author_user_id") != author_user_id) and not is_admin:
         raise HTTPException(status_code=403, detail="forbidden")
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
@@ -305,10 +346,19 @@ def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_us
 
 def delete_forum_comment(comment_id: str, author_user_id: str, is_admin: bool) -> None:
     sb = get_supabase_client()
-    current = sb.table("forum_comments").select("author_user_id").eq("id", comment_id).single().execute()
-    if not current.data:
+    rows = (
+        sb.table("forum_comments")
+        .select("author_user_id")
+        .eq("id", comment_id)
+        .is_("deleted_at", None)
+        .limit(1)
+        .execute()
+        .data or []
+    )
+    if not rows:
         raise HTTPException(status_code=404, detail="forum_comment_not_found")
-    if (current.data.get("author_user_id") != author_user_id) and not is_admin:
+    current = rows[0]
+    if (current.get("author_user_id") != author_user_id) and not is_admin:
         raise HTTPException(status_code=403, detail="forbidden")
     try:
         sb.table("forum_comments").update({"deleted_at": datetime.utcnow().isoformat()}).eq("id", comment_id).execute()

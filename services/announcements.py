@@ -42,12 +42,12 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
         query = query.contains("tags", [tag_lc])
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
-        # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
-        # Simplify by two queries if needed; here do single range then client filter.
-        query = query.lt("created_at", created_at_val)
+        # Tiebreak on id so rows with the same created_at are not skipped or repeated
+        query = query.or_(
+            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
+        )
     resp = query.execute()
     data = resp.data or []
-    # If we only did lt(created_at, val) we may miss same-timestamp older ids; acceptable for now.
     items: List[AnnouncementSummary] = []
     for row in data[:limit]:
         if row.get("image_path") and not row.get("image_url"):
@@ -177,8 +177,8 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
 def delete_announcement(id_: str) -> None:
     sb = get_supabase_client()
     # Fetch to confirm existence first for clear 404 metrics
-    exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
-    if not exists.data:
+    exists = sb.table("announcements").select("id").eq("id", id_).limit(1).execute()
+    if not (exists.data or []):
         record_event("announcement_delete_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     try:

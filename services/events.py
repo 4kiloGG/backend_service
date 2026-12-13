@@ -119,9 +119,10 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
     )
     if cursor:
         starts_at_val, id_val = _decode_cursor(cursor)
-        # naive approach: starts_at >= now and > cursor starts_at OR same starts_at and id > cursor id
-        # Supabase lacks compound ordering filter; approximate by greater than starts_at
-        query = query.gt("starts_at", starts_at_val)
+        # Tiebreak on id so rows with the same starts_at are not skipped or repeated
+        query = query.or_(
+            f"starts_at.gt.{starts_at_val},and(starts_at.eq.{starts_at_val},id.gt.{id_val})"
+        )
     resp = query.execute()
     rows = resp.data or []
     items_rows = rows[:limit]
