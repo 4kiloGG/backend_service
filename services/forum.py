@@ -258,18 +258,19 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
                 comment_preview=_preview(comment.body_markdown),
             )
 
+        parent_author = None
         if payload.parent_id:
-                try:
-                    parent_resp = (
-                        sb.table("forum_comments")
-                        .select("author_user_id")
-                        .eq("id", payload.parent_id)
-                        .single()
-                        .execute()
-                    )
-                    parent_author = parent_resp.data.get("author_user_id") if parent_resp.data else None
-                except Exception:
-                    parent_author = None
+            try:
+                parent_resp = (
+                    sb.table("forum_comments")
+                    .select("author_user_id")
+                    .eq("id", payload.parent_id)
+                    .single()
+                    .execute()
+                )
+                parent_author = parent_resp.data.get("author_user_id") if parent_resp.data else None
+            except Exception:
+                parent_author = None
         if parent_author and parent_author not in {author_user_id, post_author}:
             notification_orchestrator.notify_forum_reply(
                 comment_author_id=parent_author,
