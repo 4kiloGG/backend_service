@@ -63,12 +63,15 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
 def get_announcement(id_: str) -> Announcement:
 
     sb = get_supabase_client()
-    resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
-    if not resp.data:
+    # Use limit(1) instead of single(): single() raises PGRST116 on an unknown id
+    # before we can return a 404.
+    resp = sb.table("announcements").select("*").eq("id", id_).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
         record_event("announcement_get_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     record_event("announcement_get_total")
-    row = resp.data
+    row = rows[0]
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Announcement(**row)

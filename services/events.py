@@ -141,16 +141,19 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
 
 def get_event(event_id: str) -> Event:
     sb = get_supabase_client()
+    # Use limit(1) instead of single(): single() raises PGRST116 on an unknown id
+    # before we can return a 404.
     resp = (
         sb.table("events")
         .select("*")
         .eq("id", event_id)
-        .single()
+        .limit(1)
         .execute()
     )
-    if not resp.data:
+    rows = resp.data or []
+    if not rows:
         raise HTTPException(status_code=404, detail="event_not_found")
-    row = resp.data
+    row = rows[0]
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Event(**row)
