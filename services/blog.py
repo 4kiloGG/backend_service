@@ -83,7 +83,10 @@ def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str =
         query = query.is_("deleted_at", None)
     if cursor:
         created_at_val, id_val = _decode_cursor(cursor)
-        query = query.lt("created_at", created_at_val)
+        # Tiebreak on id so rows with the same created_at are not skipped or repeated
+        query = query.or_(
+            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
+        )
     resp = query.execute()
     rows = resp.data or []
     items: List[BlogPost] = []

@@ -1,15 +1,24 @@
 import time
 from typing import Callable, Dict, Optional, Set, Tuple
 from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
 from utils.jwt import extract_user_id, JWTError
 from core.config import get_settings
 
 # Supported roles (enum values in students.role)
-VALID_ROLES = {"student", "course_manager", "admin", "qr-moderator"}
-ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin"]  # ascending privilege
+VALID_ROLES = {"student", "course_manager", "admin", "superadmin", "qr-moderator"}
+ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin", "superadmin"]  # ascending privilege
 ROLE_RANK = {r: i for i, r in enumerate(ROLE_ORDER)}
+
+# Documents the token in OpenAPI so /docs shows an Authorize button.
+# auto_error=False: the checks below keep their own 401 messages.
+bearer_scheme = HTTPBearer(
+    scheme_name="BearerAuth",
+    description="Supabase access token. Paste it without the 'Bearer ' prefix.",
+    auto_error=False,
+)
 
 _CACHE: Dict[str, Tuple[str, float]] = {}
 _CACHE_TTL_SECONDS = 300
@@ -61,7 +70,10 @@ def _get_role_for_user(user_id: str) -> str:
     _CACHE[user_id] = (role, _now())
     return role
 
-async def get_current_user(request: Request) -> UserContext:
+async def get_current_user(
+    request: Request,
+    _credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> UserContext:
     token = _get_authorization_header(request)
     user_id = _resolve_user_id(token)
     role = _get_role_for_user(user_id)
@@ -78,7 +90,8 @@ def require_role(*allowed: str) -> Callable:
         if not settings.enable_authz:
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
-        if user.role in allowed_set:
+        # superadmin is above admin, so it passes every admin-only route.
+        if user.role in allowed_set or (user.role == "superadmin" and "admin" in allowed_set):
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
         record_event("authz_denied_total"); record_event(f"authz_denied_total_role_{user.role}")

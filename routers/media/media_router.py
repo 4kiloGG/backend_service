@@ -72,6 +72,34 @@ async def upload_media(
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)
 
 
+MAX_FOLDER_DEPTH = 4
+
+
+def _collect_media(sb, bucket: str, folder: str, out: list, depth: int = 0) -> None:
+    """Walk storage folders under `folder` and fill `out` with file entries."""
+    if depth > MAX_FOLDER_DEPTH:
+        return
+    try:
+        entries = sb.storage.from_(bucket).list(path=folder, options={"limit": 1000}) or []
+    except Exception:
+        return
+    for entry in entries:
+        name = (entry.get("name") or "").strip("/")
+        if not name:
+            continue
+        path = f"{folder}/{name}" if folder else name
+        metadata = entry.get("metadata") or {}
+        if metadata or entry.get("id"):
+            out.append(MediaListItem(
+                path=path,
+                url=build_media_url(path),
+                content_type=metadata.get("mimetype"),
+                size=metadata.get("size"),
+            ))
+        else:
+            _collect_media(sb, bucket, path, out, depth + 1)
+
+
 class MediaListItem(BaseModel):
     path: str
     url: str | None
@@ -92,23 +120,15 @@ def list_media(
     settings = get_settings()
     bucket = settings.media_bucket
     ensure_media_bucket()
-    prefix = f"{entity}s/"
+    prefix = f"{entity}s"
     if entity_id:
-        prefix += f"{entity_id}/"
+        prefix += f"/{entity_id}"
     sb = get_supabase_client()
-    # Supabase storage list: no server-side cursor; emulate with filtering client-side and path-based cursor
-    resp = sb.storage.from_(bucket).list(path="", options={"limit": 1000, "search": prefix})
-    # The SDK list may not support deep recursive; if only shallow, we fallback to constructing paths predicted.
+    # Supabase storage list is shallow (one folder per call), so walk the folders under the prefix.
     items: list[MediaListItem] = []
-    for entry in resp:  # type: ignore
-        name = entry.get("name")
-        if not name:
-            continue
-        if not name.startswith(prefix):
-            continue
-        if cursor and name <= cursor:
-            continue
-        items.append(MediaListItem(path=name, url=build_media_url(name), content_type=None, size=entry.get("metadata", {}).get("size")))
+    _collect_media(sb, bucket, prefix, items)
+    if cursor:
+        items = [i for i in items if i.path > cursor]
     items.sort(key=lambda i: i.path)
     page = items[:limit]
     next_cursor = page[-1].path if len(items) > limit else None
