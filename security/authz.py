@@ -8,8 +8,8 @@ from utils.jwt import extract_user_id, JWTError
 from core.config import get_settings
 
 # Supported roles (enum values in students.role)
-VALID_ROLES = {"student", "course_manager", "admin", "qr-moderator"}
-ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin"]  # ascending privilege
+VALID_ROLES = {"student", "course_manager", "admin", "superadmin", "qr-moderator"}
+ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin", "superadmin"]  # ascending privilege
 ROLE_RANK = {r: i for i, r in enumerate(ROLE_ORDER)}
 
 # Documents the token in OpenAPI so /docs shows an Authorize button.
@@ -90,7 +90,8 @@ def require_role(*allowed: str) -> Callable:
         if not settings.enable_authz:
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
-        if user.role in allowed_set:
+        # superadmin is above admin, so it passes every admin-only route.
+        if user.role in allowed_set or (user.role == "superadmin" and "admin" in allowed_set):
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
         record_event("authz_denied_total"); record_event(f"authz_denied_total_role_{user.role}")

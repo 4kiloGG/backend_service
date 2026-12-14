@@ -14,6 +14,11 @@ from schemas.reactions import ReactionRequest, ReactionSummaryResponse
 
 router = APIRouter(prefix="/forum", tags=["Forum"])
 
+
+def _is_admin(user: UserContext) -> bool:
+    # superadmin ranks above admin, so it can moderate any post or comment.
+    return user.role in ("admin", "superadmin")
+
 @router.get("/posts", response_model=ForumPostListResponse)
 def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), category: Optional[str] = Query(None)):
     return list_forum_posts(limit=limit, cursor=cursor, category=category)
@@ -28,11 +33,11 @@ def create_post(payload: ForumPostCreate, user: UserContext = Depends(get_curren
 
 @router.patch("/posts/{post_id}", response_model=ForumPost, dependencies=[Depends(require_min_role("student"))])
 def update_post(post_id: str, payload: ForumPostUpdate, user: UserContext = Depends(get_current_user)):
-    return update_forum_post(post_id, payload, user.user_id, is_admin=(user.role == 'admin'))
+    return update_forum_post(post_id, payload, user.user_id, is_admin=_is_admin(user))
 
 @router.delete("/posts/{post_id}", status_code=204, dependencies=[Depends(require_min_role("student"))])
 def delete_post(post_id: str, user: UserContext = Depends(get_current_user)):
-    delete_forum_post(post_id, user.user_id, is_admin=(user.role == 'admin'))
+    delete_forum_post(post_id, user.user_id, is_admin=_is_admin(user))
     return None
 
 @router.get("/posts/{post_id}/comments", response_model=ForumCommentListResponse)
@@ -43,16 +48,16 @@ def list_comments(post_id: str, limit: int = Query(50, ge=1, le=100), cursor: Op
 def create_comment(post_id: str, payload: ForumCommentCreate, user: UserContext = Depends(get_current_user)):
     # ensure payload.post_id matches path for safety
     if payload.post_id != post_id:
-        raise ValueError("post_id_mismatch")
+        raise HTTPException(status_code=400, detail="post_id_mismatch")
     return create_forum_comment(payload, user.user_id)
 
 @router.patch("/comments/{comment_id}", response_model=ForumComment, dependencies=[Depends(require_min_role("student"))])
 def update_comment(comment_id: str, payload: ForumCommentUpdate, user: UserContext = Depends(get_current_user)):
-    return update_forum_comment(comment_id, payload, user.user_id, is_admin=(user.role == 'admin'))
+    return update_forum_comment(comment_id, payload, user.user_id, is_admin=_is_admin(user))
 
 @router.delete("/comments/{comment_id}", status_code=204, dependencies=[Depends(require_min_role("student"))])
 def delete_comment(comment_id: str, user: UserContext = Depends(get_current_user)):
-    delete_forum_comment(comment_id, user.user_id, is_admin=(user.role == 'admin'))
+    delete_forum_comment(comment_id, user.user_id, is_admin=_is_admin(user))
     return None
 
 
