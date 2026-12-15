@@ -257,13 +257,26 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     if post_row.get("locked"):
         raise HTTPException(status_code=423, detail="post_locked")
     depth = 0
+    parent_author = None
     if payload.parent_id:
-        parent_rows = sb.table("forum_comments").select("depth").eq("id", payload.parent_id).limit(1).execute().data or []
+        # Parent must be an active comment on the same post.
+        parent_rows = (
+            sb.table("forum_comments")
+            .select("depth,author_user_id")
+            .eq("id", payload.parent_id)
+            .eq("post_id", payload.post_id)
+            .is_("deleted_at", None)
+            .limit(1)
+            .execute()
+            .data or []
+        )
         if not parent_rows:
             raise HTTPException(status_code=400, detail="invalid_parent_comment")
-        depth = (parent_rows[0].get("depth") or 0) + 1
+        parent_row = parent_rows[0]
+        depth = (parent_row.get("depth") or 0) + 1
         if depth > 4:
             raise HTTPException(status_code=400, detail="max_depth_exceeded")
+        parent_author = parent_row.get("author_user_id")
     insert_data = payload.model_dump()
     
     insert_data["author_user_id"] = author_user_id
@@ -290,19 +303,6 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
                 comment_preview=_preview(comment.body_markdown),
             )
 
-        parent_author = None
-        if payload.parent_id:
-            try:
-                parent_resp = (
-                    sb.table("forum_comments")
-                    .select("author_user_id")
-                    .eq("id", payload.parent_id)
-                    .single()
-                    .execute()
-                )
-                parent_author = parent_resp.data.get("author_user_id") if parent_resp.data else None
-            except Exception:
-                parent_author = None
         if parent_author and parent_author not in {author_user_id, post_author}:
             notification_orchestrator.notify_forum_reply(
                 comment_author_id=parent_author,
