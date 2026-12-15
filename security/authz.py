@@ -23,6 +23,11 @@ bearer_scheme = HTTPBearer(
 _CACHE: Dict[str, Tuple[str, float]] = {}
 _CACHE_TTL_SECONDS = 300
 
+
+def is_admin_role(role: str) -> bool:
+    """True for roles that can moderate, i.e. admin and anything ranked above it."""
+    return ROLE_RANK.get(role, -1) >= ROLE_RANK["admin"]
+
 class UserContext:
     def __init__(self, user_id: str, role: str):
         self.user_id = user_id
@@ -90,8 +95,8 @@ def require_role(*allowed: str) -> Callable:
         if not settings.enable_authz:
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
-        # superadmin is above admin, so it passes every admin-only route.
-        if user.role in allowed_set or (user.role == "superadmin" and "admin" in allowed_set):
+        # Roles above admin (superadmin) pass every admin-only route.
+        if user.role in allowed_set or ("admin" in allowed_set and is_admin_role(user.role)):
             record_event("authz_allowed_total"); record_event(f"authz_allowed_total_role_{user.role}")
             return user
         record_event("authz_denied_total"); record_event(f"authz_denied_total_role_{user.role}")

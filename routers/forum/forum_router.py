@@ -8,7 +8,7 @@ from services.forum import (
     list_forum_posts, get_forum_post, create_forum_post, update_forum_post, delete_forum_post,
     list_forum_comments, create_forum_comment, update_forum_comment, delete_forum_comment
 )
-from security.authz import get_current_user, UserContext, require_min_role
+from security.authz import get_current_user, UserContext, require_min_role, is_admin_role
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
 from schemas.reactions import ReactionRequest, ReactionSummaryResponse
 
@@ -16,8 +16,8 @@ router = APIRouter(prefix="/forum", tags=["Forum"])
 
 
 def _is_admin(user: UserContext) -> bool:
-    # superadmin ranks above admin, so it can moderate any post or comment.
-    return user.role in ("admin", "superadmin")
+    # admin and superadmin can moderate any post or comment.
+    return is_admin_role(user.role)
 
 @router.get("/posts", response_model=ForumPostListResponse)
 def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), category: Optional[str] = Query(None)):

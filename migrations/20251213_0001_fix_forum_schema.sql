@@ -26,7 +26,20 @@ BEGIN
 END $$;
 
 -- Index that follows the renamed column
-ALTER INDEX IF EXISTS public.forum_comments_parent_idx RENAME TO forum_comments_parent_id_idx;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'forum_comments_parent_idx'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'forum_comments_parent_id_idx'
+  ) THEN
+    ALTER INDEX public.forum_comments_parent_idx RENAME TO forum_comments_parent_id_idx;
+  END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS forum_comments_parent_id_idx
   ON public.forum_comments (parent_id);
 

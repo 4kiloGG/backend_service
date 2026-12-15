@@ -47,7 +47,7 @@ from services.families.leave import (
     cancel_leave_request,
     leader_decide_leave_request,
 )
-from security.authz import require_role, get_current_user, UserContext
+from security.authz import require_role, get_current_user, UserContext, is_admin_role
 from core.supabase.client import get_supabase_client
 
 
@@ -101,7 +101,7 @@ def create_leave_request_route(payload: CreateLeaveRequestRequest, user: UserCon
 @router.get("/leave_requests", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_role("student","admin"))])
 def list_leave_requests_route(user: UserContext = Depends(get_current_user)):
     # Admin sees all, student sees own
-    is_admin = user.role in ("admin", "superadmin")
+    is_admin = is_admin_role(user.role)
     return list_leave_requests(admin=is_admin, user_id=user.user_id)
 
 @router.post("/leave_requests/{request_id}/admin_decide", response_model=AdminDecideLeaveRequestResponse, dependencies=[Depends(require_role("admin"))])
