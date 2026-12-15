@@ -1,7 +1,6 @@
 import uuid
-from typing import Optional, Tuple, List
+from typing import Optional, List
 from fastapi import HTTPException
-import base64
 from datetime import datetime
 from core.supabase.client import get_supabase_client
 from schemas.forum import (
@@ -11,6 +10,7 @@ from schemas.forum import (
 )
 from services.media import build_media_url
 from services.notifications.orchestrator import notification_orchestrator
+from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 def _get_user_name(sb, user_id: str) -> str:
     try:
         resp = (
@@ -37,20 +37,6 @@ def _preview(text: str, limit: int = 140) -> str:
         return stripped
     return f"{stripped[:limit - 3]}..."
 
-CURSOR_SEP = "|"
-
-def _encode_cursor(created_at: str, id_: str) -> str:
-    raw = f"{created_at}{CURSOR_SEP}{id_}".encode()
-    return base64.urlsafe_b64encode(raw).decode()
-
-def _decode_cursor(cursor: str) -> Tuple[str, str]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        created_at, id_ = raw.split(CURSOR_SEP, 1)
-        return created_at, id_
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid cursor")
-
 def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Optional[str] = None) -> ForumPostListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
@@ -58,11 +44,9 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
     if category:
         query = query.eq("category", category)
     if cursor:
-        created_at_val, id_val = _decode_cursor(cursor)
+        created_at_val, id_val = decode_cursor(cursor)
         # Tiebreak on id so rows with the same created_at are not skipped or repeated
-        query = query.or_(
-            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
-        )
+        query = apply_cursor(query, "created_at", "id", created_at_val, id_val)
     resp = query.execute()
     rows = resp.data or []
     items: List[ForumPost] = []
@@ -73,7 +57,7 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
     next_cursor = None
     if len(rows) > limit:
         last = rows[limit - 1]
-        next_cursor = _encode_cursor(last["created_at"], last["id"])
+        next_cursor = encode_cursor(last["created_at"], last["id"])
     return ForumPostListResponse(items=items, next_cursor=next_cursor)
 
 
@@ -199,16 +183,14 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
         q = q.eq("parent_id", parent_id)
     if cursor:
         # We moved to descending cursor like other comment systems
-        created_at_val, id_val = _decode_cursor(cursor)
-        q = q.or_(
-            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
-        )
+        created_at_val, id_val = decode_cursor(cursor)
+        q = apply_cursor(q, "created_at", "id", created_at_val, id_val)
     resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     rows = resp.data or []
     has_more = len(rows) > limit
     if has_more:
         last = rows[limit - 1]
-        next_cursor = _encode_cursor(last["created_at"], last["id"])
+        next_cursor = encode_cursor(last["created_at"], last["id"])
         rows = rows[:limit]
     else:
         next_cursor = None

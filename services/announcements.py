@@ -1,7 +1,6 @@
 import logging
-from typing import List, Optional, Tuple
+from typing import List, Optional
 from datetime import datetime
-import base64, json
 from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.announcement import (
@@ -14,23 +13,10 @@ from schemas.announcement import (
 from services.media import build_media_url
 from core.metrics import record_event
 from utils.uuid_utils import ensure_uuid
+from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
 
-CURSOR_SEPARATOR = "|"
-
 logger = logging.getLogger("announcements")
-
-def _encode_cursor(created_at: str, id_: str) -> str:
-    raw = f"{created_at}{CURSOR_SEPARATOR}{id_}".encode()
-    return base64.urlsafe_b64encode(raw).decode()
-
-def _decode_cursor(cursor: str) -> Tuple[str, str]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        created_at, id_ = raw.split(CURSOR_SEPARATOR, 1)
-        return created_at, id_
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid cursor")
 
 def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
@@ -41,11 +27,9 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
         tag_lc = tag.lower().strip()
         query = query.contains("tags", [tag_lc])
     if cursor:
-        created_at_val, id_val = _decode_cursor(cursor)
+        created_at_val, id_val = decode_cursor(cursor)
         # Tiebreak on id so rows with the same created_at are not skipped or repeated
-        query = query.or_(
-            f"created_at.lt.{created_at_val},and(created_at.eq.{created_at_val},id.lt.{id_val})"
-        )
+        query = apply_cursor(query, "created_at", "id", created_at_val, id_val)
     resp = query.execute()
     data = resp.data or []
     items: List[AnnouncementSummary] = []
@@ -56,7 +40,7 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     next_cursor = None
     if len(data) > limit:
         last = data[limit - 1]
-        next_cursor = _encode_cursor(last["created_at"], last["id"])
+        next_cursor = encode_cursor(last["created_at"], last["id"])
     record_event("announcement_list_total")
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 

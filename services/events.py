@@ -1,6 +1,5 @@
-from typing import List, Optional, Tuple, Dict, Any
+from typing import List, Optional, Dict, Any
 from datetime import datetime, timedelta, timezone
-import base64
 import logging
 from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
@@ -9,6 +8,7 @@ from services.media import build_media_url
 from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
+from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
 
 logger = logging.getLogger("events")
@@ -88,20 +88,6 @@ def _queue_event_notifications(
     )
 
 
-CURSOR_SEP = "|"
-
-def _encode_cursor(starts_at: str, id_: str) -> str:
-    return base64.urlsafe_b64encode(f"{starts_at}{CURSOR_SEP}{id_}".encode()).decode()
-
-def _decode_cursor(cursor: str) -> Tuple[str, str]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        starts_at, id_ = raw.split(CURSOR_SEP, 1)
-        return starts_at, id_
-    except Exception:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail="invalid cursor")
-
 def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
     days = max(1, min(days, 90))
     limit = max(1, min(limit, 100))
@@ -118,18 +104,16 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
         .limit(limit + 1)
     )
     if cursor:
-        starts_at_val, id_val = _decode_cursor(cursor)
+        starts_at_val, id_val = decode_cursor(cursor)
         # Tiebreak on id so rows with the same starts_at are not skipped or repeated
-        query = query.or_(
-            f"starts_at.gt.{starts_at_val},and(starts_at.eq.{starts_at_val},id.gt.{id_val})"
-        )
+        query = apply_cursor(query, "starts_at", "id", starts_at_val, id_val, descending=False)
     resp = query.execute()
     rows = resp.data or []
     items_rows = rows[:limit]
     next_cursor = None
     if len(rows) > limit:
         last = items_rows[-1]
-        next_cursor = _encode_cursor(last["starts_at"], last["id"])
+        next_cursor = encode_cursor(last["starts_at"], last["id"])
     # Enrich with image_url if image_path present
     for row in items_rows:
         if row.get("image_path") and not row.get("image_url"):
