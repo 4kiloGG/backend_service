@@ -7,7 +7,9 @@ from core.config import get_settings
 from core.metrics import record_event
 import uuid, os
 import traceback
+import logging
 
+logger = logging.getLogger("media")
 router = APIRouter(prefix="/media", tags=["Media"])
 
 class UploadResponse(BaseModel):
@@ -73,16 +75,50 @@ async def upload_media(
 
 
 MAX_FOLDER_DEPTH = 4
+# Supabase storage list() returns at most this many entries per call.
+STORAGE_PAGE_SIZE = 1000
 
 
-def _collect_media(sb, bucket: str, folder: str, out: list, depth: int = 0) -> None:
+class MediaListItem(BaseModel):
+    path: str
+    url: str | None
+    content_type: str | None = None
+    size: int | None = None
+
+class MediaListResponse(BaseModel):
+    items: list[MediaListItem]
+    next_cursor: str | None = None
+
+
+def _list_folder(sb, bucket: str, folder: str) -> list:
+    """Return every entry in one storage folder, paging past Supabase's 1k cap."""
+    entries: list = []
+    seen: set[str] = set()
+    offset = 0
+    while True:
+        page = sb.storage.from_(bucket).list(
+            path=folder,
+            options={
+                "limit": STORAGE_PAGE_SIZE,
+                "offset": offset,
+                "sortBy": {"column": "name", "order": "asc"},
+            },
+        ) or []
+        new_entries = [e for e in page if (e.get("name") or "") not in seen]
+        for entry in new_entries:
+            seen.add((entry.get("name") or ""))
+        entries.extend(new_entries)
+        # Stop on a short page, or if a backend ignores offset and repeats names.
+        if len(page) < STORAGE_PAGE_SIZE or not new_entries:
+            return entries
+        offset += len(page)
+
+
+def _collect_media(sb, bucket: str, folder: str, out: list[MediaListItem], depth: int = 0) -> None:
     """Walk storage folders under `folder` and fill `out` with file entries."""
     if depth > MAX_FOLDER_DEPTH:
         return
-    try:
-        entries = sb.storage.from_(bucket).list(path=folder, options={"limit": 1000}) or []
-    except Exception:
-        return
+    entries = _list_folder(sb, bucket, folder)
     for entry in entries:
         name = (entry.get("name") or "").strip("/")
         if not name:
@@ -98,17 +134,6 @@ def _collect_media(sb, bucket: str, folder: str, out: list, depth: int = 0) -> N
             ))
         else:
             _collect_media(sb, bucket, path, out, depth + 1)
-
-
-class MediaListItem(BaseModel):
-    path: str
-    url: str | None
-    content_type: str | None = None
-    size: int | None = None
-
-class MediaListResponse(BaseModel):
-    items: list[MediaListItem]
-    next_cursor: str | None = None
 
 @router.get("/list", response_model=MediaListResponse, dependencies=[Depends(require_role("admin"))])
 def list_media(
@@ -126,7 +151,12 @@ def list_media(
     sb = get_supabase_client()
     # Supabase storage list is shallow (one folder per call), so walk the folders under the prefix.
     items: list[MediaListItem] = []
-    _collect_media(sb, bucket, prefix, items)
+    try:
+        _collect_media(sb, bucket, prefix, items)
+    except Exception:
+        record_event("media_list_error_total")
+        logger.exception("media_list_failed", extra={"extra": {"entity": entity, "prefix": prefix}})
+        raise HTTPException(status_code=500, detail="media_list_failed")
     if cursor:
         items = [i for i in items if i.path > cursor]
     items.sort(key=lambda i: i.path)
