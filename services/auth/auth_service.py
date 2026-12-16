@@ -1,7 +1,12 @@
-from core.supabase.client import get_supabase_client
+import logging
+from supabase import AuthError
+from core.supabase.client import get_supabase_client, get_auth_client
 from schemas.auth.auth import AuthLoginRequest
+from security.authz import VALID_ROLES
 from typing import Any
 from core.metrics import record_event
+
+logger = logging.getLogger(__name__)
 
 def _get(obj: Any, key: str, default=None):
     if obj is None:
@@ -13,32 +18,19 @@ def _get(obj: Any, key: str, default=None):
 class AuthService:
     def __init__(self):
         self.supabase = get_supabase_client()
+        self.auth_client = get_auth_client()
 
     def login(self, credentials: AuthLoginRequest):
-        resp = self.supabase.auth.sign_in_with_password(
-            {"email": credentials.email, "password": credentials.password}
-        )
-
-        # supabase-py returns AuthResponse with attributes: user, session, error
-        error = _get(resp, "error")
-        if error:
-            msg = _get(error, "message") or str(error)
-            # Defensive: try to get status code from multiple places
-            code = None
-            try:
-                code = getattr(error, "status_code", None)
-            except Exception:
-                pass
-            if not code:
-                code = _get(error, "status") or _get(error, "code")
-            # If error is a dict and has status_code, or if resp has status_code
-            if not code and hasattr(resp, "status_code"):
-                code = getattr(resp, "status_code", None)
+        try:
+            resp = self.auth_client.auth.sign_in_with_password(
+                {"email": credentials.email, "password": credentials.password}
+            )
+        except AuthError as e:
+            msg = (getattr(e, "message", None) or str(e) or "").lower()
+            code = getattr(e, "code", None) or getattr(e, "status", None)
             record_event('auth_login_failure')
-            # Treat any 400 from Supabase as email not verified
-            if code == 400 or (msg and "email not confirmed" in msg.lower()):
+            if "email not confirmed" in msg or code == "email_not_confirmed":
                 raise PermissionError("Email not verified. Please check your inbox.")
-            # All other errors are invalid credentials
             raise ValueError("Invalid email or password.")
 
         session = _get(resp, "session")
@@ -59,17 +51,20 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department,account_verified")
+                .select("phone,academic_year,department,account_verified,role")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
             )
             data = _get(prof_resp, "data") or {}
+            db_role = data.get("role")
+            if db_role in VALID_ROLES:
+                role = db_role
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
             account_status = data.get("account_verified", "active")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("auth login students lookup failed for user %s: %s", user_id, exc)
 
         # Check account status: only allow active users to login
         if account_status != "active":
@@ -97,7 +92,7 @@ class AuthService:
         if not refresh_token:
             raise ValueError("Missing refresh token")
         # Exchange refresh token via supabase-py. The client has refresh_session.
-        resp = self.supabase.auth.refresh_session(refresh_token)  # type: ignore[attr-defined]
+        resp = self.auth_client.auth.refresh_session(refresh_token)  # type: ignore[attr-defined]
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
@@ -119,17 +114,20 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department,account_verified")
+                .select("phone,academic_year,department,account_verified,role")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
             )
             data = _get(prof_resp, "data") or {}
+            db_role = data.get("role")
+            if db_role in VALID_ROLES:
+                role = db_role
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
             account_status = data.get("account_verified", "active")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("auth refresh students lookup failed for user %s: %s", user_id, exc)
         record_event('auth_refresh_success')
         return {
             "access_token": access_token,
