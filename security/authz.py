@@ -1,10 +1,15 @@
+import logging
 import time
 from typing import Callable, Dict, Optional, Set, Tuple
 from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
 from utils.jwt import extract_user_id, JWTError
 from core.config import get_settings
+
+logger = logging.getLogger(__name__)
+_bearer_scheme = HTTPBearer(auto_error=False)
 
 # Supported roles (enum values in students.role)
 VALID_ROLES = {"student", "course_manager", "admin", "qr-moderator"}
@@ -22,11 +27,6 @@ class UserContext:
 def _now() -> float:
     return time.time()
 
-def _get_authorization_header(request: Request) -> str:
-    auth = request.headers.get("authorization") or request.headers.get("Authorization")
-    if not auth or not auth.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="missing_or_invalid_token")
-    return auth.split(" ", 1)[1].strip()
 
 # NOTE: For now we trust Supabase already validated token upstream (if proxied) or we could decode locally.
 # We'll just extract user id by calling auth.get_user if available; placeholder simple approach.
@@ -51,9 +51,10 @@ def _get_role_for_user(user_id: str) -> str:
         resp = sb.table("students").select("role").eq("user_id", user_id).single().execute()
         record_event("authz_role_db_fetch_total")
         role = (resp.data or {}).get("role") if resp.data else None
-    except Exception:
-        # Missing row (PGRST116) or other error -> treat as no profile
-        role = "student"
+    except Exception as exc:
+        # Missing row (PGRST116) or other error -> no profile
+        logger.warning("authz role lookup failed for user %s: %s", user_id, exc)
+        role = None
     if not role:
         raise HTTPException(status_code=403, detail="profile_required")
     if role not in VALID_ROLES:
@@ -61,9 +62,12 @@ def _get_role_for_user(user_id: str) -> str:
     _CACHE[user_id] = (role, _now())
     return role
 
-async def get_current_user(request: Request) -> UserContext:
-    token = _get_authorization_header(request)
-    user_id = _resolve_user_id(token)
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> UserContext:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="missing_or_invalid_token")
+    user_id = _resolve_user_id(credentials.credentials)
     role = _get_role_for_user(user_id)
     return UserContext(user_id=user_id, role=role)
 
