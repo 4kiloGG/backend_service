@@ -79,7 +79,7 @@ async def get_my_devices(
 
 @router.post("/test")
 async def send_test_notification(
-    current_user: UserContext = Depends(get_current_user)
+    current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send a test push notification to current user."""
     
