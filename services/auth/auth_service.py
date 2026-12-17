@@ -105,30 +105,59 @@ class AuthService:
         access_token = _get(session, "access_token") or _get(session, "accessToken")
         new_refresh = _get(session, "refresh_token") or _get(session, "refreshToken") or refresh_token
         user_id = _get(user, "id")
-        user_metadata = _get(user, "user_metadata") or {}
         if not user_id or not access_token:
             raise ValueError("Incomplete session data returned.")
-        role = _get(user_metadata, "role", "student")
+        role = "student"
         profile_complete = False
-        account_status = "active"  # default fallback
+        account_status = None
+        
         try:
             prof_resp = (
                 self.supabase.table("students")
                 .select("phone,academic_year,department,account_verified,role")
                 .eq("user_id", user_id)
-                .single()
+                .maybe_single()
                 .execute()
             )
-            data = _get(prof_resp, "data") or {}
-            db_role = data.get("role")
-            if db_role in VALID_ROLES:
-                role = db_role
-            req = [data.get("phone"), data.get("academic_year"), data.get("department")]
-            profile_complete = all(v is not None and str(v).strip() != "" for v in req)
-            account_status = data.get("account_verified", "active")
+            data = _get(prof_resp, "data")
+
         except Exception as exc:
-            logger.warning("auth refresh students lookup failed for user %s: %s", user_id, exc)
+            logger.warning(
+                "auth refresh students lookup failed for user %s: %s",
+                user_id,
+                exc,
+            )
+            raise RuntimeError("Unable to verify account status.") from exc
+
+        if not data:
+            raise PermissionError("profile_required")
+
+        db_role = data.get("role")
+        if db_role in VALID_ROLES:
+            role = db_role
+
+        req = [data.get("phone"), data.get("academic_year"), data.get("department")]
+        profile_complete = all(
+            v is not None and str(v).strip() != "" for v in req
+        )
+
+        account_status = data.get("account_verified")
+
+        if not account_status:
+            raise RuntimeError("Account status is missing.")
+
+        if account_status != "active":
+            if account_status == "pending":
+                raise PermissionError("Account is pending approval.")
+            elif account_status == "rejected":
+                raise PermissionError("Account registration was rejected.")
+            elif account_status == "disabled":
+                raise PermissionError("Account is disabled.")
+            else:
+                raise PermissionError("Account is not active.")
+
         record_event('auth_refresh_success')
+
         return {
             "access_token": access_token,
             "refresh_token": new_refresh,
