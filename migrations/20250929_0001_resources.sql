@@ -44,12 +44,13 @@ comment on column public.resources.lyrics_text is 'Plain-text lyrics for songs.'
 
 -- Enforce valid song fields (songs must have media_url + lyrics; non-songs must not)
 alter table public.resources
-	add constraint resources_song_fields_required
-	check (
-		(type <> 'song' and media_url is null and lyrics_text is null)
-		or
-		(type = 'song' and media_url is not null and length(trim(coalesce(lyrics_text, ''))) > 0 and media_url ~* '^(https?|rtsp)://')
-	);
+  drop constraint if exists resources_song_fields_required;
+alter table public.resources
+  add constraint resources_song_fields_required check (
+    (type <> 'song' and media_url is null and lyrics_text is null)
+    or
+    (type = 'song' and media_url is not null and length(trim(coalesce(lyrics_text, ''))) > 0 and media_url ~* '^(https?|rtsp)://')
+  );
 
 create table if not exists public.resource_assets (
 	id uuid primary key default gen_random_uuid(),

@@ -3,3 +3,4 @@
 **/__pycache__/
 .vscode/
 *.json
+run_dev_migrations.py

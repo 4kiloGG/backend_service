@@ -6,10 +6,10 @@
 -- Standardized admin check: delegate to existing is_admin() if present, else role claim fallback.
 create or replace function public.has_course_admin_role()
 returns boolean language sql stable as $$
-  select coalesce( (
-    select is_admin()  -- Supabase custom function expected
-  ), lower(coalesce(auth.jwt() ->> 'role', '')) in ('admin','course_manager'));
+  select coalesce(public.is_admin(auth.uid()), false)
+         or lower(coalesce(auth.jwt() ->> 'role', '')) in ('admin', 'course_manager');
 $$;
+
 
 -- SECURITY DEFINER helpers to evaluate visibility fast without nested RLS
 create or replace function public.user_can_view_offering(offering uuid, uid uuid)
@@ -160,51 +160,62 @@ drop policy if exists resources_admin_all on course_session_resources;
 
 -- IMPORTANT: Avoid self-referencing course_offerings inside its own policy to prevent recursion.
 -- Use the row's course_id directly instead of calling offering_is_visible(id).
+drop policy if exists offerings_select on course_offerings;
 create policy offerings_select on course_offerings
 for select using (
   public.has_course_admin_role() or public.user_can_view_offering(id, auth.uid())
 );
 
+drop policy if exists offerings_admin_all on course_offerings;
 create policy offerings_admin_all on course_offerings
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
 -- Inline conditions to avoid selecting from course_weeks within its own policy
+drop policy if exists weeks_select on course_weeks;
 create policy weeks_select on course_weeks
 for select using (
   public.has_course_admin_role() or public.user_can_view_week(id, auth.uid())
 );
 
+drop policy if exists weeks_admin_all on course_weeks;
 create policy weeks_admin_all on course_weeks
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
 -- course_chapters
+drop policy if exists chapters_select on course_chapters;
 create policy chapters_select on course_chapters
 for select using (
   public.has_course_admin_role() or public.chapter_is_visible(id)
 );
 
+drop policy if exists chapters_admin_all on course_chapters;
 create policy chapters_admin_all on course_chapters
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
 -- course_chapter_sessions
+drop policy if exists sessions_select on course_chapter_sessions;
 create policy sessions_select on course_chapter_sessions
 for select using (
   public.has_course_admin_role() or public.user_can_view_session(id, auth.uid())
 );
 
+drop policy if exists sessions_admin_all on course_chapter_sessions;
 create policy sessions_admin_all on course_chapter_sessions
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
 -- course_session_blocks
+drop policy if exists blocks_select on course_session_blocks;
 create policy blocks_select on course_session_blocks
 for select using (
   public.has_course_admin_role() or public.user_can_view_session(session_id, auth.uid())
 );
 
+drop policy if exists blocks_admin_all on course_session_blocks;
 create policy blocks_admin_all on course_session_blocks
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
 -- course_session_resources
+drop policy if exists resources_select on course_session_resources;
 create policy resources_select on course_session_resources
 for select using (
   public.has_course_admin_role() or public.user_can_view_session((
@@ -212,5 +223,6 @@ for select using (
   ), auth.uid())
 );
 
+drop policy if exists resources_admin_all on course_session_resources;
 create policy resources_admin_all on course_session_resources
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());

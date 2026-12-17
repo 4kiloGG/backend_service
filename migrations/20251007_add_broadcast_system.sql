@@ -36,6 +36,7 @@ ALTER TABLE public.broadcast_history ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies for broadcast_history table
 -- Admins can see their own broadcasts
+drop policy if exists broadcast_history_select on public.broadcast_history;
 CREATE POLICY broadcast_history_select ON public.broadcast_history
 FOR SELECT
 USING (
@@ -44,11 +45,13 @@ USING (
 );
 
 -- Only admins can create broadcast records
+drop policy if exists broadcast_history_insert on public.broadcast_history;
 CREATE POLICY broadcast_history_insert ON public.broadcast_history
 FOR INSERT
 WITH CHECK (is_admin(auth.uid()));
 
 -- Only the creator or super admins can update
+drop policy if exists broadcast_history_update on public.broadcast_history;
 CREATE POLICY broadcast_history_update ON public.broadcast_history
 FOR UPDATE
 USING (
@@ -61,6 +64,7 @@ WITH CHECK (
 );
 
 -- Only super admins can delete broadcast records
+drop policy if exists broadcast_history_delete on public.broadcast_history;
 CREATE POLICY broadcast_history_delete ON public.broadcast_history
 FOR DELETE
 USING (is_admin(auth.uid()));
@@ -69,34 +73,48 @@ USING (is_admin(auth.uid()));
 DO $$ 
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_broadcast_history_updated_at') THEN
+drop trigger if exists update_broadcast_history_updated_at on public.broadcast_history;
         CREATE TRIGGER update_broadcast_history_updated_at
             BEFORE UPDATE ON public.broadcast_history
             FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
     END IF;
 END $$;
 
--- Insert sample broadcast for testing (optional)
--- This will be removed in production
 INSERT INTO public.broadcast_history (
-    title, 
-    message, 
-    target_type, 
-    target_count, 
-    sent_count, 
-    priority, 
-    created_by, 
+    title,
+    message,
+    target_type,
+    target_count,
+    sent_count,
+    failed_count,
+    priority,
+    channels,
+    action_url,
+    created_by,
     status,
+    created_at,
     completed_at
-) VALUES (
+)
+SELECT
     'Welcome to Enhanced Notifications!',
     'The notification system has been upgraded with new features including user preferences and admin broadcasting.',
     'all_users',
-    100,
-    98,
+    0,
+    0,
+    0,
     'medium',
-    (SELECT id FROM auth.users WHERE email LIKE '%admin%' LIMIT 1),
+    '{"email": true, "push": true, "in_app": true}'::jsonb,
+    NULL,
+    u.id,
     'completed',
-    NOW()
-) ON CONFLICT DO NOTHING;
+    now(),
+    now()
+FROM auth.users u
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public.broadcast_history bh
+    WHERE bh.title = 'Welcome to Enhanced Notifications!'
+)
+LIMIT 1;
 
 -- End of migration
