@@ -115,7 +115,7 @@ class AuthService:
             raise ValueError("Incomplete session data returned.")
         role = _get(user_metadata, "role", "student")
         profile_complete = False
-        account_status = "active"  # default fallback
+        account_status = None
         try:
             prof_resp = (
                 self.supabase.table("students")
@@ -124,13 +124,32 @@ class AuthService:
                 .single()
                 .execute()
             )
-            data = _get(prof_resp, "data") or {}
+            data = _get(prof_resp, "data")
+
+            if not data:
+                raise RuntimeError("Student profile not found.")
+
             req = [data.get("phone"), data.get("academic_year"), data.get("department")]
             profile_complete = all(v is not None and str(v).strip() != "" for v in req)
-            account_status = data.get("account_verified", "active")
+
+            account_status = data.get("account_verified")
+
+            if not account_status:
+                raise RuntimeError("Account status is missing.")
         except Exception:
-            pass
+            raise RuntimeError("Unable to verify account status.")
+        if account_status != "active":
+            if account_status == "pending":
+                raise PermissionError("Account is pending approval.")
+            elif account_status == "rejected":
+                raise PermissionError("Account registration was rejected.")
+            elif account_status == "disabled":
+                raise PermissionError("Account is disabled.")
+            else:
+                raise PermissionError("Account is not active.")
+
         record_event('auth_refresh_success')
+
         return {
             "access_token": access_token,
             "refresh_token": new_refresh,
