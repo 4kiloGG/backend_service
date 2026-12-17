@@ -21,7 +21,9 @@ SENDER_PASSWORD=your-app-password
 # If port 587 (STARTTLS) is blocked in your network, switch to implicit TLS:
 # SMTP_PORT=465
 # SMTP_USE_SSL=true
-# optional web base for email links
+# optional: base URL used to build notification action links. Leave unset if
+# notifications do not need links, or set it to the public app URL, e.g.
+# APP_BASE_URL=https://backend-service-dev.onrender.com
 APP_BASE_URL=https://app.example.com
 ```
 
@@ -37,6 +39,17 @@ python scripts/run_backend_with_worker.py
 ```
 Visit http://127.0.0.1:8000/health
 
+### Dev deployment for testing
+- The dev service is for testing and development only: `https://backend-service-dev.onrender.com`.
+- `GET /health` returns `{ "status": "ok" }`.
+- `/docs` shows the API docs.
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+
+
+
+
+
+
 ## Deployment (Render)
 Render supports deploying directly from your GitHub repo (no credit card for basic free tier). Two approaches: native build (recommended) or Docker.
 
@@ -50,7 +63,14 @@ Render supports deploying directly from your GitHub repo (no credit card for bas
 	```
 	pip install -r requirements.txt
 	```
-7. Start Command:
+7. Start Command (recommended):
+	```
+	uvicorn main:app --host 0.0.0.0 --port $PORT
+	```
+
+Use `python scripts/run_backend_with_worker.py` only if you intentionally run the API and the Celery worker in one process group. That script supervises both, but a worker crash or stop also stops the API. On a standard Render web service, run only `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+
+The service is live at `https://backend-service-dev.onrender.com`. Open `/health` for liveness and `/docs` for the interactive API docs.
 	```
 	python scripts/run_backend_with_worker.py
 	```
@@ -132,10 +152,22 @@ Add domain in Render settings; point DNS CNAME to Render-provided target; wait f
 	Or upload SQL via Supabase dashboard if CLI is not available.
 3. (Optional) Manually apply seed file in prod only if needed (not recommended for real data).
 
+### Dev deployment for testing
+The dev Render service is `https://backend-service-dev.onrender.com`.
+
+- `GET /health` returns `{"status": "ok"}` and is the liveness check.
+- `/docs` serves the FastAPI Swagger UI for the API.
+
+
+
+
+
+
+
 ### Migration Files
-- `supabase/migrations/20250821_announce.sql` – announcements table
-- `supabase/migrations/20250821_events.sql` – events table
-- `supabase/seeds/seed_announcements_events.sql` – dev/test seed data
+- `migrations/20250821_announce.sql` – announcements table
+- `migrations/20250821_events.sql` – events table
+- `seeds/seed_announcements_events.sql` – dev/test seed data
 
 ## Project Structure
 ```
