@@ -40,10 +40,11 @@ python scripts/run_backend_with_worker.py
 Visit http://127.0.0.1:8000/health
 
 ### Dev deployment for testing
-- The dev service is for testing and development only: `https://backend-service-dev.onrender.com`.
-- `GET /health` returns `{ "status": "ok" }`.
-- `/docs` shows the API docs.
-- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`.
+- Base URL: [https://backend-service-dev.onrender.com](https://backend-service-dev.onrender.com)
+- Swagger UI: [https://backend-service-dev.onrender.com/docs](https://backend-service-dev.onrender.com/docs)
+- Health check: [https://backend-service-dev.onrender.com/health](https://backend-service-dev.onrender.com/health) (`GET /health` returns `{ "status": "ok" }`)
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+
 
 
 
