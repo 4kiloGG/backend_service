@@ -8,7 +8,7 @@ original_service = reg_router_module.service
 class DummyRegistrationService:
     def register_student(self, student_data):
         return {
-            "id": uuid.uuid4(),
+            "id": str(uuid.uuid4()),
             "status": "pending",
             "message": "Registration successful, pending admin approval."
         }
