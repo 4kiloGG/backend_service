@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from fastapi import BackgroundTasks
 
 import logging
+logger = logging.getLogger("notifications.orchestrator")
 from core.config import get_settings
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
@@ -695,6 +696,7 @@ class NotificationOrchestrator:
                 )
                 results[uid] = response
             except Exception as exc:  # pragma: no cover - network failure path
+                logger.warning("broadcast delivery failed", exc_info=True)
                 results[uid] = {"success": False, "error": str(exc)}
 
         return results
