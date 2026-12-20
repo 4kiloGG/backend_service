@@ -7,6 +7,7 @@ from core.metrics import record_event
 from utils.email import email_service
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
+from security.authz import invalidate_user_cache
 
 
 class AdminApprove:
@@ -37,6 +38,7 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to approve user: {update_resp.error}")
+        invalidate_user_cache(user_id)
 
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
@@ -93,6 +95,7 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
+        invalidate_user_cache(user_id)
 
         # Log the action (method currently commented out)
         # self._log_admin_action(admin_id, user_id, "reject", reason)

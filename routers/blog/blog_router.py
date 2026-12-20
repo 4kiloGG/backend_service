@@ -24,7 +24,7 @@ router = APIRouter(prefix="/blog", tags=["Blog"])
 async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_current_user_optional)):
     # Public listing; only admins can see drafts. If include_drafts requested but user not admin, silently fall back.
     status = "published"
-    if include_drafts and user and user.role in ("admin", "superadmin"):
+    if include_drafts and user and user.role == "admin":
         status = "all"
     return list_blog_posts(limit=limit, cursor=cursor, status=status)
 
@@ -112,12 +112,12 @@ def patch_blog_comment_route(comment_id: str, payload: CreateBlogCommentRequest,
     # Using UpdateBlogCommentRequest shape (body_markdown optional); accept Create schema to keep body required? We'll use Update.
     from schemas.blog import UpdateBlogCommentRequest
     upd = UpdateBlogCommentRequest(**payload.model_dump()) if isinstance(payload, CreateBlogCommentRequest) else payload
-    is_admin = user.role in ("admin", "superadmin")
+    is_admin = user.role == "admin"
     return update_blog_comment(comment_id=comment_id, author_user_id=user.user_id, payload=upd, is_admin=is_admin)
 
 
 @router.delete("/comments/{comment_id}", status_code=204, dependencies=[Depends(require_min_role("student"))])
 def delete_blog_comment_route(comment_id: str, user: UserContext = Depends(get_current_user)):
-    is_admin = user.role in ("admin", "superadmin")
+    is_admin = user.role == "admin"
     delete_blog_comment(comment_id=comment_id, author_user_id=user.user_id, is_admin=is_admin)
     return None
