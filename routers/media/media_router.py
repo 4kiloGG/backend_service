@@ -90,25 +90,29 @@ def list_media(
     limit: int = Query(50, le=200),
 ):
     settings = get_settings()
-    bucket = settings.media_bucket
     ensure_media_bucket()
-    prefix = f"{entity}s/"
-    if entity_id:
-        prefix += f"{entity_id}/"
-    sb = get_supabase_client()
-    # Supabase storage list: no server-side cursor; emulate with filtering client-side and path-based cursor
-    resp = sb.storage.from_(bucket).list(path="", options={"limit": 1000, "search": prefix})
-    # The SDK list may not support deep recursive; if only shallow, we fallback to constructing paths predicted.
+    folder = f"{entity}s/{entity_id}" if entity_id else f"{entity}s"
+    storage = get_supabase_client().storage.from_(settings.media_bucket)
+    # Files live at <entity>s/<entity id>/<file>. Storage lists one level at a time, and
+    # folders come back with no id and no metadata, so walk at most two levels.
     items: list[MediaListItem] = []
-    for entry in resp:  # type: ignore
-        name = entry.get("name")
-        if not name:
-            continue
-        if not name.startswith(prefix):
-            continue
-        if cursor and name <= cursor:
-            continue
-        items.append(MediaListItem(path=name, url=build_media_url(name), content_type=None, size=entry.get("metadata", {}).get("size")))
+
+    def collect(path: str, depth: int) -> None:
+        for entry in storage.list(path, {"limit": 1000}) or []:
+            name = entry.get("name")
+            if not name:
+                continue
+            full = f"{path}/{name}"
+            if entry.get("id") is None:
+                if depth > 0:
+                    collect(full, depth - 1)
+                continue
+            if cursor and full <= cursor:
+                continue
+            meta = entry.get("metadata") or {}
+            items.append(MediaListItem(path=full, url=build_media_url(full), content_type=meta.get("mimetype"), size=meta.get("size")))
+
+    collect(folder, 0 if entity_id else 1)
     items.sort(key=lambda i: i.path)
     page = items[:limit]
     next_cursor = page[-1].path if len(items) > limit else None
