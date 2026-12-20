@@ -26,6 +26,7 @@ def login(credentials: AuthLoginRequest):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+
 @router.post("/refresh", response_model=AuthLoginResponse)
 def refresh(refresh_token: str = Body(..., embed=True)):
     """Exchange a refresh token for a new access token.
@@ -35,5 +36,31 @@ def refresh(refresh_token: str = Body(..., embed=True)):
     try:
         result = service.refresh(refresh_token)
         return AuthLoginResponse(**result)
-    except Exception as e:
+
+    except PermissionError as e:
+        # 403: pending, rejected, disabled, or missing profile
+        raise HTTPException(status_code=403, detail=str(e))
+
+    except ValueError as e:
+        # 401: invalid or expired refresh token
         raise HTTPException(status_code=401, detail=str(e))
+
+    except RuntimeError as e:
+        # 503: unable to verify account status
+        logger.warning(
+            "auth refresh could not verify account status: %s",
+            e,
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to verify account status.",
+        )
+
+    except Exception as e:
+        # 500: unexpected errors
+        logger.exception("auth refresh failed unexpectedly: %s", e)
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server error",
+        )
