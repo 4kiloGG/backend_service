@@ -6,12 +6,12 @@ registration QR (`run:<run_id>`) or by run id, while the run is open.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from postgrest.exceptions import APIError
 
+from core import clock
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
 from schemas.course_runs import (
@@ -39,7 +39,7 @@ _TRANSITIONS = {
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return clock.now().isoformat()
 
 
 def _first(rows: Any) -> Optional[Dict[str, Any]]:
@@ -72,7 +72,7 @@ def _ensure_course(sb, course_id: str) -> Dict[str, Any]:
 def _batch_matches(run: Dict[str, Any], student: Dict[str, Any]) -> bool:
     if run.get("batch_year") is None:
         return True
-    return student_batch_year(student, ethiopian_year(date.today())) == run["batch_year"]
+    return student_batch_year(student, ethiopian_year(clock.now().date())) == run["batch_year"]
 
 
 # staff ------------------------------------------------------------------------
@@ -80,7 +80,7 @@ def _batch_matches(run: Dict[str, Any], student: Dict[str, Any]) -> bool:
 def create_run(course_id: str, payload: CourseRunCreateRequest) -> CourseRun:
     sb = get_supabase_client()
     _ensure_course(sb, course_id)
-    ec_year = payload.ec_year or ethiopian_year(date.today())
+    ec_year = payload.ec_year or ethiopian_year(clock.now().date())
     if payload.batch_year is not None and payload.batch_year > ec_year:
         raise HTTPException(status_code=400, detail="batch_after_run_year")
     existing = (
@@ -167,7 +167,7 @@ def current_run_for_course(sb, course_id: str) -> Dict[str, Any]:
         return run
     created = _first(
         sb.table("course_runs")
-        .insert({"course_id": course_id, "ec_year": ethiopian_year(date.today()), "batch_year": None, "status": "open"})
+        .insert({"course_id": course_id, "ec_year": ethiopian_year(clock.now().date()), "batch_year": None, "status": "open"})
         .execute()
         .data
     )

@@ -1,3 +1,4 @@
+from core import clock
 from typing import List, Optional, Tuple, Dict, Any
 from datetime import datetime, timedelta, timezone
 import base64
@@ -59,7 +60,7 @@ def _queue_event_notifications(
     else:
         starts_at_utc = starts_at.replace(tzinfo=timezone.utc)
 
-    now_utc = datetime.now(timezone.utc)
+    now_utc = clock.now()
     horizon = timedelta(days=7)
     tolerance = timedelta(hours=6)
     delta = starts_at_utc - now_utc
@@ -105,8 +106,8 @@ def _decode_cursor(cursor: str) -> Tuple[str, str]:
 def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
     days = max(1, min(days, 90))
     limit = max(1, min(limit, 100))
-    now = datetime.utcnow().isoformat()
-    upper = (datetime.utcnow() + timedelta(days=days)).isoformat()
+    now = clock.now().isoformat()
+    upper = (clock.now() + timedelta(days=days)).isoformat()
     sb = get_supabase_client()
     query = (
         sb.table("events")
@@ -233,7 +234,7 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="no_fields_to_update")
     update_data_raw.update(_merged_times(sb, event_id, update_data_raw))
-    update_data_raw["updated_at"] = datetime.now(timezone.utc).isoformat()
+    update_data_raw["updated_at"] = clock.now().isoformat()
     update_data = _serialize_dates(update_data_raw)
     try:
         resp = sb.table("events").update(update_data).eq("id", event_id).execute()

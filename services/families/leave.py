@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from core import clock
 from typing import Any, Dict, Optional
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
@@ -90,7 +90,7 @@ def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequest
     if existing.get("resolved_at") or existing.get("cancelled_at"):
         raise HTTPException(status_code=400, detail="request already closed")
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = clock.now().isoformat()
     updates: Dict[str, Any] = {}
     # Answers entered for a leader count as that leader's answer.
     for leader in ("father", "mother"):
@@ -128,8 +128,7 @@ def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResp
         raise HTTPException(status_code=400, detail="request already closed")
     if req["requested_by"] != str(user_id):
         raise HTTPException(status_code=403, detail="cannot cancel others' requests")
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat()
+    now = clock.now().isoformat()
     sb.table("family_leave_requests").update({"cancelled_at": now}).eq("id", request_id).execute()
     # return updated list for the user
     return list_leave_requests(admin=False, user_id=user_id)
@@ -153,6 +152,6 @@ def leader_decide_leave_request(user_id: str, request_id: str, payload: LeaderAp
     if req["family_id"] != leader["family_id"]:
         raise HTTPException(status_code=403, detail="not your family")
     role = leader["role"]
-    answer = {f"{role}_approved": bool(payload.approve), f"{role}_answered_at": datetime.now(timezone.utc).isoformat()}
+    answer = {f"{role}_approved": bool(payload.approve), f"{role}_answered_at": clock.now().isoformat()}
     upd = sb.table("family_leave_requests").update(answer).eq("id", request_id).execute().data[0]
     return LeaderApproveLeaveRequestResponse(request=LeaveRequest(**upd))
