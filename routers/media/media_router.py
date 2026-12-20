@@ -66,7 +66,7 @@ async def upload_media(
             f"[media_upload_error] entity={entity} entity_id={entity_id} path={relative_path} size={size} err={e}\n" +
             ''.join(traceback.format_exception_only(type(e), e))
         )
-        raise HTTPException(status_code=500, detail="upload_failed")
+        raise HTTPException(status_code=502, detail="storage_unavailable")
     public_url = build_media_url(relative_path)
     record_event("media_upload_success_total")
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)

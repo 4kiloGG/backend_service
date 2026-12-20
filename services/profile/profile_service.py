@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from typing import Any, Optional, Dict, Tuple
 import logging
 import uuid
@@ -193,7 +194,7 @@ class ProfileService:
             )
         except Exception as exc:  # pragma: no cover - storage client error surfaces as generic Exception
             self.logger.exception("Profile image upload failed for user %s", user_id)
-            raise ValueError("upload_failed") from exc
+            raise HTTPException(status_code=502, detail="storage_unavailable") from exc
 
         row, complete = self.update_profile(user_id, {"profile_image_path": relative_path})
         return row, complete
