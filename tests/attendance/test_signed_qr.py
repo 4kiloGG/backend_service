@@ -26,7 +26,9 @@ def db(fake_db, monkeypatch, clock):
             "course_offerings": [{"id": OFFERING, "course_id": "course-1", "run_id": "run-1"}],
             "course_runs": [{"id": "run-1", "status": "open"}],
             "course_enrollments": [{"id": "e-1", "run_id": "run-1", "student_id": "s-1"}],
-            "events": [{"id": EVENT}],
+            # Live now (the clock is 2026-12-20 09:00 UTC): window 22:00 the day before to 12:00.
+            "events": [{"id": EVENT, "starts_at": "2026-12-20T10:00:00+00:00", "ends_at": "2026-12-20T12:00:00+00:00",
+                        "qr_opens_at": "2026-12-19T22:00:00+00:00", "qr_closes_at": "2026-12-20T12:00:00+00:00"}],
             "attendance": [],
         },
     )

@@ -1,7 +1,38 @@
-from pydantic import BaseModel, field_validator, Field
+from pydantic import BaseModel, field_validator, model_validator, Field
 from typing import Optional
-from datetime import datetime
-import uuid
+from datetime import datetime, timedelta
+
+# The event QR opens this long before the start unless the admin picks a time.
+QR_OPENS_BEFORE_START = timedelta(hours=12)
+# Events stored before ends_at was required are treated as lasting this long.
+DEFAULT_EVENT_LENGTH = timedelta(hours=3)
+
+
+def event_times_error(starts_at: datetime, ends_at: datetime, qr_opens_at: datetime, qr_closes_at: datetime) -> Optional[str]:
+    """Why these event times aren't allowed, or None. One rule for create, update and check-in."""
+    if ends_at <= starts_at:
+        return "ends_at_before_starts_at"
+    if qr_closes_at > ends_at:
+        return "qr_window_after_event_end"
+    if qr_opens_at >= qr_closes_at:
+        return "qr_opens_after_closes"
+    return None
+
+def _as_datetime(value) -> Optional[datetime]:
+    if value is None or isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def stored_event_times(row: dict) -> tuple[datetime, datetime, datetime, datetime]:
+    """(start, end, QR opens, QR closes) of a stored event, filling the defaults for
+    events saved before an end and a QR window were required."""
+    starts_at = _as_datetime(row["starts_at"])
+    ends_at = _as_datetime(row.get("ends_at")) or starts_at + DEFAULT_EVENT_LENGTH
+    qr_opens_at = _as_datetime(row.get("qr_opens_at")) or starts_at - QR_OPENS_BEFORE_START
+    qr_closes_at = _as_datetime(row.get("qr_closes_at")) or ends_at
+    return starts_at, ends_at, qr_opens_at, qr_closes_at
+
 
 class Event(BaseModel):
     id: str   
@@ -9,6 +40,8 @@ class Event(BaseModel):
     description: Optional[str]
     starts_at: datetime
     ends_at: Optional[datetime]
+    qr_opens_at: Optional[datetime] = Field(default=None, description="When the event QR starts being accepted")
+    qr_closes_at: Optional[datetime] = Field(default=None, description="When the event QR stops being accepted (at the latest the end)")
     location: Optional[str]
     image_path: Optional[str] = None
     image_alt: Optional[str] = None
@@ -20,10 +53,23 @@ class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     description: Optional[str] = Field(default=None, description="Optional markdown description")
     starts_at: datetime
-    ends_at: Optional[datetime] = None
+    ends_at: datetime
+    qr_opens_at: Optional[datetime] = Field(default=None, description="Default: 12 hours before the start")
+    qr_closes_at: Optional[datetime] = Field(default=None, description="Default: the end; never after it")
     location: Optional[str] = Field(default=None, max_length=160)
     image_path: Optional[str] = None
     image_alt: Optional[str] = Field(default=None, max_length=140)
+
+    @model_validator(mode="after")
+    def fill_and_check_times(self):
+        if self.qr_opens_at is None:
+            self.qr_opens_at = self.starts_at - QR_OPENS_BEFORE_START
+        if self.qr_closes_at is None:
+            self.qr_closes_at = self.ends_at
+        problem = event_times_error(self.starts_at, self.ends_at, self.qr_opens_at, self.qr_closes_at)
+        if problem:
+            raise ValueError(problem)
+        return self
 
     @field_validator("description")
     @classmethod
@@ -35,21 +81,13 @@ class EventCreate(BaseModel):
             return None
         return v
 
-    @field_validator("ends_at")
-    @classmethod
-    def validate_ends(cls, v, info):  # type: ignore[override]
-        if v is None:
-            return v
-        starts_at = info.data.get("starts_at") if hasattr(info, 'data') else None  # pydantic v2 safe access
-        if starts_at and v < starts_at:
-            raise ValueError("ends_at_before_starts_at")
-        return v
-
 class EventUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
+    qr_opens_at: Optional[datetime] = None
+    qr_closes_at: Optional[datetime] = None
     location: Optional[str] = None
     image_path: Optional[str] = None
     image_alt: Optional[str] = None
@@ -64,13 +102,4 @@ class EventUpdate(BaseModel):
             return None
         return v
 
-    @field_validator("ends_at")
-    @classmethod
-    def validate_update_ends(cls, v, info):  # type: ignore[override]
-        if v is None:
-            return v
-        starts_at = info.data.get("starts_at") if hasattr(info, 'data') else None
-        # If starts_at not in payload we can't fully validate ordering here; service can enforce later if needed
-        if starts_at and v < starts_at:
-            raise ValueError("ends_at_before_starts_at")
-        return v
+    # Times are checked in the service against the stored event merged with the change.

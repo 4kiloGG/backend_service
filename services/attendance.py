@@ -9,6 +9,7 @@ from postgrest.exceptions import APIError
 from core import clock
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from schemas.event import stored_event_times
 from schemas.attendance import (
     AttendanceCreateManualRequest,
     AttendanceCreateQRRequest,
@@ -27,7 +28,7 @@ def _ensure_target_exists(kind: str, target_id: str) -> Dict[str, Any]:
     if kind == "course":
         table, columns = "courses", "id"
     elif kind == "event":
-        table, columns = "events", "id"
+        table, columns = "events", "id,starts_at,ends_at,qr_opens_at,qr_closes_at"
     elif kind == "offering":
         table, columns = "course_offerings", "id,course_id,run_id"
     else:
@@ -96,7 +97,7 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
     target_row = _ensure_target_exists(kind, target_id)
     if kind == "offering":
         return _check_in_offering(student_id, target_row)
-    return _check_in_event(student_id, target_id)
+    return _check_in_event(student_id, target_row)
 
 
 def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceResponse:
@@ -153,23 +154,37 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
     return _attendance_response(created, method="qr")
 
 
-def _check_in_event(student_id: str, event_id: str) -> AttendanceResponse:
+def _check_in_event(student_id: str, event: Dict[str, Any]) -> AttendanceResponse:
+    """Check a student in for an event while its QR window is live, once per event."""
+    event_id = event["id"]
+    _starts, _ends, qr_opens_at, qr_closes_at = stored_event_times(event)
+    if not qr_opens_at <= clock.now() < qr_closes_at:
+        raise HTTPException(status_code=403, detail="event_qr_not_live")
     existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
     if existing:
         record_event("attendance_qr_duplicate")
         return _attendance_response(existing, method="qr")
-    created = _insert_attendance(
-        {
-            "student_id": student_id,
-            "course_id": None,
-            "course_offering_id": None,
-            "week_id": None,
-            "event_id": event_id,
-            "timestamp": clock.now().isoformat(),
-            "method": "qr",
-            "recorded_by": None,
-        }
-    )
+    row = {
+        "student_id": student_id,
+        "course_id": None,
+        "course_offering_id": None,
+        "week_id": None,
+        "event_id": event_id,
+        "timestamp": clock.now().isoformat(),
+        "method": "qr",
+        "recorded_by": None,
+    }
+    try:
+        created = _insert_attendance(row)
+    except APIError as exc:
+        if getattr(exc, "code", None) != "23505":
+            raise
+        # A parallel scan counted this event first.
+        existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
+        if not existing:
+            raise
+        record_event("attendance_qr_duplicate")
+        return _attendance_response(existing, method="qr")
     record_event("attendance_qr_success")
     return _attendance_response(created, method="qr")
 

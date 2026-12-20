@@ -4,7 +4,7 @@ import base64
 import logging
 from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
-from schemas.event import Event, EventCreate, EventUpdate
+from schemas.event import Event, EventCreate, EventUpdate, QR_OPENS_BEFORE_START, event_times_error, stored_event_times
 from services.media import build_media_url
 from core.metrics import record_event
 import uuid
@@ -158,7 +158,7 @@ def get_event(event_id: str) -> Event:
 def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
     """Convert datetime objects to ISO strings (UTC) for persistence."""
     out = dict(data)
-    for k in ("starts_at", "ends_at"):
+    for k in ("starts_at", "ends_at", "qr_opens_at", "qr_closes_at"):
         v = out.get(k)
         if isinstance(v, datetime):
             # Ensure naive UTC iso (DB column likely timestamptz; Supabase handles parsing)
@@ -167,16 +167,8 @@ def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def create_event(payload: EventCreate, *, background_tasks: Optional[BackgroundTasks] = None) -> Event:
     sb = get_supabase_client()
+    # EventCreate has already filled the QR window defaults and checked the times.
     insert_data = _serialize_dates(payload.model_dump())
-    # Enforce ends_at >= starts_at if both provided
-    try:
-        starts = insert_data.get("starts_at")
-        ends = insert_data.get("ends_at")
-        if starts and ends and isinstance(starts, str) and isinstance(ends, str) and ends < starts:
-            from fastapi import HTTPException
-            raise HTTPException(status_code=400, detail="ends_at_before_starts_at")
-    except Exception:
-        pass
     try:
         resp = sb.table("events").insert(insert_data).execute()
     except Exception as e:
@@ -208,6 +200,31 @@ def create_event(payload: EventCreate, *, background_tasks: Optional[BackgroundT
 
     return event
 
+def _merged_times(sb, event_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
+    """The event's four times after the change, checked as a whole.
+
+    Unchanged fields come from the stored event. A QR window still on its default
+    (12 hours before the start, closing at the end) moves with the event; a window
+    the admin chose stays and must still fit.
+    """
+    rows = sb.table("events").select("starts_at,ends_at,qr_opens_at,qr_closes_at").eq("id", event_id).limit(1).execute().data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="event_not_found")
+    old_start, old_end, old_opens, old_closes = stored_event_times(rows[0])
+    starts_at = changes.get("starts_at", old_start)
+    ends_at = changes.get("ends_at", old_end)
+    qr_opens_at = changes.get("qr_opens_at")
+    if qr_opens_at is None:
+        qr_opens_at = starts_at - QR_OPENS_BEFORE_START if old_opens == old_start - QR_OPENS_BEFORE_START else old_opens
+    qr_closes_at = changes.get("qr_closes_at")
+    if qr_closes_at is None:
+        qr_closes_at = ends_at if old_closes == old_end else old_closes
+    problem = event_times_error(starts_at, ends_at, qr_opens_at, qr_closes_at)
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
+    return {"starts_at": starts_at, "ends_at": ends_at, "qr_opens_at": qr_opens_at, "qr_closes_at": qr_closes_at}
+
+
 def update_event(event_id: str, payload: EventUpdate) -> Event:
 
     sb = get_supabase_client()
@@ -215,14 +232,9 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     if not update_data_raw:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="no_fields_to_update")
-    update_data_raw["updated_at"] = datetime.utcnow().isoformat()
+    update_data_raw.update(_merged_times(sb, event_id, update_data_raw))
+    update_data_raw["updated_at"] = datetime.now(timezone.utc).isoformat()
     update_data = _serialize_dates(update_data_raw)
-    # If both starts_at & ends_at present ensure ordering
-    starts = update_data.get("starts_at")
-    ends = update_data.get("ends_at")
-    if starts and ends and isinstance(starts, str) and isinstance(ends, str) and ends < starts:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=400, detail="ends_at_before_starts_at")
     try:
         resp = sb.table("events").update(update_data).eq("id", event_id).execute()
     except Exception as e:
