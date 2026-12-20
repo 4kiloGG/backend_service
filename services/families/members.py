@@ -16,16 +16,27 @@ from schemas.family import (
 )
 import uuid
 
+def _like_literal(text: str) -> str:
+    """Escape LIKE's pattern characters so the text matches as typed."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _quoted(value: str) -> str:
+    """A value quoted for a PostgREST filter list: backslashes and double quotes escaped."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None) -> FamiliesListResponse:
     sb = get_supabase_client()
     q = sb.table("families").select("id,code,name,created_at,active,apostle_id")
     if apostle_id:
         q = q.eq("apostle_id", apostle_id)
-    if search:
-        s = search.strip()
-        # Server-side case-insensitive search over code or name
-        # Using PostgREST or_ syntax: column.ilike.%value%
-        q = q.or_(f"code.ilike.%{s}%,name.ilike.%{s}%")  # type: ignore[attr-defined]
+    if search and search.strip():
+        # Case-insensitive search over code or name. The text is double-quoted (PostgREST's
+        # quoting inside a filter list) so commas, dots and parentheses stay text;
+        # LIKE's own pattern characters are escaped first.
+        pattern = _quoted(f"%{_like_literal(search.strip())}%")
+        q = q.or_(f"code.ilike.{pattern},name.ilike.{pattern}")  # type: ignore[attr-defined]
     resp = q.order("code").execute()
     rows = resp.data or []
     return FamiliesListResponse(items=[Family(**r) for r in rows])

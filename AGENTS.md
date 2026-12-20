@@ -15,6 +15,7 @@
 
 - **Running it locally**: the "Run Locally with Docker" section of `README.md` (Supabase CLI plus `docker compose`).
 - **New behaviour** is tested through the HTTP routes with FastAPI's `TestClient`, `app.dependency_overrides[get_current_user]` for the user, and the in-memory `tests/fakes/supabase.py` patched over the service module's `get_supabase_client`. `tests/courses/test_course_runs_api.py` is the model.
+- Behaviour only real Postgres or PostgREST shows (filter syntax, triggers, constraints) goes in `tests/local_stack/`, which runs against the local stack when `LOCAL_SUPABASE_URL` and `LOCAL_SUPABASE_SERVICE_ROLE_KEY` are set and is skipped otherwise.
 - Many older tests call a live Supabase with fake tokens and fail. Compare against `dev-main`'s failing list, not against zero.
 
 ## Agent skills
