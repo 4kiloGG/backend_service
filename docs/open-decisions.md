@@ -15,6 +15,10 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | Date | Topic | Decision |
 | --- | --- | --- |
 | 2026-12-20 | Agent instructions file (Q1) | Create `AGENTS.md`. |
+| 2026-12-20 | Staff finding courses | course_manager and qr-moderator can list and open courses; qr-moderator can also list and open offerings. |
+| 2026-12-20 | Family reads | Public reading of families and their members is not intended: all family reads need sign-in. |
+| 2026-12-20 | Late-published weeks | A Course Week counts for a meeting if it is released before the attendance window closes. |
+| 2026-12-20 | PR #20 | Approved. |
 | 2026-12-20 | Attendance QR (Q2) | Signed, expiring QR that changes every ~20 s; static `offering:<id>` codes rejected immediately. |
 | 2026-12-20 | Who takes attendance (Q4) | admin, qr-moderator and course_manager. |
 | 2026-12-20 | Student attendance history (Q5) | `GET /attendance/me`, one row per past meeting, present or absent. |
