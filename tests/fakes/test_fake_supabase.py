@@ -91,3 +91,18 @@ def test_clock_fixture_freezes_and_moves_time(clock):
     assert start == datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc)
     clock.advance(seconds=30)
     assert clock_module.now() - start == timedelta(seconds=30)
+
+
+def test_upsert_without_on_conflict_matches_only_the_id():
+    db = FakeSupabase({"prefs": [{"id": "p1", "user_id": "u", "kind": "blog", "on": True}]})
+    db.unique("prefs", "user_id", "kind")
+    with pytest.raises(APIError):
+        db.table("prefs").upsert({"user_id": "u", "kind": "blog", "on": False}).execute()
+
+
+def test_upsert_on_conflict_updates_the_matching_row():
+    db = FakeSupabase({"prefs": [{"id": "p1", "user_id": "u", "kind": "blog", "on": True}]})
+    db.unique("prefs", "user_id", "kind")
+    db.table("prefs").upsert({"user_id": "u", "kind": "blog", "on": False}, on_conflict="user_id,kind").execute()
+    db.table("prefs").upsert({"user_id": "u", "kind": "forum", "on": False}, on_conflict="user_id,kind").execute()
+    assert [(r["kind"], r["on"]) for r in db.tables["prefs"]] == [("blog", False), ("forum", False)]

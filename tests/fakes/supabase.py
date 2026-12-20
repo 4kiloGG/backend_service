@@ -121,6 +121,12 @@ class FakeQuery:
         self._op, self._payload = "insert", data
         return self
 
+    def upsert(self, data, on_conflict: str = "", **_kwargs):
+        """Like Postgres: rows matching ``on_conflict`` columns (default: id) are updated, others inserted."""
+        self._op, self._payload = "upsert", data
+        self._conflict = [c.strip() for c in on_conflict.split(",") if c.strip()] or ["id"]
+        return self
+
     def update(self, data: Row):
         self._op, self._payload = "update", dict(data)
         return self
@@ -197,6 +203,22 @@ class FakeQuery:
                 rows.append(row)
                 inserted.append(dict(row))
             return self._result(inserted)
+        if self._op == "upsert":
+            out = []
+            for raw in [self._payload] if isinstance(self._payload, dict) else list(self._payload):
+                hit = None
+                if all(raw.get(c) is not None for c in self._conflict):
+                    hit = next((r for r in rows if all(r.get(c) == raw.get(c) for c in self._conflict)), None)
+                if hit is not None:
+                    self._db.check_unique(self._table, {**hit, **raw}, ignore=hit)
+                    hit.update(raw)
+                    out.append(dict(hit))
+                else:
+                    row = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), **raw}
+                    self._db.check_unique(self._table, row)
+                    rows.append(row)
+                    out.append(dict(row))
+            return self._result(out)
         matched = [r for r in rows if self._matches(r)]
         if self._op == "update":
             for r in matched:
