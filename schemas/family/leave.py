@@ -13,7 +13,10 @@ class LeaveRequest(BaseModel):
     description: Optional[str] = None
     father_approved: bool = False
     mother_approved: bool = False
+    father_answered_at: Optional[datetime] = Field(default=None, description="When the father answered; empty means no answer yet")
+    mother_answered_at: Optional[datetime] = Field(default=None, description="When the mother answered; empty means no answer yet")
     admin_approved: bool = False
+    overrode_leaders: bool = Field(default=False, description="The admin approved although a leader answered no")
     resolved_at: Optional[datetime] = None
     cancelled_at: Optional[datetime] = None
 

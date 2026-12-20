@@ -68,16 +68,25 @@ def get_family_members(family_id: str) -> FamilyMembersResponse:
     return FamilyMembersResponse(items=[FamilyMember(**r) for r in rows])
 
 def assign_new_student(req: AssignNewStudentRequest) -> AssignNewStudentResponse:
+    """Put a student who has no family into the smallest active family.
+
+    Sizes count current members only (``left_at`` empty); retired families are skipped.
+    Ties go to the family with fewest members from the student's department.
+    """
     sb = get_supabase_client()
-    fam_resp = sb.table("families").select("id,code").execute()
+    stu_rows = sb.table("students").select("id,department").eq("id", req.student_id).limit(1).execute().data or []
+    if not stu_rows:
+        raise HTTPException(status_code=404, detail="student not found")
+    current = sb.table("family_members").select("id").eq("student_id", req.student_id).is_("left_at", None).limit(1).execute().data
+    if current:
+        raise HTTPException(status_code=409, detail="already_in_family")
+    fam_resp = sb.table("families").select("id,code").eq("active", True).execute()
     families = fam_resp.data or []
     if not families:
         raise HTTPException(status_code=400, detail="no families exist")
-    stu_resp = sb.table("students").select("id,department").eq("id", req.student_id).single().execute()
-    if not stu_resp.data:
-        raise HTTPException(status_code=404, detail="student not found")
-    dept = (stu_resp.data.get("department") or "unknown").lower()
-    mem_resp = sb.table("family_members").select("family_id,student_id").execute()
+    dept = (stu_rows[0].get("department") or "unknown").lower()
+    active_ids = [f["id"] for f in families]
+    mem_resp = sb.table("family_members").select("family_id,student_id").in_("family_id", active_ids).is_("left_at", None).execute()
     members = mem_resp.data or []
     size_map: Dict[str, int] = {f["id"]: 0 for f in families}
     fam_member_ids: Dict[str, List[str]] = {f["id"]: [] for f in families}
