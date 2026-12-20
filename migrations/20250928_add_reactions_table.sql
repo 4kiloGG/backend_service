@@ -35,11 +35,13 @@ create index if not exists reactions_user_idx on public.reactions (user_id);
 alter table public.reactions enable row level security;
 
 -- Anyone authenticated can read reactions (adjust as needed)
+drop policy if exists reactions_select on public.reactions;
 create policy reactions_select on public.reactions
 for select
 using ( auth.uid() is not null );
 
 -- Only the owner can insert their own reactions
+drop policy if exists reactions_insert on public.reactions;
 create policy reactions_insert on public.reactions
 for insert
 with check ( auth.uid() = user_id );
@@ -48,6 +50,7 @@ with check ( auth.uid() = user_id );
 -- (No update policy)
 
 -- Only the owner can delete their own reactions
+drop policy if exists reactions_delete on public.reactions;
 create policy reactions_delete on public.reactions
 for delete
 using ( auth.uid() = user_id );

@@ -70,55 +70,67 @@ ALTER TABLE public.device_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notification_preferences ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies for notifications table
+drop policy if exists notifications_select on public.notifications;
 CREATE POLICY notifications_select ON public.notifications
 FOR SELECT
 USING (auth.uid() = user_id);
 
+drop policy if exists notifications_insert on public.notifications;
 CREATE POLICY notifications_insert ON public.notifications
 FOR INSERT
 WITH CHECK (auth.uid() = user_id OR is_admin(auth.uid()));
 
+drop policy if exists notifications_update on public.notifications;
 CREATE POLICY notifications_update ON public.notifications
 FOR UPDATE
 USING (auth.uid() = user_id)
 WITH CHECK (auth.uid() = user_id);
 
+drop policy if exists notifications_delete on public.notifications;
 CREATE POLICY notifications_delete ON public.notifications
 FOR DELETE
 USING (auth.uid() = user_id);
 
 -- RLS Policies for device_tokens table
+drop policy if exists device_tokens_select on public.device_tokens;
 CREATE POLICY device_tokens_select ON public.device_tokens
 FOR SELECT
 USING (auth.uid() = user_id);
 
+drop policy if exists device_tokens_insert on public.device_tokens;
 CREATE POLICY device_tokens_insert ON public.device_tokens
 FOR INSERT
 WITH CHECK (auth.uid() = user_id);
 
+drop policy if exists device_tokens_update on public.device_tokens;
 CREATE POLICY device_tokens_update ON public.device_tokens
 FOR UPDATE
 USING (auth.uid() = user_id)
 WITH CHECK (auth.uid() = user_id);
 
+drop policy if exists device_tokens_delete on public.device_tokens;
 CREATE POLICY device_tokens_delete ON public.device_tokens
 FOR DELETE
 USING (auth.uid() = user_id);
 
 -- RLS Policies for notification_preferences table
+drop policy if exists notification_preferences_select on public.notification_preferences;
 CREATE POLICY notification_preferences_select ON public.notification_preferences
 FOR SELECT
 USING (auth.uid() = user_id);
 
+drop policy if exists notification_preferences_insert on public.notification_preferences;
 CREATE POLICY notification_preferences_insert ON public.notification_preferences
 FOR INSERT
 WITH CHECK (auth.uid() = user_id);
 
+drop policy if exists notification_preferences_update on public.notification_preferences;
 CREATE POLICY notification_preferences_update ON public.notification_preferences
 FOR UPDATE
 USING (auth.uid() = user_id)
 WITH CHECK (auth.uid() = user_id);
 
+drop policy if exists notification_preferences_delete on public.notification_preferences;
 CREATE POLICY notification_preferences_delete ON public.notification_preferences
 FOR DELETE
 USING (auth.uid() = user_id);
@@ -137,18 +149,21 @@ DO $$
 BEGIN
     -- Only create triggers if they don't exist
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_notifications_updated_at') THEN
+drop trigger if exists update_notifications_updated_at on public.notifications;
         CREATE TRIGGER update_notifications_updated_at
             BEFORE UPDATE ON public.notifications
             FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
     END IF;
     
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_device_tokens_updated_at') THEN
+drop trigger if exists update_device_tokens_updated_at on public.device_tokens;
         CREATE TRIGGER update_device_tokens_updated_at
             BEFORE UPDATE ON public.device_tokens
             FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
     END IF;
     
     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'update_notification_preferences_updated_at') THEN
+drop trigger if exists update_notification_preferences_updated_at on public.notification_preferences;
         CREATE TRIGGER update_notification_preferences_updated_at
             BEFORE UPDATE ON public.notification_preferences
             FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();

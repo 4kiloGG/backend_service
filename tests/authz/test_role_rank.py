@@ -6,17 +6,22 @@ from fastapi import HTTPException
 from security import authz
 
 
-def test_is_admin_role_covers_admin_and_superadmin():
-    assert authz.is_admin_role("admin")
-    assert authz.is_admin_role("superadmin")
-    assert not authz.is_admin_role("student")
-    assert not authz.is_admin_role("course_manager")
+@pytest.fixture(autouse=True)
+def authz_enabled(monkeypatch):
+    """Keep these checks independent of ENABLE_AUTHZ and of test ordering."""
+    monkeypatch.setattr(authz, "get_settings", lambda: SimpleNamespace(enable_authz=True))
 
 
-def test_admin_route_allows_superadmin():
+def test_admin_is_highest_role():
+    assert authz.ROLE_ORDER == ["student", "course_manager", "qr-moderator", "admin"]
+    assert authz.VALID_ROLES == {"student", "course_manager", "admin", "qr-moderator"}
+    assert "superadmin" not in authz.VALID_ROLES
+
+
+def test_admin_route_allows_admin():
     dep = authz.require_role("admin")
     request = SimpleNamespace(url=SimpleNamespace(path="/admin/test"))
-    user = authz.UserContext(user_id="u1", role="superadmin")
+    user = authz.UserContext(user_id="u1", role="admin")
 
     assert dep(request, user) is user
 

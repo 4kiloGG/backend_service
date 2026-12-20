@@ -1,3 +1,4 @@
+from postgrest.exceptions import APIError
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import JSONResponse, PlainTextResponse
 from core.metrics import prometheus_metrics
@@ -82,6 +83,33 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
             },
             "request_id": rid,
         },
+    )
+_PG_ERROR_MAP = {
+    "22P02": (422, "Invalid value format (for example a malformed ID)."),
+    "22007": (422, "Invalid date or time value."),
+    "22008": (422, "Invalid date or time value."),
+    "23502": (422, "A required value is missing."),
+    "23514": (422, "A value violates a database rule."),
+    "23505": (409, "This record already exists."),
+    "23503": (409, "A referenced record does not exist or is still in use."),
+    "42501": (403, "Not allowed by database security rules."),
+    "PGRST116": (404, "Record not found."),
+}
+
+
+@app.exception_handler(APIError)
+async def postgrest_error_handler(request: Request, exc: APIError):
+    code = str(getattr(exc, "code", "") or "")
+    mapped = _PG_ERROR_MAP.get(code)
+    if mapped is None:
+        # schema problems (missing column or table) and anything unknown stay real 500s
+        return await unhandled_exception_handler(request, exc)
+    status, message = mapped
+    rid = getattr(request.state, "request_id", None)
+    logger.info("db_error_mapped", extra={"extra": {"request_id": rid, "pg_code": code, "status_code": status}})
+    return JSONResponse(
+        status_code=status,
+        content={"error": {"code": str(status), "message": message}, "request_id": rid},
     )
 
 @app.exception_handler(HTTPException)

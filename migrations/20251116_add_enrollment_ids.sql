@@ -19,10 +19,11 @@ BEGIN
           AND contype = 'p'
     ) THEN
         ALTER TABLE public.course_enrollments
-            ADD CONSTRAINT course_enrollments_pkey PRIMARY KEY (id);
+  DROP CONSTRAINT IF EXISTS course_enrollments_pkey;
+        ALTER TABLE public.course_enrollments
+  ADD CONSTRAINT course_enrollments_pkey PRIMARY KEY (id);
     END IF;
-END
-$$;
+END $$;
 
-alter table if exists public.course_enrollments
-    alter column id set default gen_random_uuid();
+ALTER TABLE IF EXISTS public.course_enrollments
+  ALTER COLUMN id SET DEFAULT gen_random_uuid();

@@ -22,10 +22,10 @@ as $$
 $$;
 
 -- Enable RLS
-alter table courses enable row level security;
-alter table course_enrollments enable row level security;
-alter table course_recordings enable row level security;
-alter table recording_comments enable row level security;
+ALTER TABLE courses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE course_enrollments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE course_recordings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE recording_comments ENABLE ROW LEVEL SECURITY;
 
 -- Drop existing policies if re-running (idempotent guards)
 drop policy if exists courses_select on courses;
@@ -40,6 +40,7 @@ drop policy if exists comments_modify_own on recording_comments;
 drop policy if exists comments_admin_all on recording_comments;
 
 -- COURSES
+drop policy if exists courses_select on courses;
 create policy courses_select on courses
 for select using (
   (auth.jwt() ->> 'role') = 'admin'
@@ -47,10 +48,12 @@ for select using (
   or status = 'active' -- (optional) expose active catalog even if not enrolled
 );
 
+drop policy if exists courses_admin_all on courses;
 create policy courses_admin_all on courses
 for all using ((auth.jwt() ->> 'role') = 'admin') with check ((auth.jwt() ->> 'role') = 'admin');
 
 -- COURSE ENROLLMENTS
+drop policy if exists enrollments_select_own on course_enrollments;
 create policy enrollments_select_own on course_enrollments
 for select using (
   (auth.jwt() ->> 'role') = 'admin' or exists (
@@ -58,19 +61,23 @@ for select using (
   )
 );
 
+drop policy if exists enrollments_admin_all on course_enrollments;
 create policy enrollments_admin_all on course_enrollments
 for all using ((auth.jwt() ->> 'role') = 'admin') with check ((auth.jwt() ->> 'role') = 'admin');
 
 -- COURSE RECORDINGS
+drop policy if exists recordings_select on course_recordings;
 create policy recordings_select on course_recordings
 for select using (
   (auth.jwt() ->> 'role') = 'admin' or is_enrolled(course_id)
 );
 
+drop policy if exists recordings_admin_all on course_recordings;
 create policy recordings_admin_all on course_recordings
 for all using ((auth.jwt() ->> 'role') = 'admin') with check ((auth.jwt() ->> 'role') = 'admin');
 
 -- RECORDING COMMENTS
+drop policy if exists comments_select on recording_comments;
 create policy comments_select on recording_comments
 for select using (
   (auth.jwt() ->> 'role') = 'admin' or exists (
@@ -80,6 +87,7 @@ for select using (
   )
 );
 
+drop policy if exists comments_insert on recording_comments;
 create policy comments_insert on recording_comments
 for insert with check (
   (auth.jwt() ->> 'role') = 'admin' or exists (
@@ -89,6 +97,7 @@ for insert with check (
   )
 );
 
+drop policy if exists comments_modify_own on recording_comments;
 create policy comments_modify_own on recording_comments
 for update using (
   (auth.jwt() ->> 'role') = 'admin' or exists (
@@ -100,6 +109,7 @@ for update using (
   )
 );
 
+drop policy if exists comments_admin_all on recording_comments;
 create policy comments_admin_all on recording_comments
 for delete using ((auth.jwt() ->> 'role') = 'admin');
 

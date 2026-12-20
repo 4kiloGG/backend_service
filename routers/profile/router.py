@@ -1,18 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from schemas.profile import StudentProfileUpdate, ProfileMeResponse, StudentProfile
 from services.profile.profile_service import ProfileService
 from utils.jwt import extract_user_id, JWTError
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
 service = ProfileService()
+_bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def get_current_user_id(authorization: str = Header(...)) -> str:
-    if not authorization.lower().startswith("bearer "):
+def get_current_user_id(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> str:
+    if credentials is None or not credentials.credentials:
         raise HTTPException(status_code=401, detail="Invalid authorization header")
-    token = authorization.split(" ", 1)[1].strip()
     try:
-        return extract_user_id(token)
+        return extract_user_id(credentials.credentials)
     except JWTError as e:
         raise HTTPException(status_code=401, detail=str(e))
 

@@ -9,20 +9,21 @@
 -- Enable RLS on storage.objects if not already (Supabase enables by default); policies below assume a custom claim 'role'.
 
 -- Allow anyone (public) to select (read) objects in media bucket (optional if bucket is marked public):
-create policy if not exists "Public read media objects"
+drop policy if exists "Public read media objects" on storage.objects;
+create policy "Public read media objects"
   on storage.objects for select
   using ( bucket_id = 'media' );
 
--- Allow admin uploads
-create policy if not exists "Admin insert media objects"
+drop policy if exists "Admin insert media objects" on storage.objects;
+create policy "Admin insert media objects"
   on storage.objects for insert
   with check (
     bucket_id = 'media'
     and (auth.jwt() ->> 'role') = 'admin'
   );
 
--- Optionally allow delete by admin
-create policy if not exists "Admin delete media objects"
+drop policy if exists "Admin delete media objects" on storage.objects;
+create policy "Admin delete media objects"
   on storage.objects for delete
   using (
     bucket_id = 'media' and (auth.jwt() ->> 'role') = 'admin'

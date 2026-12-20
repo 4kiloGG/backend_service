@@ -89,17 +89,21 @@ drop policy if exists course_week_quiz_attempts_insert on course_week_quiz_attem
 drop policy if exists course_week_quiz_attempts_update on course_week_quiz_attempts;
 drop policy if exists course_week_quiz_attempts_admin_all on course_week_quiz_attempts;
 
+drop policy if exists course_week_quizzes_select on course_week_quizzes;
 create policy course_week_quizzes_select on course_week_quizzes
 for select using (
     public.has_course_admin_role() or public.user_can_view_quiz(id, auth.uid())
 );
 
+drop policy if exists course_week_quizzes_admin_all on course_week_quizzes;
 create policy course_week_quizzes_admin_all on course_week_quizzes
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
+drop policy if exists course_week_quiz_questions_admin_all on course_week_quiz_questions;
 create policy course_week_quiz_questions_admin_all on course_week_quiz_questions
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());
 
+drop policy if exists course_week_quiz_attempts_select on course_week_quiz_attempts;
 create policy course_week_quiz_attempts_select on course_week_quiz_attempts
 for select using (
     public.has_course_admin_role() or exists (
@@ -107,6 +111,7 @@ for select using (
     )
 );
 
+drop policy if exists course_week_quiz_attempts_insert on course_week_quiz_attempts;
 create policy course_week_quiz_attempts_insert on course_week_quiz_attempts
 for insert with check (
     public.has_course_admin_role() or (
@@ -117,6 +122,7 @@ for insert with check (
     )
 );
 
+drop policy if exists course_week_quiz_attempts_update on course_week_quiz_attempts;
 create policy course_week_quiz_attempts_update on course_week_quiz_attempts
 for update using (
     public.has_course_admin_role() or exists (
@@ -132,5 +138,6 @@ with check (
     )
 );
 
+drop policy if exists course_week_quiz_attempts_admin_all on course_week_quiz_attempts;
 create policy course_week_quiz_attempts_admin_all on course_week_quiz_attempts
 for all using (public.has_course_admin_role()) with check (public.has_course_admin_role());

@@ -1,7 +1,13 @@
-from core.supabase.client import get_supabase_client
+import logging
+import os
+from typing import Any
+
+from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
-from typing import Any
+
+logger = logging.getLogger("api")
+
 
 def _get(obj: Any, key: str, default=None):
     if obj is None:
@@ -10,12 +16,20 @@ def _get(obj: Any, key: str, default=None):
         return obj.get(key, default)
     return getattr(obj, key, default)
 
+
+def _auto_approve_enabled() -> bool:
+    """Dev/test only: new registrations become active immediately. Off by default."""
+    return os.getenv("AUTO_APPROVE_REGISTRATIONS", "false").strip().lower() in ("1", "true", "yes")
+
+
 class RegistrationService:
     def __init__(self):
+        # Service-role client: database writes only. It must never sign users up or in,
+        # otherwise it takes over that user's session and loses service-role access (RLS errors).
         self.supabase = get_supabase_client()
 
     def register_student(self, student_data: StudentRegistrationRequest):
-        resp = self.supabase.auth.sign_up(
+        resp = get_auth_client().auth.sign_up(
             {"email": student_data.email, "password": student_data.password}
         )
         error = _get(resp, "error")
@@ -38,17 +52,24 @@ class RegistrationService:
         # Coerce academic_year to string for consistency if provided as int.
         if profile.get("academic_year") is not None:
             profile["academic_year"] = str(profile["academic_year"]).strip()
+
+        status = AccountStatus.ACTIVE if _auto_approve_enabled() else AccountStatus.PENDING
         profile["user_id"] = user_id
         profile["role"] = "student"
-        profile["account_verified"] = "pending"  # New: set to pending for admin approval
+        profile["account_verified"] = status.value
         # Ensure progressive profile fields present
         for k in ["phone", "academic_year", "department"]:
             profile.setdefault(k, None)
-        db_response = self.supabase.table("students").insert(profile).execute()
-        if getattr(db_response, "error", None):  # supabase-py object
-            err = db_response.error
-            message = getattr(err, "message", str(err))
-            raise ValueError(message)
+
+        try:
+            self.supabase.table("students").insert(profile).execute()
+        except Exception:
+            # Don't leave an auth user without a profile: a retry would fail with "User already registered".
+            try:
+                self.supabase.auth.admin.delete_user(user_id)
+            except Exception:
+                logger.warning("registration_rollback_failed", exc_info=True)
+            raise
 
         session = _get(resp, "session")
         message = (
@@ -56,8 +77,4 @@ class RegistrationService:
             if session is None
             else "Registration successful."
         )
-        return {
-            "id": user_id,
-            "status": AccountStatus.PENDING,
-            "message": message,
-        }
+        return {"id": user_id, "status": status, "message": message}

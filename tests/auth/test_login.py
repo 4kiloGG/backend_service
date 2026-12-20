@@ -64,3 +64,33 @@ def test_login_pending_account():
         assert "pending approval" in resp.text
     finally:
         auth_router_module.service = original_service
+
+def test_login_maps_supabase_auth_errors():
+    from supabase import AuthApiError
+    from services.auth.auth_service import AuthService
+
+    class FakeAuth:
+        def __init__(self, exc):
+            self.exc = exc
+        def sign_in_with_password(self, creds):
+            raise self.exc
+
+    class FakeSB:
+        def __init__(self, exc):
+            self.auth = FakeAuth(exc)
+            self.auth_client = self
+
+    cases = [
+        (AuthApiError("Invalid login credentials", 400, "invalid_credentials"), 401),
+        (AuthApiError("Email not confirmed", 400, "email_not_confirmed"), 403),
+    ]
+    try:
+        for exc, expected in cases:
+            svc = AuthService.__new__(AuthService)
+            svc.supabase = FakeSB(exc)
+            svc.auth_client = svc.supabase
+            auth_router_module.service = svc
+            resp = client.post("/auth/login", json={"email": "a@example.com", "password": "pw"})
+            assert resp.status_code == expected, resp.text
+    finally:
+        auth_router_module.service = original_service
