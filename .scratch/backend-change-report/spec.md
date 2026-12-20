@@ -150,7 +150,7 @@ Only active accounts use the app; other accounts can only see and complete their
 ### Course check-in rules (ADR-0001 and its revision)
 
 - Order of checks for an offering scan: valid QR → offering exists → its run isn't completed (`run_completed`) → the caller is registered in that run (`not_registered`) → the attendance window is open (`attendance_window_closed`) → a Course Week resolves for this meeting (`no_course_week`, 409).
-- "A Course Week resolves" means the latest week of the offering released at or before the meeting time. The current fallback to the earliest week is removed: no released week means `no_course_week`.
+- "A Course Week resolves" means the latest week of the offering released before its attendance window closes (changed from "at or before the meeting time" on 2026-12-20, so a week published late in the meeting still counts). The current fallback to the earliest week is removed: no released week means `no_course_week`.
 - The attendance table gains `run_id` and `week_number`, filled on every course record (QR and manual) and backfilled for existing rows where offering and week are known. A unique index on (student, run, week number) for course records and on (student, event) for event records enforces "counted once"; the service checks first and returns the existing record, and treats a unique-violation race the same way.
 - Records with no week (from before this change) stay as history but count towards no week.
 

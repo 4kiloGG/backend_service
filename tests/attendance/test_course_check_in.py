@@ -194,3 +194,13 @@ def test_a_race_on_the_unique_index_returns_the_existing_record(db, login, monke
     assert resp.status_code == 200
     assert resp.json()["id"] == first["id"]
     assert len(db.tables["attendance"]) == 1
+
+
+def test_a_week_published_during_the_meeting_counts_for_it(db, login, clock):
+    # Week 3 is published 30 minutes into the Sunday 27 meeting; its window closes at 10:00 UTC.
+    db.tables["course_weeks"] = [w for w in db.tables["course_weeks"] if w["id"] != "w-sun-3"]
+    db.tables["course_weeks"].append(week("w-sun-3", SUN, 3, utc(27, 9, 30)))
+    clock.set(datetime(2026, 12, 27, 9, 40, tzinfo=timezone.utc))
+    resp = check_in(login, SUN)
+    assert resp.status_code in (200, 201)
+    assert resp.json()["week_id"] == "w-sun-3"

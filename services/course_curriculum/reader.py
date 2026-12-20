@@ -385,11 +385,9 @@ def get_current_session_window(
     prev_window_end = previous_meeting_start + attendance_delta
 
     if prev_window_start <= local_now <= prev_window_end:
-        meeting_reference = previous_meeting_start
         window_start_local = prev_window_start
         window_end_local = prev_window_end
     else:
-        meeting_reference = next_meeting_start
         window_start_local = next_meeting_start - release_delta
         window_end_local = next_meeting_start + attendance_delta
 
@@ -407,10 +405,12 @@ def get_current_session_window(
     week_models = [CourseWeekDetail(**row) for row in week_rows if row.get("id")]
     visible_weeks = _filter_weeks(week_models, user_role)
 
+    # A week counts for this meeting if it was released before the attendance window
+    # closes, so a week published late in the meeting still counts for it.
     target_week = _select_week_for_datetime(
         visible_weeks,
         week_models,
-        meeting_reference.astimezone(timezone.utc),
+        window_end_local.astimezone(timezone.utc),
     )
 
     week_payload: CourseWeekWithSessionsResponse | None = None
