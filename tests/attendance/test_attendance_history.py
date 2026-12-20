@@ -310,3 +310,30 @@ def test_the_staff_list_still_needs_exactly_one_target(listed, login):
     resp = login("admin").get("/attendance", params={"run_id": RUN, "event_id": "ev-1"})
 
     assert resp.status_code == 400
+
+
+def test_paging_the_staff_list_returns_every_record_once(db, login):
+    # Two pairs share a timestamp: one manual request used to stamp all its rows alike.
+    stamps = [utc(13, 9), utc(13, 9), utc(14, 9), utc(15, 9), utc(15, 9)]
+    db.tables["attendance"] += [
+        record(f"a-{i}", f"s-{i}", run=RUN, week_number=1, offering_id=SUN, when=when)
+        for i, when in enumerate(stamps)
+    ]
+    client, seen, cursor = login("admin"), [], None
+    for _ in range(10):
+        params = {"run_id": RUN, "limit": 2, **({"cursor": cursor} if cursor else {})}
+        body = client.get("/attendance", params=params).json()
+        seen += [r["id"] for r in body["records"]]
+        if not body["has_more"]:
+            break
+        cursor = body["next_cursor"]
+
+    assert sorted(seen) == [f"a-{i}" for i in range(5)]
+    assert len(seen) == 5
+
+
+def test_a_tampered_staff_list_cursor_is_refused(db, login):
+    resp = login("admin").get("/attendance", params={"run_id": RUN, "cursor": "2026-12-13T09:00:00+00:00|x),id.gt.("})
+
+    assert resp.status_code == 400
+    assert resp.json()["error"]["message"] == "invalid_cursor"

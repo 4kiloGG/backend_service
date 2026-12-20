@@ -53,7 +53,12 @@ def _comparable(a: Any, b: Any) -> Tuple[Any, Any]:
 
 def _compare(op: str, current: Any, value: Any) -> bool:
     if op == "eq":
-        return current is not None and str(current) == str(value)
+        if current is None:
+            return False
+        da, db = _as_datetime(current), _as_datetime(value)
+        if da is not None and db is not None and not isinstance(current, (int, float)):
+            return da == db  # one instant, however it is written
+        return str(current) == str(value)
     if op == "neq":
         return str(current) != str(value)
     if op == "is":
@@ -86,6 +91,9 @@ def _parse_condition(text: str) -> Predicate:
             inner = [_parse_condition(p) for p in _split_top_level(text[len(group):-1])]
             return lambda row, inner=inner, combine=combine: combine(p(row) for p in inner)
     column, op, value = text.split(".", 2)
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        # PostgREST's quoting inside a filter list: \" and \\ are escapes.
+        value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
     if op not in {"eq", "neq", "gt", "gte", "lt", "lte", "is"}:
         raise ValueError(f"fake supabase: unsupported or_ operator {op!r}")
     if op == "is" and value == "null":

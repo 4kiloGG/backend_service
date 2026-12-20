@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -429,19 +430,37 @@ def list_attendance(
     if week_id:
         query = query.eq("week_id", week_id)
     if cursor:
-        query = query.lt("timestamp", cursor)
+        before, before_id = _parse_list_cursor(cursor)
+        if before_id is None:  # a cursor from before ids were added: time only
+            query = query.lt("timestamp", before)
+        else:
+            stamp = f'"{before}"'
+            query = query.or_(f"timestamp.lt.{stamp},and(timestamp.eq.{stamp},id.lt.{before_id})")
 
-    resp = query.order("timestamp", desc=True).limit(limit + 1).execute()
+    resp = query.order("timestamp", desc=True).order("id", desc=True).limit(limit + 1).execute()
     rows = resp.data or []
     has_more = len(rows) > limit
-    if has_more:
-        next_cursor = rows[-1]["timestamp"]
-        rows = rows[:limit]
-    else:
-        next_cursor = None
+    rows = rows[:limit]
+    # The next page starts after the last record returned, ties broken by id.
+    next_cursor = f"{rows[-1]['timestamp']}|{rows[-1]['id']}" if has_more else None
 
     records = [_attendance_response(row, method=row.get("method", "manual")) for row in rows]
     return AttendanceQueryResponse(records=records, next_cursor=next_cursor, has_more=has_more)
+
+
+_CURSOR_ID = re.compile(r"^[A-Za-z0-9-]+$")
+
+
+def _parse_list_cursor(cursor: str) -> Tuple[str, Optional[str]]:
+    """``<timestamp>|<id>`` (or an older bare timestamp), checked before it reaches a filter."""
+    stamp, _, record_id = cursor.partition("|")
+    try:
+        datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid_cursor")
+    if record_id and not _CURSOR_ID.match(record_id):
+        raise HTTPException(status_code=400, detail="invalid_cursor")
+    return stamp, record_id or None
 
 
 def _generate_qr_image(payload: str) -> str:
