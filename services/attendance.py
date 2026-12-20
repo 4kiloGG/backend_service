@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from postgrest.exceptions import APIError
 
 from core import clock
 from core.metrics import record_event
@@ -28,7 +29,7 @@ def _ensure_target_exists(kind: str, target_id: str) -> Dict[str, Any]:
     elif kind == "event":
         table, columns = "events", "id"
     elif kind == "offering":
-        table, columns = "course_offerings", "id,course_id"
+        table, columns = "course_offerings", "id,course_id,run_id"
     else:
         raise HTTPException(status_code=400, detail="invalid_target_kind")
 
@@ -93,58 +94,127 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
     # The student is always the caller; a student_id sent by older app builds is ignored.
     kind, target_id = attendance_qr.verify(payload.qr_code)
     target_row = _ensure_target_exists(kind, target_id)
+    if kind == "offering":
+        return _check_in_offering(student_id, target_row)
+    return _check_in_event(student_id, target_id)
 
-    course_id: Optional[str] = None
-    event_id: Optional[str] = None
-    course_offering_id: Optional[str] = None
 
-    week_id: Optional[str] = None
+def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceResponse:
+    """Check a student in for this week's meeting of an offering.
 
-    if kind == "event":
-        event_id = target_id
-    else:
-        course_offering_id = target_id
-        course_id = target_row.get("course_id")
-        window = get_current_session_window(target_id, user_role="student")
-        if not window.window_open:
-            raise HTTPException(status_code=403, detail="attendance_window_closed")
-        # Associate with the target week if provided in the window payload
-        try:
-            week_obj = getattr(window, "week", None)
-            if week_obj and getattr(week_obj, "week", None):
-                week_id = week_obj.week.id  # type: ignore[attr-defined]
-        except Exception:
-            week_id = None
+    Checks, in order: the run isn't completed, the student is registered in it, the
+    attendance window is open, and a Course Week resolves for the meeting. A student
+    counts once per run-week, whichever offering of the run they attend.
+    """
+    run_id = offering.get("run_id")
+    run = _load_run(run_id) if run_id else None
+    if run and run.get("status") == "completed":
+        raise HTTPException(status_code=409, detail="run_completed")
+    # An offering outside any run has nobody registered in it.
+    if not run or not _is_registered(student_id, run_id):
+        raise HTTPException(status_code=403, detail="not_registered")
 
-    existing = _find_existing_attendance(
-        student_id,
-        course_id=course_id,
-        event_id=event_id,
-        course_offering_id=course_offering_id,
-        week_id=week_id,
-    )
+    window = get_current_session_window(offering["id"], user_role="student", reference_time=clock.now())
+    if not window.window_open:
+        raise HTTPException(status_code=403, detail="attendance_window_closed")
+    week = window.week.week if window.week else None
+    if week is None:
+        raise HTTPException(status_code=409, detail="no_course_week")
+
+    existing = _existing_run_week_record(student_id, run_id, week.week_number)
     if existing:
         record_event("attendance_qr_duplicate")
         return _attendance_response(existing, method="qr")
 
-    now_iso = clock.now().isoformat()
-    sb = get_supabase_client()
-    insert_data = {
+    row = {
         "student_id": student_id,
-        "course_id": course_id,
-        "event_id": event_id,
-        "course_offering_id": course_offering_id,
-        "week_id": week_id,
-        "timestamp": now_iso,
+        "course_id": offering.get("course_id"),
+        "course_offering_id": offering["id"],
+        "week_id": week.id,
+        "run_id": run_id,
+        "week_number": week.week_number,
+        "event_id": None,
+        "timestamp": clock.now().isoformat(),
         "method": "qr",
         "recorded_by": None,
     }
-    resp = sb.table("attendance").insert(insert_data).execute()
-    row = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
-    if not row:
-        raise HTTPException(status_code=500, detail="attendance_insert_failed")
+    try:
+        created = _insert_attendance(row)
+    except APIError as exc:
+        if getattr(exc, "code", None) != "23505":
+            raise
+        # A parallel scan counted this run-week first.
+        existing = _existing_run_week_record(student_id, run_id, week.week_number)
+        if not existing:
+            raise
+        record_event("attendance_qr_duplicate")
+        return _attendance_response(existing, method="qr")
     record_event("attendance_qr_success")
-    return _attendance_response(row, method="qr")
+    return _attendance_response(created, method="qr")
+
+
+def _check_in_event(student_id: str, event_id: str) -> AttendanceResponse:
+    existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
+    if existing:
+        record_event("attendance_qr_duplicate")
+        return _attendance_response(existing, method="qr")
+    created = _insert_attendance(
+        {
+            "student_id": student_id,
+            "course_id": None,
+            "course_offering_id": None,
+            "week_id": None,
+            "event_id": event_id,
+            "timestamp": clock.now().isoformat(),
+            "method": "qr",
+            "recorded_by": None,
+        }
+    )
+    record_event("attendance_qr_success")
+    return _attendance_response(created, method="qr")
+
+
+def _load_run(run_id: str) -> Optional[Dict[str, Any]]:
+    sb = get_supabase_client()
+    rows = sb.table("course_runs").select("id,status").eq("id", run_id).limit(1).execute().data or []
+    return rows[0] if rows else None
+
+
+def _is_registered(student_id: str, run_id: str) -> bool:
+    sb = get_supabase_client()
+    rows = (
+        sb.table("course_enrollments")
+        .select("id")
+        .eq("run_id", run_id)
+        .eq("student_id", student_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+    return bool(rows)
+
+
+def _existing_run_week_record(student_id: str, run_id: str, week_number: int) -> Optional[Dict[str, Any]]:
+    sb = get_supabase_client()
+    rows = (
+        sb.table("attendance")
+        .select("*")
+        .eq("student_id", student_id)
+        .eq("run_id", run_id)
+        .eq("week_number", week_number)
+        .limit(1)
+        .execute()
+        .data
+    )
+    return rows[0] if rows else None
+
+
+def _insert_attendance(row: Dict[str, Any]) -> Dict[str, Any]:
+    resp = get_supabase_client().table("attendance").insert(row).execute()
+    created = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
+    if not created:
+        raise HTTPException(status_code=500, detail="attendance_insert_failed")
+    return created
 
 
 def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest) -> List[AttendanceResponse]:

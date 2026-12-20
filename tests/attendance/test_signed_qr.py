@@ -1,7 +1,8 @@
 """Attendance QR codes are signed and live for one 20-second slot (plus the one before).
 
 Seam 1: HTTP routes, the in-memory database, a signed-in test user and the patched clock.
-The offering's attendance window is stubbed open here; the check-in rules are ticket 05.
+The offering's window is stubbed open on week 1; the check-in rules are tested in
+test_course_check_in.py.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ def db(fake_db, monkeypatch, clock):
     db = fake_db(
         attendance_module,
         tables={
-            "course_offerings": [{"id": OFFERING, "course_id": "course-1"}],
+            "course_offerings": [{"id": OFFERING, "course_id": "course-1", "run_id": "run-1"}],
+            "course_runs": [{"id": "run-1", "status": "open"}],
+            "course_enrollments": [{"id": "e-1", "run_id": "run-1", "student_id": "s-1"}],
             "events": [{"id": EVENT}],
             "attendance": [],
         },
@@ -31,7 +34,9 @@ def db(fake_db, monkeypatch, clock):
     monkeypatch.setattr(
         attendance_module,
         "get_current_session_window",
-        lambda *_a, **_k: SimpleNamespace(window_open=True, week=None),
+        lambda *_a, **_k: SimpleNamespace(
+            window_open=True, week=SimpleNamespace(week=SimpleNamespace(id="w-1", week_number=1))
+        ),
     )
     return db
 

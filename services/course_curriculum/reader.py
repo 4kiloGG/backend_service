@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.course_curriculum import (
     CourseCurriculumResponse,
@@ -51,7 +52,7 @@ def _week_is_released(week: CourseWeekDetail) -> bool:
     released_at = _normalize_dt(week.released_at)
     if released_at is None:
         return True
-    return released_at <= datetime.now(timezone.utc)
+    return released_at <= clock.now()
 
 
 def _week_visible_for_role(week: CourseWeekDetail, user_role: str | None) -> bool:
@@ -270,9 +271,8 @@ def _select_week_for_datetime(
         if chosen in visible_weeks:
             return chosen
 
-    if visible_weeks:
-        return min(visible_weeks, key=lambda w: w.week_number)
-
+    # No week released by this meeting: there is no current week (no fallback to week 1,
+    # which used to put attendance on a week that hadn't started).
     return None
 
 
@@ -359,7 +359,7 @@ def get_current_session_window(
     user_role: str | None = None,
     reference_time: datetime | None = None,
 ) -> CurrentSessionWindowResponse:
-    now = reference_time or datetime.now(timezone.utc)
+    now = reference_time or clock.now()
     offering = _load_offering(offering_id)
 
     tz = _safe_timezone(offering.timezone)
