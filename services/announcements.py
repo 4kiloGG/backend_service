@@ -1,7 +1,6 @@
 import logging
-from typing import List, Optional, Tuple
+from typing import List, Optional
 from datetime import datetime
-import base64, json
 from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.announcement import (
@@ -14,23 +13,10 @@ from schemas.announcement import (
 from services.media import build_media_url
 from core.metrics import record_event
 from utils.uuid_utils import ensure_uuid
+from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
 
-CURSOR_SEPARATOR = "|"
-
 logger = logging.getLogger("announcements")
-
-def _encode_cursor(created_at: str, id_: str) -> str:
-    raw = f"{created_at}{CURSOR_SEPARATOR}{id_}".encode()
-    return base64.urlsafe_b64encode(raw).decode()
-
-def _decode_cursor(cursor: str) -> Tuple[str, str]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        created_at, id_ = raw.split(CURSOR_SEPARATOR, 1)
-        return created_at, id_
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid cursor")
 
 def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optional[str] = None) -> AnnouncementListResponse:
     limit = min(max(limit, 1), 100)
@@ -41,13 +27,11 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
         tag_lc = tag.lower().strip()
         query = query.contains("tags", [tag_lc])
     if cursor:
-        created_at_val, id_val = _decode_cursor(cursor)
-        # Supabase RPC for tuple comparison not exposed; emulate by filtering created_at then id.
-        # Simplify by two queries if needed; here do single range then client filter.
-        query = query.lt("created_at", created_at_val)
+        created_at_val, id_val = decode_cursor(cursor)
+        # Tiebreak on id so rows with the same created_at are not skipped or repeated
+        query = apply_cursor(query, "created_at", "id", created_at_val, id_val)
     resp = query.execute()
     data = resp.data or []
-    # If we only did lt(created_at, val) we may miss same-timestamp older ids; acceptable for now.
     items: List[AnnouncementSummary] = []
     for row in data[:limit]:
         if row.get("image_path") and not row.get("image_url"):
@@ -56,19 +40,22 @@ def list_announcements(limit: int = 20, cursor: Optional[str] = None, tag: Optio
     next_cursor = None
     if len(data) > limit:
         last = data[limit - 1]
-        next_cursor = _encode_cursor(last["created_at"], last["id"])
+        next_cursor = encode_cursor(last["created_at"], last["id"])
     record_event("announcement_list_total")
     return AnnouncementListResponse(items=items, next_cursor=next_cursor)
 
 def get_announcement(id_: str) -> Announcement:
 
     sb = get_supabase_client()
-    resp = sb.table("announcements").select("*").eq("id", id_).single().execute()
-    if not resp.data:
+    # Use limit(1) instead of single(): single() raises PGRST116 on an unknown id
+    # before we can return a 404.
+    resp = sb.table("announcements").select("*").eq("id", id_).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
         record_event("announcement_get_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     record_event("announcement_get_total")
-    row = resp.data
+    row = rows[0]
     if row.get("image_path"):
         row["image_url"] = build_media_url(row.get("image_path"))
     return Announcement(**row)
@@ -174,8 +161,8 @@ def update_announcement(id_: str, payload: AnnouncementUpdate) -> Announcement:
 def delete_announcement(id_: str) -> None:
     sb = get_supabase_client()
     # Fetch to confirm existence first for clear 404 metrics
-    exists = sb.table("announcements").select("id").eq("id", id_).single().execute()
-    if not exists.data:
+    exists = sb.table("announcements").select("id").eq("id", id_).limit(1).execute()
+    if not (exists.data or []):
         record_event("announcement_delete_not_found")
         raise HTTPException(status_code=404, detail="announcement not found")
     try:

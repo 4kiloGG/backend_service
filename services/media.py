@@ -31,7 +31,12 @@ def ensure_bucket(bucket: str, *, public: bool = True) -> None:
         return
     sb = get_supabase_client()
     try:
-        sb.storage.create_bucket(bucket, public=public)
+        try:
+            # storage3 >= 2.x takes the options in a dict
+            sb.storage.create_bucket(bucket, options={"public": public})
+        except TypeError:
+            # older storage3 versions take `public` as a keyword argument
+            sb.storage.create_bucket(bucket, public=public)
     except Exception:
         # Bucket likely exists – suppress to keep idempotent behaviour
         pass
