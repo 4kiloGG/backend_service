@@ -27,7 +27,24 @@ SENDER_PASSWORD=your-app-password
 APP_BASE_URL=https://app.example.com
 ```
 
-## Run Locally
+## Run Locally with Docker (recommended)
+
+Supabase (database, auth, storage) runs through the Supabase CLI, and the API, the notification worker and Redis run through Docker Compose.
+
+```
+npx supabase start                 # local Supabase in Docker; prints the local URL and keys
+cp .env.example .env               # if you don't have one yet; never commit .env
+# put the local SUPABASE_KEY (anon) and SUPABASE_SERVICE_ROLE_KEY from `npx supabase status` into .env
+python scripts/seed_demo_users.py  # demo admin, course_manager, qr-moderator and student (local stack only)
+docker compose up --build          # API on http://127.0.0.1:8000, plus worker and Redis
+```
+
+- API docs: http://127.0.0.1:8000/docs
+- Supabase Studio (browse the database): http://127.0.0.1:54323
+- Signup and notification emails: http://127.0.0.1:54324 (Mailpit)
+- Stop: `docker compose down` and `npx supabase stop`
+
+## Run Locally without Docker
 ```
 pip install -r requirements.txt
 uvicorn main:app --reload
