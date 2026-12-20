@@ -31,7 +31,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 
 1. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history. Year of study is calculated, never stored.
 2. The agreed bug fixes (decided rows in `docs/open-decisions.md`): rotating signed attendance QR, one record per course week (ADR-0001), `GET /attendance/me`, manual-marking rules, event QR live window, account status checked on every request, comment counts, etc. Turn them into a spec + tickets with `to-spec` / `to-tickets` under `.scratch/`.
-3. Proposals waiting on the team lead: repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
+3. Proposals waiting on the team lead (some answers are already recorded under Decided, marked "wait for proposal approval": don't build those until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
 
 ## Traps
 

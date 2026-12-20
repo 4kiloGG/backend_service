@@ -17,10 +17,6 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | Q25 | Batch on the student (proposal §1) | Profiles store a year word; no joined date. | Add `batch_year` (E.C.) + `joined_on`; year of study = current E.C. year − batch + 1, computed; returning students pick their batch at sign-up and the admin confirms on approval; batch history table. Convert freshman → 2019, sophomore → 2018, junior → 2017, senior → 2016; `graduate`/empty pick their batch in the app. |
 | Q26 | Repeat and family (§3) | — | **Open:** does the student's family change with the batch when a repeat is approved? |
 | Q32 | Semester-length runs (§5) | Runs have no semester or dates; they stay open until closed by hand. | Most courses last one semester, so a run gets a semester and start/end dates from that year's semester dates; exceptions span both semesters or set their own dates; past its end date a run is completed automatically unless staff extend it. **Open:** who sets each year's semester dates (recommend admins, once per E.C. year)? |
-| Q28 | What graduates can do (§4) | — | Read-only: own history and yearly wraps; no register, check-in, posts; out of shuffles, broadcasts and active counts. **Open:** or locked out completely? |
-| Q29 | Required courses (§5) | — | Students choose from "For your batch" suggestions; admins can bulk-add a whole batch. **Open:** auto-register a batch into required courses? |
-| Q30 | Scorecard score (§6) | — | Separate figures only at first (no combined score, no ranking). **Open:** a weighted score, e.g. 70% attendance + 30% quizzes? |
-| Q31 | "Id" by batch | The user mentioned using the batch year for the QR, attendance and an id. | Run codes use the batch (`BIB101-B2016`). **Open:** do students also need a member number built from the batch (e.g. `GG-2016-0042`)? |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
 
 ## Decided
@@ -44,4 +40,8 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | 2026-12-20 | Repeat takes effect (Q26) | At once on approval; the student registers in the new batch's runs straight away (registration is open all year). |
 | 2026-12-20 | Program length (Q27) | One length for every student, 5 years by default. Courses are short religious courses, not department programs. |
 | 2026-12-20 | Course length | Most courses last one semester; plan for exceptions (longer or custom-dated runs). See Q32. |
+| 2026-12-20 | Graduates (Q28) | Read-only: own history and yearly wraps; no register, check-in or posts; out of shuffles, broadcasts and active counts. **Wait for proposal approval before building.** |
+| 2026-12-20 | Adding a batch to its courses (Q29) | Each semester, per run, the admin picks: register the whole batch automatically, send registration requests to the whole batch, or send requests to selected students (student accepts or declines). Requests go out by push, email (SMTP exists) and Telegram (new: needs a bot and a Telegram username on profiles). **Wait for proposal approval before building.** |
+| 2026-12-20 | Scorecard (Q30) | Separate figures only for now; no combined score, no ranking. **Wait for proposal approval before building.** |
+| 2026-12-20 | Member ID (Q31) | An ID that identifies the batch, with the year shown: recommended `GG-<joining batch>-<number>` issued once and never changed, displayed as "GG-2016-0042 · Batch 2017 · Year 4" (repeaters keep their number). **Format to confirm; wait for proposal approval before building.** |
 | 2026-12-20 | Branches | All PRs target `dev-main`; current work lives on `core-architecture`; `main` protected until `dev-main` is verified. |
