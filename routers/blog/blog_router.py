@@ -7,21 +7,12 @@ from services.blog_comments import list_blog_comments, create_blog_comment, upda
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
 from schemas.reactions import ReactionRequest, ReactionSummaryResponse
 from security.authz import get_current_user, UserContext, require_role
-from security.authz import require_min_role
-from fastapi import Request
-from security.authz import get_current_user as get_current_user_required
-
-async def get_current_user_optional(request: Request) -> Optional[UserContext]:
-    """Attempt to resolve current user; return None if auth header missing/invalid."""
-    try:
-        return await get_current_user_required(request)  # type: ignore
-    except Exception:
-        return None
+from security.authz import require_min_role, get_optional_user
 
 router = APIRouter(prefix="/blog", tags=["Blog"])
 
 @router.get("/posts", response_model=BlogListResponse)
-async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_current_user_optional)):
+async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_optional_user)):
     # Public listing; only admins can see drafts. If include_drafts requested but user not admin, silently fall back.
     status = "published"
     if include_drafts and user and user.role == "admin":
@@ -29,8 +20,9 @@ async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str]
     return list_blog_posts(limit=limit, cursor=cursor, status=status)
 
 @router.get("/posts/{slug}", response_model=BlogPost)
-def get_post(slug: str):
-    return get_blog_post(slug)
+def get_post(slug: str, user: Optional[UserContext] = Depends(get_optional_user)):
+    # Readers see published posts only; admins can preview drafts.
+    return get_blog_post(slug, include_drafts=bool(user and user.role == "admin"))
     
 @router.get("/posts/by-id/{post_id}", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
 def get_post_by_id(post_id: str):

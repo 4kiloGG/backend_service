@@ -122,6 +122,23 @@ async def get_current_user(
     return UserContext(user_id=user_id, role=role)
 
 
+async def get_optional_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> Optional[UserContext]:
+    """The signed-in user for routes that also serve anonymous readers.
+
+    No token, a bad token, or an account that may not use the API reads as
+    anonymous (None) rather than an error.
+    """
+    if credentials is None or not credentials.credentials:
+        return None
+    try:
+        return await get_current_user(request, credentials)
+    except HTTPException:
+        return None
+
+
 def require_role(*allowed: str) -> Callable:
     allowed_set = set(allowed)
     for r in allowed_set:
