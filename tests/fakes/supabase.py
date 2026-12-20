@@ -1,9 +1,13 @@
 """In-memory stand-in for the Supabase client's table API, for tests at the HTTP seam.
 
-Supports the query calls the services use: select, insert, update, delete, eq, neq,
-in_, is_, order, limit and execute. Rows are plain dicts; inserted rows get an `id`
-and `created_at` when missing. Unique keys can be declared per table to imitate
-database constraints (a violation raises postgrest's APIError with code 23505).
+Supports the query calls the services use: select (with ``count="exact"``), insert,
+update, delete, eq, neq, gt, gte, lt, lte, in_, is_, or_ (PostgREST syntax, including
+nested ``and(...)``), order, limit, single, maybe_single and execute. Rows are plain
+dicts; inserted rows get an ``id`` and ``created_at`` when missing.
+
+Unique keys can be declared per table to imitate database constraints, optionally
+only for rows matching a predicate (a partial unique index). A violation raises
+postgrest's APIError with code 23505, like the real client.
 """
 
 from __future__ import annotations
@@ -11,10 +15,90 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from postgrest.exceptions import APIError
 
+Row = Dict[str, Any]
+Predicate = Callable[[Row], bool]
+
+
+# value comparison -----------------------------------------------------------
+
+def _as_datetime(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str) and len(value) >= 10 and value[4:5] == "-":
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return None
+
+
+def _comparable(a: Any, b: Any) -> Tuple[Any, Any]:
+    """Bring two values to one comparable type: numbers, then timestamps, then text."""
+    if isinstance(a, (int, float)) and not isinstance(a, bool):
+        try:
+            return a, float(b)
+        except (TypeError, ValueError):
+            pass
+    da, db = _as_datetime(a), _as_datetime(b)
+    if da is not None and db is not None:
+        return da, db
+    return str(a), str(b)
+
+
+def _compare(op: str, current: Any, value: Any) -> bool:
+    if op == "eq":
+        return current is not None and str(current) == str(value)
+    if op == "neq":
+        return str(current) != str(value)
+    if op == "is":
+        return current is None if value in (None, "null") else current is value
+    if current is None:
+        return False
+    a, b = _comparable(current, value)
+    return {"gt": a > b, "gte": a >= b, "lt": a < b, "lte": a <= b}[op]
+
+
+# PostgREST or=(...) parsing -------------------------------------------------
+
+def _split_top_level(text: str) -> List[str]:
+    parts, depth, start = [], 0, 0
+    for i, ch in enumerate(text):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i])
+            start = i + 1
+    parts.append(text[start:])
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _parse_condition(text: str) -> Predicate:
+    for group, combine in (("and(", all), ("or(", any)):
+        if text.startswith(group) and text.endswith(")"):
+            inner = [_parse_condition(p) for p in _split_top_level(text[len(group):-1])]
+            return lambda row, inner=inner, combine=combine: combine(p(row) for p in inner)
+    column, op, value = text.split(".", 2)
+    if op not in {"eq", "neq", "gt", "gte", "lt", "lte", "is"}:
+        raise ValueError(f"fake supabase: unsupported or_ operator {op!r}")
+    if op == "is" and value == "null":
+        value = None
+    return lambda row: _compare(op, row.get(column), value)
+
+
+def parse_or(expression: str) -> Predicate:
+    """Turn a PostgREST ``or_`` argument (``a.lt.1,and(a.eq.1,id.lt.x)``) into a predicate."""
+    conditions = [_parse_condition(p) for p in _split_top_level(expression)]
+    return lambda row: any(c(row) for c in conditions)
+
+
+# query ------------------------------------------------------------------------
 
 class FakeQuery:
     def __init__(self, db: "FakeSupabase", table: str):
@@ -22,21 +106,22 @@ class FakeQuery:
         self._table = table
         self._op = "select"
         self._payload: Any = None
-        self._filters: List[Tuple[str, str, Any]] = []
+        self._filters: List[Predicate] = []
         self._order: List[Tuple[str, bool]] = []
         self._limit: Optional[int] = None
+        self._count: Optional[str] = None
+        self._single: Optional[str] = None  # "single" | "maybe_single"
 
     # building -------------------------------------------------------------
-    def select(self, _columns: str = "*", **_kwargs):
-        if self._op == "select":
-            self._op = "select"
+    def select(self, _columns: str = "*", count: Optional[str] = None, **_kwargs):
+        self._count = count
         return self
 
     def insert(self, data):
         self._op, self._payload = "insert", data
         return self
 
-    def update(self, data: Dict[str, Any]):
+    def update(self, data: Row):
         self._op, self._payload = "update", dict(data)
         return self
 
@@ -44,20 +129,38 @@ class FakeQuery:
         self._op = "delete"
         return self
 
-    def eq(self, column: str, value: Any):
-        self._filters.append(("eq", column, value))
+    def _add(self, op: str, column: str, value: Any):
+        self._filters.append(lambda row: _compare(op, row.get(column), value))
         return self
+
+    def eq(self, column: str, value: Any):
+        return self._add("eq", column, value)
 
     def neq(self, column: str, value: Any):
-        self._filters.append(("neq", column, value))
-        return self
+        return self._add("neq", column, value)
 
-    def in_(self, column: str, values: Iterable[Any]):
-        self._filters.append(("in", column, list(values)))
-        return self
+    def gt(self, column: str, value: Any):
+        return self._add("gt", column, value)
+
+    def gte(self, column: str, value: Any):
+        return self._add("gte", column, value)
+
+    def lt(self, column: str, value: Any):
+        return self._add("lt", column, value)
+
+    def lte(self, column: str, value: Any):
+        return self._add("lte", column, value)
 
     def is_(self, column: str, value: Any):
-        self._filters.append(("is", column, None if value in (None, "null") else value))
+        return self._add("is", column, None if value in (None, "null") else value)
+
+    def in_(self, column: str, values: Iterable[Any]):
+        wanted = {str(v) for v in values}
+        self._filters.append(lambda row: str(row.get(column)) in wanted)
+        return self
+
+    def or_(self, expression: str, **_kwargs):
+        self._filters.append(parse_or(expression))
         return self
 
     def order(self, column: str, desc: bool = False, **_kwargs):
@@ -68,19 +171,20 @@ class FakeQuery:
         self._limit = count
         return self
 
+    def single(self):
+        self._single = "single"
+        return self
+
+    def maybe_single(self):
+        self._single = "maybe_single"
+        return self
+
     # running --------------------------------------------------------------
-    def _matches(self, row: Dict[str, Any]) -> bool:
-        for kind, column, value in self._filters:
-            current = row.get(column)
-            if kind == "eq" and str(current) != str(value):
-                return False
-            if kind == "neq" and str(current) == str(value):
-                return False
-            if kind == "in" and str(current) not in {str(v) for v in value}:
-                return False
-            if kind == "is" and current is not value:
-                return False
-        return True
+    def _matches(self, row: Row) -> bool:
+        return all(f(row) for f in self._filters)
+
+    def _result(self, data: Any, count: Optional[int] = None):
+        return SimpleNamespace(data=data, error=None, count=count)
 
     def execute(self):
         rows = self._db.tables.setdefault(self._table, [])
@@ -92,36 +196,61 @@ class FakeQuery:
                 self._db.check_unique(self._table, row)
                 rows.append(row)
                 inserted.append(dict(row))
-            return SimpleNamespace(data=inserted, error=None)
+            return self._result(inserted)
         matched = [r for r in rows if self._matches(r)]
         if self._op == "update":
             for r in matched:
+                self._db.check_unique(self._table, {**r, **self._payload}, ignore=r)
                 r.update(self._payload)
-            return SimpleNamespace(data=[dict(r) for r in matched], error=None)
+            return self._result([dict(r) for r in matched])
         if self._op == "delete":
             self._db.tables[self._table] = [r for r in rows if r not in matched]
-            return SimpleNamespace(data=[dict(r) for r in matched], error=None)
+            return self._result([dict(r) for r in matched])
+
+        total = len(matched) if self._count == "exact" else None
         for column, desc in reversed(self._order):
-            matched.sort(key=lambda r: (r.get(column) is None, r.get(column)), reverse=desc)
+            matched.sort(key=lambda r: (r.get(column) is None, _sort_key(r.get(column))), reverse=desc)
         if self._limit is not None:
             matched = matched[: self._limit]
-        return SimpleNamespace(data=[dict(r) for r in matched], error=None)
+        data = [dict(r) for r in matched]
+        if self._single == "single":
+            if len(data) != 1:
+                # The real client raises PGRST116 when the row count isn't exactly one.
+                raise APIError({"message": "JSON object requested, multiple (or no) rows returned",
+                                "code": "PGRST116", "hint": None, "details": None})
+            return self._result(data[0], total)
+        if self._single == "maybe_single":
+            return self._result(data[0] if data else None, total)
+        return self._result(data, total)
+
+
+def _sort_key(value: Any) -> Any:
+    parsed = _as_datetime(value)
+    if parsed is not None:
+        return parsed.timestamp()
+    return value
 
 
 class FakeSupabase:
-    def __init__(self, tables: Optional[Dict[str, List[Dict[str, Any]]]] = None):
-        self.tables: Dict[str, List[Dict[str, Any]]] = {k: [dict(r) for r in v] for k, v in (tables or {}).items()}
-        self.unique_keys: Dict[str, List[Sequence[str]]] = {}
+    def __init__(self, tables: Optional[Dict[str, List[Row]]] = None):
+        self.tables: Dict[str, List[Row]] = {k: [dict(r) for r in v] for k, v in (tables or {}).items()}
+        self.unique_keys: Dict[str, List[Tuple[Sequence[str], Optional[Predicate]]]] = {}
 
-    def unique(self, table: str, *columns: str) -> "FakeSupabase":
-        self.unique_keys.setdefault(table, []).append(columns)
+    def unique(self, table: str, *columns: str, where: Optional[Predicate] = None) -> "FakeSupabase":
+        """Declare a unique key; ``where`` limits it to matching rows (a partial index)."""
+        self.unique_keys.setdefault(table, []).append((columns, where))
         return self
 
-    def check_unique(self, table: str, row: Dict[str, Any]) -> None:
-        for columns in self.unique_keys.get(table, []):
+    def check_unique(self, table: str, row: Row, ignore: Optional[Row] = None) -> None:
+        for columns, where in self.unique_keys.get(table, []):
+            if where is not None and not where(row):
+                continue
             key = tuple(row.get(c) for c in columns)
-            if any(tuple(r.get(c) for c in columns) == key for r in self.tables.get(table, [])):
-                raise APIError({"message": "duplicate key value", "code": "23505", "hint": None, "details": None})
+            for other in self.tables.get(table, []):
+                if other is ignore or (where is not None and not where(other)):
+                    continue
+                if tuple(other.get(c) for c in columns) == key:
+                    raise APIError({"message": "duplicate key value", "code": "23505", "hint": None, "details": None})
 
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)

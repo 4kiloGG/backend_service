@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
-from fastapi.testclient import TestClient
 
 import services.course_runs as course_runs_module
-from main import app
-from security.authz import UserContext, get_current_user
-from tests.fakes.supabase import FakeSupabase
 from utils.ethiopian_calendar import ethiopian_year
-from datetime import date
 
 COURSE = "c0000000-0000-0000-0000-000000000001"
 ADMIN_USER, MANAGER_USER = "u-admin", "u-manager"
@@ -19,9 +16,10 @@ THIS_YEAR = ethiopian_year(date.today())
 
 
 @pytest.fixture
-def db(monkeypatch):
-    fake = FakeSupabase(
-        {
+def db(fake_db):
+    fake = fake_db(
+        course_runs_module,
+        tables={
             "courses": [{"id": COURSE, "code": "BIB101", "title": "Bible basics", "status": "active"}],
             "students": [
                 {"id": "s-admin", "user_id": ADMIN_USER, "academic_year": None},
@@ -32,11 +30,10 @@ def db(monkeypatch):
                 # no stored batch yet: worked out from the year of study (4th year -> joined 3 years ago)
                 {"id": "s-legacy", "user_id": LEGACY_USER, "batch_year": None, "academic_year": "senior"},
             ],
-        }
+        },
     )
     fake.unique("course_runs", "course_id", "ec_year", "batch_year")
     fake.unique("course_enrollments", "run_id", "student_id")
-    monkeypatch.setattr(course_runs_module, "get_supabase_client", lambda: fake)
     return fake
 
 
@@ -44,14 +41,8 @@ ROLES = {ADMIN_USER: "admin", MANAGER_USER: "course_manager"}
 
 
 @pytest.fixture
-def as_user():
-    def _set(user_id: str):
-        role = ROLES.get(user_id, "student")
-        app.dependency_overrides[get_current_user] = lambda: UserContext(user_id=user_id, role=role)
-        return TestClient(app)
-
-    yield _set
-    app.dependency_overrides.pop(get_current_user, None)
+def as_user(login):
+    return lambda user_id: login(ROLES.get(user_id, "student"), user_id)
 
 
 def _create_run(client, **body):
