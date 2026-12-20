@@ -28,6 +28,8 @@ def approve_user(user_id: str, user: object = Depends(require_role("admin"))):
     try:
         admin_id = user.user_id
         return service.approve_user(user_id, admin_id)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -37,5 +39,7 @@ def reject_user(user_id: str, reason: str = None, user: object = Depends(require
     try:
         admin_id = user.user_id
         return service.reject_user(user_id, admin_id, reason)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

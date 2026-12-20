@@ -51,6 +51,9 @@ def get_shuffle_run_detail(run_id: str) -> Dict[str, Any]:
 
 def deactivate_run_families(run_id: str) -> Dict[str, Any]:
     sb = get_supabase_client()
+    found = sb.table("family_shuffle_runs").select("id").eq("id", run_id).limit(1).execute().data
+    if not found:
+        raise HTTPException(status_code=404, detail="shuffle_run_not_found")
     try:
         sb.table("families").update({"active": False}).eq("shuffle_run_id", run_id).execute()
     except Exception:

@@ -7,6 +7,8 @@ from core.metrics import record_event
 from utils.email import email_service
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
+from fastapi import HTTPException
+
 from security.authz import invalidate_user_cache
 
 
@@ -38,6 +40,8 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to approve user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
         invalidate_user_cache(user_id)
 
         # Log the action (assuming audit table exists)
@@ -95,6 +99,8 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
         invalidate_user_cache(user_id)
 
         # Log the action (method currently commented out)
