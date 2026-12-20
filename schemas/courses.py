@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Any, Dict, List
 from datetime import date, datetime
 
@@ -90,7 +90,13 @@ class CreateCourseResourceRequest(BaseModel):
     duration_sec: int | None = Field(default=None, ge=0)
     metadata: Dict[str, Any] | None = None
     session_id: str | None = None
-    block_id: str | None = None
+    block_id: str = Field(description="The session block the resource belongs to")
+
+    @model_validator(mode="after")
+    def _needs_a_target(self):
+        if not self.url and not self.storage_path:
+            raise ValueError("url or storage_path is required")
+        return self
 
 
 class CreateCourseResourceResponse(BaseModel):
