@@ -55,7 +55,7 @@ router = APIRouter(prefix="/families", tags=["Families"])
 
 # --- Static subpaths FIRST (avoid capture by '/{family_id}') ---
 
-@router.get("/", response_model=FamiliesListResponse)
+@router.get("/", response_model=FamiliesListResponse, dependencies=[Depends(get_current_user)])
 def families_list_route(
     apostle_id: str | None = Query(None, description="Filter by apostle id"),
     search: str | None = Query(None, description="Case-insensitive search over code/name"),
@@ -157,11 +157,11 @@ def assign_new_student_route(payload: AssignNewStudentRequest):
 
 """Ordering note: keep all static paths defined above. Dynamic family routes below."""
 
-@router.get("/{family_id}/members", response_model=FamilyMembersResponse)
+@router.get("/{family_id}/members", response_model=FamilyMembersResponse, dependencies=[Depends(get_current_user)])
 def family_members_route(family_id: str):
     return get_family_members(family_id)
 
-@router.get("/{family_id}", response_model=FamilyResponse)
+@router.get("/{family_id}", response_model=FamilyResponse, dependencies=[Depends(get_current_user)])
 def get_family_route(family_id: str):
     return get_family(family_id)
 
