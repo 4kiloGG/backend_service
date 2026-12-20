@@ -50,7 +50,7 @@ def unregister_device_token(
     """Unregister a device token."""
     
     try:
-        result = expo_push_service.unregister_device_token(token)
+        result = expo_push_service.unregister_device_token(current_user.user_id, token)
         return result
         
     except Exception as e:

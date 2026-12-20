@@ -69,12 +69,14 @@ class ExpoPushService:
             record_event("device_token_register_error")
             raise Exception(f"Failed to register device token: {exc}")
 
-    def unregister_device_token(self, token: str) -> Dict[str, Any]:
+    def unregister_device_token(self, user_id: str, token: str) -> Dict[str, Any]:
+        """Switch off one of the user's own devices. Someone else's token reads as not found."""
         try:
             update_resp = (
                 self.supabase.table("device_tokens")
                 .update({"is_active": False})
                 .eq("token", token)
+                .eq("user_id", user_id)
                 .execute()
             )
             if not update_resp.data:
