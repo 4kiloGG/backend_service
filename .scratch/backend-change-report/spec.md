@@ -30,8 +30,8 @@ Only active accounts use the app; other accounts can only see and complete their
 
 1. As an admin, I want a pending account to be unable to use anything but its own profile, so that unapproved people can't see members' data.
 2. As a rejected or disabled user, I want a clear `account_not_active` answer when I open a feature, so that the app can show me why.
-3. As a pending student, I want to view and complete my profile, so that my approval can go ahead.
-4. As a pending student, I want to log out and refresh my session, so that the app keeps working on the pending screen.
+3. As a user whose account isn't active, I want to still read and update my own profile, so that the app can show my status.
+4. As a pending, rejected or disabled user, I want login and token refresh to answer 403 with my status, so that the app shows the right screen instead of treating me as logged out.
 5. As a user whose account was just rejected or disabled, I want my existing token to stop working for app features, so that a rejection takes effect without waiting for the token to expire.
 6. As a student whose account was just approved, I want features to open within a few minutes at most, so that I'm not stuck after approval.
 7. As an admin, I want token refresh to refuse accounts that aren't active, so that a refreshed session can't outlive a rejection.
@@ -134,7 +134,7 @@ Only active accounts use the app; other accounts can only see and complete their
 
 - The current-user dependency loads the account status together with the role (one query) and caches both for the existing short TTL. Approving, rejecting or disabling an account clears that user's cache entry in the process that made the change.
 - A non-active account (pending, rejected, disabled) gets 403 `account_not_active` everywhere except: reading and updating their own profile, and the auth routes (login, refresh, logout). Keep the allow-list explicit and small, in one place.
-- Token refresh refuses non-active accounts, the same way login does. This is the change in the open PR #21 (`feat/auth-refresh-account-status`); port it onto this branch instead of waiting for that PR, keeping `dev-main`'s refresh structure (auth client, role from `students.role`).
+- Token refresh refuses non-active accounts with 403, the same way login does. Today the refresh route turns every error into 401, which the app reads as an expired session; it must answer 403 for a non-active account, 403 `profile_required` for a missing profile, and 503 when the status can't be read. Pending users never hold a token in practice (login refuses them and the app shows its pending screen), so the every-request check mainly cuts off tokens issued before a rejection or disable. This is the change in the open PR #21 (`feat/auth-refresh-account-status`); port it onto this branch instead of waiting for that PR, keeping `dev-main`'s refresh structure (auth client, role from `students.role`).
 - Remove every `superadmin` check; admin is the highest role.
 
 ### Attendance QR codes
