@@ -7,7 +7,9 @@ from core.config import get_settings
 from core.metrics import record_event
 import uuid, os
 import traceback
+import logging
 
+logger = logging.getLogger("media")
 router = APIRouter(prefix="/media", tags=["Media"])
 
 class UploadResponse(BaseModel):
@@ -72,6 +74,11 @@ def upload_media(
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)
 
 
+MAX_FOLDER_DEPTH = 4
+# Supabase storage list() returns at most this many entries per call.
+STORAGE_PAGE_SIZE = 1000
+
+
 class MediaListItem(BaseModel):
     path: str
     url: str | None
@@ -82,6 +89,52 @@ class MediaListResponse(BaseModel):
     items: list[MediaListItem]
     next_cursor: str | None = None
 
+
+def _list_folder(sb, bucket: str, folder: str) -> list:
+    """Return every entry in one storage folder, paging past Supabase's 1k cap."""
+    entries: list = []
+    seen: set[str] = set()
+    offset = 0
+    while True:
+        page = sb.storage.from_(bucket).list(
+            path=folder,
+            options={
+                "limit": STORAGE_PAGE_SIZE,
+                "offset": offset,
+                "sortBy": {"column": "name", "order": "asc"},
+            },
+        ) or []
+        new_entries = [e for e in page if (e.get("name") or "") not in seen]
+        for entry in new_entries:
+            seen.add((entry.get("name") or ""))
+        entries.extend(new_entries)
+        # Stop on a short page, or if a backend ignores offset and repeats names.
+        if len(page) < STORAGE_PAGE_SIZE or not new_entries:
+            return entries
+        offset += len(page)
+
+
+def _collect_media(sb, bucket: str, folder: str, out: list[MediaListItem], depth: int = 0) -> None:
+    """Walk storage folders under `folder` and fill `out` with file entries."""
+    if depth > MAX_FOLDER_DEPTH:
+        return
+    entries = _list_folder(sb, bucket, folder)
+    for entry in entries:
+        name = (entry.get("name") or "").strip("/")
+        if not name:
+            continue
+        path = f"{folder}/{name}" if folder else name
+        metadata = entry.get("metadata") or {}
+        if metadata or entry.get("id"):
+            out.append(MediaListItem(
+                path=path,
+                url=build_media_url(path),
+                content_type=metadata.get("mimetype"),
+                size=metadata.get("size"),
+            ))
+        else:
+            _collect_media(sb, bucket, path, out, depth + 1)
+
 @router.get("/list", response_model=MediaListResponse, dependencies=[Depends(require_role("admin"))])
 def list_media(
     entity: str = Query(..., pattern="^(announcement|event|course)$"),
@@ -90,29 +143,22 @@ def list_media(
     limit: int = Query(50, le=200),
 ):
     settings = get_settings()
+    bucket = settings.media_bucket
     ensure_media_bucket()
-    folder = f"{entity}s/{entity_id}" if entity_id else f"{entity}s"
-    storage = get_supabase_client().storage.from_(settings.media_bucket)
-    # Files live at <entity>s/<entity id>/<file>. Storage lists one level at a time, and
-    # folders come back with no id and no metadata, so walk at most two levels.
+    prefix = f"{entity}s"
+    if entity_id:
+        prefix += f"/{entity_id}"
+    sb = get_supabase_client()
+    # Supabase storage list is shallow (one folder per call), so walk the folders under the prefix.
     items: list[MediaListItem] = []
-
-    def collect(path: str, depth: int) -> None:
-        for entry in storage.list(path, {"limit": 1000}) or []:
-            name = entry.get("name")
-            if not name:
-                continue
-            full = f"{path}/{name}"
-            if entry.get("id") is None:
-                if depth > 0:
-                    collect(full, depth - 1)
-                continue
-            if cursor and full <= cursor:
-                continue
-            meta = entry.get("metadata") or {}
-            items.append(MediaListItem(path=full, url=build_media_url(full), content_type=meta.get("mimetype"), size=meta.get("size")))
-
-    collect(folder, 0 if entity_id else 1)
+    try:
+        _collect_media(sb, bucket, prefix, items)
+    except Exception:
+        record_event("media_list_error_total")
+        logger.exception("media_list_failed", extra={"extra": {"entity": entity, "prefix": prefix}})
+        raise HTTPException(status_code=500, detail="media_list_failed")
+    if cursor:
+        items = [i for i in items if i.path > cursor]
     items.sort(key=lambda i: i.path)
     page = items[:limit]
     next_cursor = page[-1].path if len(items) > limit else None

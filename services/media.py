@@ -35,7 +35,12 @@ def ensure_bucket(bucket: str, *, public: bool = True) -> None:
     try:
         existing = {getattr(b, "name", None) or getattr(b, "id", None) for b in sb.storage.list_buckets()}
         if bucket not in existing:
-            sb.storage.create_bucket(bucket, options={"public": public})
+            try:
+                # storage3 >= 2.x takes the options in a dict
+                sb.storage.create_bucket(bucket, options={"public": public})
+            except TypeError:
+                # older storage3 versions take `public` as a keyword argument
+                sb.storage.create_bucket(bucket, public=public)
     except Exception:
         logger.exception("could not ensure storage bucket %s", bucket)
         return

@@ -43,7 +43,7 @@ def list_comments(post_id: str, limit: int = Query(50, ge=1, le=100), cursor: Op
 def create_comment(post_id: str, payload: ForumCommentCreate, user: UserContext = Depends(get_current_user)):
     # ensure payload.post_id matches path for safety
     if payload.post_id != post_id:
-        raise ValueError("post_id_mismatch")
+        raise HTTPException(status_code=400, detail="post_id_mismatch")
     return create_forum_comment(payload, user.user_id)
 
 @router.patch("/comments/{comment_id}", response_model=ForumComment, dependencies=[Depends(require_min_role("student"))])
