@@ -183,9 +183,9 @@ The dev Render service is `https://backend-service-dev.onrender.com`.
 
 
 ### Migration Files
-- `migrations/20250821_announce.sql` – announcements table
-- `migrations/20250821_events.sql` – events table
-- `seeds/seed_announcements_events.sql` – dev/test seed data
+All migrations live in `supabase/migrations/`, named `<YYYYMMDDHHMMSS>_<name>.sql` and applied in name order. `npx supabase start` (or `npx supabase db reset`) applies them to the local database. Each one is safe to run more than once.
+
+**Applying migrations by hand in the Supabase dashboard:** they moved from `migrations/` to `supabase/migrations/` (same contents, new names). Apply any you haven't run yet, in name order. New migrations go in `supabase/migrations/` with a timestamp later than the last file.
 
 ## Project Structure
 ```
@@ -195,7 +195,7 @@ services/      # business logic orchestrating external calls
 schemas/       # Pydantic models
 utils/         # helpers/utilities
 tests/         # pytest test modules
-supabase/      # migrations & seeds (see above)
+supabase/      # Supabase CLI config and migrations (see above)
 ```
 
 ## Health Check

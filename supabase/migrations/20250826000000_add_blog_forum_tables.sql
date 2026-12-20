@@ -164,17 +164,21 @@ CREATE TRIGGER forum_comments_touch_updated
 BEFORE UPDATE ON public.forum_comments
 FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
--- Images JSON structure / length constraints
-ALTER TABLE public.blog_posts ADD CONSTRAINT blog_posts_images_is_array 
+-- Images JSON structure / length constraints (dropped first so the migration can run again)
+ALTER TABLE public.blog_posts DROP CONSTRAINT IF EXISTS blog_posts_images_is_array;
+ALTER TABLE public.blog_posts ADD CONSTRAINT blog_posts_images_is_array
 CHECK (jsonb_typeof(images) = 'array');
 
-ALTER TABLE public.blog_posts ADD CONSTRAINT blog_posts_images_len 
+ALTER TABLE public.blog_posts DROP CONSTRAINT IF EXISTS blog_posts_images_len;
+ALTER TABLE public.blog_posts ADD CONSTRAINT blog_posts_images_len
 CHECK (jsonb_array_length(images) <= 12);
 
-ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_images_is_array 
+ALTER TABLE public.forum_posts DROP CONSTRAINT IF EXISTS forum_posts_images_is_array;
+ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_images_is_array
 CHECK (jsonb_typeof(images) = 'array');
 
-ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_images_len 
+ALTER TABLE public.forum_posts DROP CONSTRAINT IF EXISTS forum_posts_images_len;
+ALTER TABLE public.forum_posts ADD CONSTRAINT forum_posts_images_len
 CHECK (jsonb_array_length(images) <= 6);
 
 -- End of migration

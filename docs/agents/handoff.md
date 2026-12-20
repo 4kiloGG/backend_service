@@ -23,8 +23,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 ## Built on `core-architecture` (uncommitted at handoff unless git says otherwise)
 
 - **Local environment**: `Dockerfile` (restored; deleted by accident in `18e1125`), `docker-compose.yml` (api, worker, redis), `.dockerignore`, `supabase/config.jsonc`, `scripts/seed_demo_users.py` (local-only demo accounts), README section, `.env.example` hint.
-- **Migration fixes**: `migrations/000_bootstrap_dashboard_tables.sql` (announcements, events, attendance were dashboard-made, never migrated); `migrations/20251106_add_course_offering_to_attendance.sql` restored (emptied by accident in `ada44e0`).
-- **Course runs** (`migrations/20261220_add_course_runs.sql`, `services/course_runs.py`, `routers/courses/course_runs_router.py`, `schemas/course_runs.py`, `utils/ethiopian_calendar.py`, `utils/qr_image.py`): run = course + optional `batch_year` (the E.C. year its students joined), taught in an `ec_year`; other batches get `wrong_batch`; open/closed/completed; registration QR `run:<id>`; self-registration; `GET /course-runs/open`; old admin enrollment/offering routes attach to the course's current run; `course:` QR no longer records attendance (400 / 410).
+- **Migration fixes**: the bootstrap migration (`supabase/migrations/20250819000001_bootstrap_dashboard_tables.sql`) (announcements, events, attendance were dashboard-made, never migrated); the attendance migration (`20251106000001_add_course_offering_to_attendance.sql`) restored (emptied by accident in `ada44e0`).
+- **Course runs** (`supabase/migrations/20261220000000_add_course_runs.sql`, `services/course_runs.py`, `routers/courses/course_runs_router.py`, `schemas/course_runs.py`, `utils/ethiopian_calendar.py`, `utils/qr_image.py`): run = course + optional `batch_year` (the E.C. year its students joined), taught in an `ec_year`; other batches get `wrong_batch`; open/closed/completed; registration QR `run:<id>`; self-registration; `GET /course-runs/open`; old admin enrollment/offering routes attach to the course's current run; `course:` QR no longer records attendance (400 / 410).
 - **Tests**: `tests/fakes/supabase.py`, course-run and calendar tests, `tests/conftest.py` clears the cached `get_settings()` around every test.
 
 ## Next
@@ -36,7 +36,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 ## Traps
 
 - `get_settings()` is `lru_cache`d: a test that changes env vars leaks into later tests unless the cache is cleared (now done in `tests/conftest.py`).
-- Migrations in `migrations/` sort badly by name (same-day policy files before their tables). Moving them into `supabase/migrations/` with timestamps is Q17, still waiting; until then the local stack runs from a scratch copy, so `npx supabase start` in the repo finds no migrations.
+- New migrations go in `supabase/migrations/` with a 14-digit timestamp after the last file, and must be safe to run twice (`if not exists`, drop-then-add for constraints). Check with `npx supabase db reset`, then apply every file again with `psql` to prove it.
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
 - Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
