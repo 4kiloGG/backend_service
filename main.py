@@ -1,11 +1,12 @@
 from postgrest.exceptions import APIError
 from fastapi import FastAPI, Request, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from core.metrics import prometheus_metrics
 from fastapi.middleware.cors import CORSMiddleware
 from core.config import get_settings
 from core.logging_config import configure_logging
-import logging, time, uuid
+import json, logging, time, uuid
 
 from routers.registration.router import router as registration_router
 from routers.auth.router import router as auth_router
@@ -113,6 +114,34 @@ async def postgrest_error_handler(request: Request, exc: APIError):
         content={"error": {"code": str(status), "message": message}, "request_id": rid},
     )
 
+_REQUEST_PARTS = {"body", "query", "path", "header", "cookie"}
+
+
+def _field_errors(exc: RequestValidationError) -> list[dict]:
+    fields = []
+    for err in exc.errors():
+        loc = [str(part) for part in err.get("loc", ())]
+        location = loc[0] if loc and loc[0] in _REQUEST_PARTS else "body"
+        path = loc[1:] if loc and loc[0] in _REQUEST_PARTS else loc
+        message = str(err.get("msg", "Invalid value"))
+        if message.startswith("Value error, "):
+            message = message[len("Value error, "):]
+        fields.append({"field": ".".join(path) or location, "location": location, "message": message})
+    return fields
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    rid = getattr(request.state, "request_id", None)
+    fields = _field_errors(exc)
+    logger.info("validation_error", extra={"extra": {"request_id": rid, "fields": fields}})
+    summary = "; ".join(f"{f['field']}: {f['message']}" for f in fields) or "Invalid request."
+    return JSONResponse(
+        status_code=422,
+        content={"error": {"code": "422", "message": summary, "fields": fields}, "request_id": rid},
+    )
+
+
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException):  # type: ignore[override]
     rid = getattr(request.state, "request_id", None)
@@ -128,6 +157,37 @@ async def http_exception_handler(request: Request, exc: HTTPException):  # type:
             "request_id": rid,
         },
     )
+
+
+_default_openapi = app.openapi
+
+
+def _openapi_with_error_envelope():
+    """Document 422 responses with the error envelope instead of FastAPI's ``detail`` list."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    from schemas.errors import ValidationErrorResponse
+
+    spec = _default_openapi()
+    components = spec.setdefault("components", {}).setdefault("schemas", {})
+    model_schema = ValidationErrorResponse.model_json_schema(ref_template="#/components/schemas/{model}")
+    components.update(model_schema.pop("$defs", {}))
+    components["ValidationErrorResponse"] = model_schema
+    old_ref, new_ref = "#/components/schemas/HTTPValidationError", "#/components/schemas/ValidationErrorResponse"
+    for operations in spec.get("paths", {}).values():
+        for operation in operations.values():
+            content = operation.get("responses", {}).get("422", {}).get("content", {}).get("application/json", {})
+            if content.get("schema", {}).get("$ref") == old_ref:
+                content["schema"] = {"$ref": new_ref}
+    components.pop("HTTPValidationError", None)
+    # FastAPI's item schema is only used by the schema just removed.
+    if '"#/components/schemas/ValidationError"' not in json.dumps(spec):
+        components.pop("ValidationError", None)
+    app.openapi_schema = spec
+    return spec
+
+
+app.openapi = _openapi_with_error_envelope
 
 
 @app.get("/health", tags=["System"])  # lightweight liveness check
