@@ -81,6 +81,8 @@ def _attendance_response(row: Dict[str, Any], method: str) -> AttendanceResponse
         course_offering_id=row.get("course_offering_id"),
         event_id=row.get("event_id"),
         week_id=row.get("week_id"),
+        run_id=row.get("run_id"),
+        week_number=row.get("week_number"),
         timestamp=_parse_timestamp(row.get("timestamp")),
         method=method,  # type: ignore[arg-type]
         recorded_by=row.get("recorded_by"),
@@ -285,6 +287,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
 
 def list_attendance(
     *,
+    run_id: Optional[str] = None,
     course_id: Optional[str] = None,
     course_offering_id: Optional[str] = None,
     event_id: Optional[str] = None,
@@ -293,14 +296,16 @@ def list_attendance(
     cursor: Optional[str] = None,
     limit: int = 50,
 ) -> AttendanceQueryResponse:
-    provided = [bool(course_id), bool(course_offering_id), bool(event_id)]
+    provided = [bool(run_id), bool(course_id), bool(course_offering_id), bool(event_id)]
     if provided.count(True) != 1:
-        raise HTTPException(status_code=400, detail="provide_exactly_one_of_course_offering_or_event")
+        raise HTTPException(status_code=400, detail="provide_exactly_one_of_run_course_offering_or_event")
 
     sb = get_supabase_client()
     query = sb.table("attendance").select(
-        "id,student_id,course_id,course_offering_id,event_id,timestamp,method,recorded_by"
+        "id,student_id,course_id,course_offering_id,event_id,week_id,run_id,week_number,timestamp,method,recorded_by"
     )
+    if run_id:
+        query = query.eq("run_id", run_id)
     if course_id:
         query = query.eq("course_id", course_id)
     if course_offering_id:

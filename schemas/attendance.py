@@ -31,6 +31,8 @@ class AttendanceResponse(BaseModel):
     course_offering_id: Optional[str] = None
     event_id: Optional[str] = None
     week_id: Optional[str] = None
+    run_id: Optional[str] = Field(None, description="Course run this record counts for; null for events and older records")
+    week_number: Optional[int] = Field(None, description="Week of the run this record counts for")
     timestamp: datetime
     method: AttendanceMethod
     recorded_by: Optional[str] = None
@@ -46,3 +48,39 @@ class QRCodeResponse(BaseModel):
     target_type: Literal['course', 'event', 'offering'] = Field(..., description="Whether this QR code is for a course, offering, or event")
     target_id: str = Field(..., description="The ID of the offering or event")
     expires_at: datetime = Field(..., description="When this code stops being shown; fetch the next one before then")
+
+
+class AttendanceWeek(BaseModel):
+    week_number: int
+    title: Optional[str] = Field(None, description="The week's title at the offering that held it")
+    present: bool
+    timestamp: Optional[datetime] = Field(None, description="When the student was marked present")
+    method: Optional[AttendanceMethod] = None
+    course_offering_id: Optional[str] = Field(None, description="The offering the student attended that week")
+
+
+class RunAttendance(BaseModel):
+    run_id: str
+    course_id: str
+    course_title: Optional[str] = None
+    ec_year: int
+    batch_year: Optional[int] = None
+    status: str
+    weeks: List[AttendanceWeek] = Field(
+        ..., description="One row per held week (its meeting's attendance window has closed), plus any week already attended"
+    )
+    week_count: int
+    present_count: int
+
+
+class EventAttendance(BaseModel):
+    event_id: str
+    title: Optional[str] = None
+    starts_at: Optional[datetime] = None
+    timestamp: datetime
+    method: AttendanceMethod
+
+
+class MyAttendanceResponse(BaseModel):
+    runs: List[RunAttendance]
+    events: List[EventAttendance] = Field(..., description="Events attended, newest first; empty when filtered to one run")

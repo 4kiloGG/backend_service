@@ -5,6 +5,7 @@ from schemas.attendance import (
     AttendanceCreateManualRequest,
     AttendanceResponse,
     AttendanceQueryResponse,
+    MyAttendanceResponse,
     QRCodeResponse,
 )
 from services.attendance import (
@@ -15,6 +16,7 @@ from services.attendance import (
     generate_qr_code_for_offering,
     generate_qr_code_for_event,
 )
+from services.attendance_history import my_attendance
 from security.authz import get_current_user, UserContext, require_role
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
@@ -31,8 +33,23 @@ def mark_manual(payload: AttendanceCreateManualRequest, user: UserContext = Depe
     return mark_attendance_manual(user.user_id, payload)
 
 
-@router.get("", response_model=AttendanceQueryResponse, dependencies=[Depends(require_role("admin", "qr-moderator"))])
+@router.get("/me", response_model=MyAttendanceResponse)
+def my_attendance_route(
+    run_id: Optional[str] = Query(None, description="Only this run (one course card); events are then left out"),
+    user: UserContext = Depends(get_current_user),
+):
+    """The caller's attendance: each held week of every run they're registered in, present or
+    absent, and the events they attended."""
+    return my_attendance(user.user_id, run_id)
+
+
+@router.get(
+    "",
+    response_model=AttendanceQueryResponse,
+    dependencies=[Depends(require_role("admin", "qr-moderator", "course_manager"))],
+)
 def list_attendance_route(
+    run_id: Optional[str] = Query(None, description="Records counted for this course run"),
     course_id: Optional[str] = Query(None),
     course_offering_id: Optional[str] = Query(None),
     event_id: Optional[str] = Query(None),
@@ -41,7 +58,9 @@ def list_attendance_route(
     cursor: Optional[str] = Query(None),
     limit: int = Query(50, le=100),
 ):
+    """Staff list. Give exactly one of run_id, course_id, course_offering_id or event_id."""
     return list_attendance(
+        run_id=run_id,
         course_id=course_id,
         course_offering_id=course_offering_id,
         event_id=event_id,

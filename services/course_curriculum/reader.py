@@ -248,6 +248,56 @@ def _safe_timezone(tz_name: str) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
+def _meeting_schedule(offering: CourseOfferingDetail) -> tuple[ZoneInfo, int, time]:
+    """The offering's timezone, meeting weekday (Monday = 0) and local meeting time."""
+    tz = _safe_timezone(offering.timezone)
+    meeting_day = MEETING_DAY_INDEX.get(str(offering.meeting_day).lower(), 0)
+    meeting_time = offering.meeting_time
+    if isinstance(meeting_time, str):
+        meeting_time = time.fromisoformat(meeting_time)
+    return tz, meeting_day, meeting_time
+
+
+# Bounds the walk over past meetings: about ten years of weekly meetings.
+_MAX_MEETINGS = 520
+
+
+def held_week_numbers(
+    offering: CourseOfferingDetail,
+    weeks: List[CourseWeekDetail],
+    now: datetime,
+) -> set[int]:
+    """Week numbers this offering has held: meetings whose attendance window has closed.
+
+    Each past meeting counts for the week check-in used for it (the latest published week
+    released before the window closed, see get_current_session_window), so history and
+    check-in agree. A week released after a later one, or never published, is never held.
+    """
+    released = sorted(
+        (week for week in weeks if week.is_published and _normalize_dt(week.released_at) is not None),
+        key=lambda week: _normalize_dt(week.released_at),
+    )
+    if not released:
+        return set()
+
+    tz, meeting_day, meeting_time = _meeting_schedule(offering)
+    attendance_delta = timedelta(minutes=offering.attendance_window_minutes or 0)
+    first_release_local = _normalize_dt(released[0].released_at).astimezone(tz)
+    # The meeting day on or just before the first release; earlier meetings had no week.
+    meeting_date = first_release_local.date() - timedelta(days=(first_release_local.weekday() - meeting_day) % 7)
+
+    held: set[int] = set()
+    for _ in range(_MAX_MEETINGS):
+        window_end = (datetime.combine(meeting_date, meeting_time, tzinfo=tz) + attendance_delta).astimezone(timezone.utc)
+        if window_end > now:
+            break
+        current = [week for week in released if _normalize_dt(week.released_at) <= window_end]
+        if current:
+            held.add(max(week.week_number for week in current))
+        meeting_date += timedelta(days=7)
+    return held
+
+
 def _select_week_for_datetime(
     visible_weeks: List[CourseWeekDetail],
     all_weeks: List[CourseWeekDetail],
@@ -362,13 +412,8 @@ def get_current_session_window(
     now = reference_time or clock.now()
     offering = _load_offering(offering_id)
 
-    tz = _safe_timezone(offering.timezone)
+    tz, meeting_day, meeting_time = _meeting_schedule(offering)
     local_now = now.astimezone(tz)
-
-    meeting_day = MEETING_DAY_INDEX.get(str(offering.meeting_day).lower(), 0)
-    meeting_time = offering.meeting_time
-    if isinstance(meeting_time, str):
-        meeting_time = time.fromisoformat(meeting_time)
 
     next_delta_days = (meeting_day - local_now.weekday()) % 7
     next_date = local_now.date() + timedelta(days=next_delta_days)

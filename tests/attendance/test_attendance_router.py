@@ -23,7 +23,7 @@ def override_auth_dependencies():
 def test_list_attendance_forwards_offering_id(monkeypatch):
     captured_params = {}
 
-    def fake_list_attendance(*, course_id=None, course_offering_id=None, event_id=None, student_id=None, week_id=None, cursor=None, limit=50):
+    def fake_list_attendance(*, run_id=None, course_id=None, course_offering_id=None, event_id=None, student_id=None, week_id=None, cursor=None, limit=50):
         captured_params.update(
             {
                 "course_id": course_id,
