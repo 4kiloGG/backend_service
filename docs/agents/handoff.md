@@ -37,6 +37,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 
 ## Traps
 
+- Request handlers and dependencies that call Supabase or `httpx`/`requests` must be plain `def`, so FastAPI runs them in its thread pool; an `async def` with blocking calls stalls the single server process (`tests/authz/test_sign_in_does_not_block.py`). Only `routers/auth/confirmation_router.py` is genuinely async.
+- Tokens are verified locally against `/auth/v1/.well-known/jwks.json` (`utils/jwt.py`, EC or RSA keys, algorithm from the key). Only tokens with no usable key go to Supabase's `/auth/v1/user`. Review of 2026-12-20: `.scratch/backend-change-report/review-2026-12-20.md`.
 - `get_settings()` is `lru_cache`d: a test that changes env vars leaks into later tests unless the cache is cleared (now done in `tests/conftest.py`).
 - New migrations go in `supabase/migrations/` with a 14-digit timestamp after the last file, and must be safe to run twice (`if not exists`, drop-then-add for constraints). Check with `npx supabase db reset`, then apply every file again with `psql` to prove it.
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
