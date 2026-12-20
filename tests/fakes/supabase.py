@@ -135,9 +135,22 @@ class FakeQuery:
         self._op = "delete"
         return self
 
-    def _add(self, op: str, column: str, value: Any):
-        self._filters.append(lambda row: _compare(op, row.get(column), value))
+    @property
+    def not_(self):
+        """Negate the next filter, like ``query.not_.is_("col", "null")``."""
+        self._negate_next = True
         return self
+
+    def _push(self, predicate):
+        if getattr(self, "_negate_next", False):
+            self._negate_next = False
+            inner = predicate
+            predicate = lambda row: not inner(row)  # noqa: E731
+        self._filters.append(predicate)
+        return self
+
+    def _add(self, op: str, column: str, value: Any):
+        return self._push(lambda row: _compare(op, row.get(column), value))
 
     def eq(self, column: str, value: Any):
         return self._add("eq", column, value)
@@ -162,8 +175,7 @@ class FakeQuery:
 
     def in_(self, column: str, values: Iterable[Any]):
         wanted = {str(v) for v in values}
-        self._filters.append(lambda row: str(row.get(column)) in wanted)
-        return self
+        return self._push(lambda row: str(row.get(column)) in wanted)
 
     def or_(self, expression: str, **_kwargs):
         self._filters.append(parse_or(expression))

@@ -106,3 +106,9 @@ def test_upsert_on_conflict_updates_the_matching_row():
     db.table("prefs").upsert({"user_id": "u", "kind": "blog", "on": False}, on_conflict="user_id,kind").execute()
     db.table("prefs").upsert({"user_id": "u", "kind": "forum", "on": False}, on_conflict="user_id,kind").execute()
     assert [(r["kind"], r["on"]) for r in db.tables["prefs"]] == [("blog", False), ("forum", False)]
+
+
+def test_not_negates_the_next_filter_only():
+    db = FakeSupabase({"t": [{"id": "1", "u": None, "r": "a"}, {"id": "2", "u": "x", "r": "a"}, {"id": "3", "u": "y", "r": "b"}]})
+    rows = db.table("t").select("*").not_.is_("u", "null").eq("r", "a").execute().data
+    assert [r["id"] for r in rows] == ["2"]
