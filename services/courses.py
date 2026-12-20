@@ -2,6 +2,7 @@ from datetime import date
 from typing import List, Optional, Dict
 
 from core.supabase.client import get_supabase_client
+from services.course_runs import resolve_run_for_course
 from .utils import get_student_id_by_userid
 from postgrest.exceptions import APIError
 from schemas.courses import (
@@ -224,14 +225,15 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
+    run_id = resolve_run_for_course(sb, course_id, payload.run_id)["id"]
     added = 0
     already = 0
     completed = 0
     for sid in payload.student_ids:
-        # Check existing
-        existing = sb.table("course_enrollments").select("completed_at").eq("course_id", course_id).eq("student_id", sid).execute().data
+        # Check existing registration in this run (staff can add any year group)
+        existing = sb.table("course_enrollments").select("id,completed_at").eq("run_id", run_id).eq("student_id", sid).execute().data
         if not existing:
-            row = {"course_id": course_id, "student_id": sid}
+            row = {"course_id": course_id, "run_id": run_id, "student_id": sid}
             if payload.completed:
                 row["completed_at"] = "now()"
             sb.table("course_enrollments").insert(row).execute()

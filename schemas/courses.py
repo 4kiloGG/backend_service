@@ -137,6 +137,7 @@ class UpdateCourseResponse(BaseModel):
 
 class EnrollmentUpsertRequest(BaseModel):
     student_ids: list[str]
+    run_id: str | None = None  # course run to register into; defaults to the course's current run
     completed: bool | None = None  # If provided and true -> set completed_at
 
 class EnrollmentUpsertResponse(BaseModel):

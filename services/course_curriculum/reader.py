@@ -205,7 +205,7 @@ def _load_offering(offering_id: str) -> CourseOfferingDetail:
     sb = get_supabase_client()
     resp = (
         sb.table("course_offerings")
-        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .select("id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
         .eq("id", offering_id)
         .single()
         .execute()
@@ -225,7 +225,7 @@ def list_offerings_for_course(course_id: str) -> list[CourseOfferingDetail]:
     resp = (
         sb.table("course_offerings")
         .select(
-            "id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
+            "id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
         )
         .eq("course_id", course_id)
         .order("created_at")
@@ -306,7 +306,7 @@ def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -
     sb = get_supabase_client()
     offering_resp = (
         sb.table("course_offerings")
-        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .select("id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
         .eq("id", offering_id)
         .single()
         .execute()

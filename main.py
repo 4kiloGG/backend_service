@@ -19,6 +19,7 @@ from routers.forum.forum_router import router as forum_router
 from routers.families.families_router import router as families_router
 from routers.students.students_router import router as students_router
 from routers.courses.courses_router import router as courses_router
+from routers.courses.course_runs_router import router as course_runs_router
 from routers.attendance.attendance_router import router as attendance_router
 from routers.admin.router import router as admin_router
 from routers.resources.resources_router import router as resources_router
@@ -149,6 +150,7 @@ app.include_router(blog_router)
 app.include_router(forum_router)
 app.include_router(families_router)
 app.include_router(students_router)
+app.include_router(course_runs_router)
 app.include_router(courses_router)
 app.include_router(attendance_router)
 app.include_router(admin_router)

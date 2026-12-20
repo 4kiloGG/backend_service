@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import base64
-import io
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-import qrcode
 from fastapi import HTTPException
 
 from core.metrics import record_event
@@ -19,6 +16,7 @@ from schemas.attendance import (
 )
 from services.course_curriculum import get_current_session_window
 from services.utils import get_student_id_by_userid
+from utils.qr_image import qr_png_base64
 
 
 def _parse_qr_payload(payload: str) -> Tuple[str, str]:
@@ -106,6 +104,9 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
         raise HTTPException(status_code=403, detail="student_id_mismatch")
 
     kind, target_id = _parse_qr_payload(payload.qr_code)
+    if kind == "course":
+        # A course-wide QR is a course run registration QR now; attendance is taken per offering.
+        raise HTTPException(status_code=400, detail="course_qr_is_for_registration")
     target_row = _ensure_target_exists(kind, target_id)
 
     course_id: Optional[str] = None
@@ -259,31 +260,15 @@ def list_attendance(
 
 
 def _generate_qr_image(payload: str) -> str:
-    qr = qrcode.QRCode(
-        version=1,
-        error_correction=qrcode.constants.ERROR_CORRECT_L,
-        box_size=10,
-        border=4,
-    )
-    qr.add_data(payload)
-    qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
-    buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
-    return base64.b64encode(buffer.getvalue()).decode()
+    return qr_png_base64(payload)
 
 
 def generate_qr_code_for_course(course_id: str) -> QRCodeResponse:
-    _ensure_target_exists("course", course_id)
-    payload = f"course:{course_id}"
-    image = _generate_qr_image(payload)
-    record_event("qr_code_generated_course")
-    return QRCodeResponse(
-        qr_code=image,
-        payload=payload,
-        target_type="course",
-        target_id=course_id,
-    )
+    """Retired: a course QR registers students in a course run, it never takes attendance.
+
+    Use GET /course-runs/{run_id}/registration-qr for registration and the offering QR for attendance.
+    """
+    raise HTTPException(status_code=410, detail="use_course_run_registration_qr")
 
 
 def generate_qr_code_for_offering(offering_id: str) -> QRCodeResponse:

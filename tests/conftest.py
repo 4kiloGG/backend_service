@@ -11,3 +11,16 @@ if str(BACKEND) not in sys.path:
 
 # Default: enable authz unless overridden per-test
 os.environ.setdefault("ENABLE_AUTHZ", "true")
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _fresh_settings():
+    """get_settings() is cached: clear it around every test so an env change in one test
+    (e.g. ENABLE_AUTHZ=false) can't leak into the tests that run after it."""
+    from core.config import get_settings
+
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()

@@ -10,6 +10,7 @@ from .offerings import MeetingDay
 
 
 class CourseOfferingCreateRequest(BaseModel):
+    run_id: str | None = None  # course run this offering belongs to; defaults to the course's current run
     label: str | None = None
     cohort: str | None = None
     meeting_day: MeetingDay
