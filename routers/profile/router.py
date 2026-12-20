@@ -41,9 +41,9 @@ def update_me(payload: StudentProfileUpdate, user_id: str = Depends(get_current_
 
 
 @router.post("/me/photo", response_model=ProfileMeResponse)
-async def upload_photo(file: UploadFile = File(...), user_id: str = Depends(get_current_user_id)):
+def upload_photo(file: UploadFile = File(...), user_id: str = Depends(get_current_user_id)):
     try:
-        row, complete = await service.set_profile_photo(user_id, file)
+        row, complete = service.set_profile_photo(user_id, file)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if not row:

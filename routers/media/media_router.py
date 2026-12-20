@@ -21,7 +21,7 @@ class UploadResponse(BaseModel):
     entity_id: str
 
 @router.post("/upload", response_model=UploadResponse, dependencies=[Depends(require_role("admin"))])
-async def upload_media(
+def upload_media(
     entity: str = Query("announcement", pattern="^(announcement|event|course)$"),
     entity_id: str | None = Query(None),
     file: UploadFile = File(...),
@@ -32,7 +32,7 @@ async def upload_media(
     validate_mime(content_type, allow_audio=allow_audio)
     settings = get_settings()
     bucket = settings.media_bucket
-    data = await file.read()
+    data = file.file.read()
     size = len(data)
     if size == 0:
         raise HTTPException(status_code=400, detail="empty_file")
@@ -68,7 +68,7 @@ async def upload_media(
             f"[media_upload_error] entity={entity} entity_id={entity_id} path={relative_path} size={size} err={e}\n" +
             ''.join(traceback.format_exception_only(type(e), e))
         )
-        raise HTTPException(status_code=500, detail="upload_failed")
+        raise HTTPException(status_code=502, detail="storage_unavailable")
     public_url = build_media_url(relative_path)
     record_event("media_upload_success_total")
     return UploadResponse(path=relative_path, url=public_url, content_type=content_type, size=size, entity=entity, entity_id=entity_id)

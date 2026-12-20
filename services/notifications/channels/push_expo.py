@@ -22,7 +22,7 @@ class ExpoPushService:
         self.supabase = get_supabase_client()
         self.expo_push_url = "https://exp.host/--/api/v2/push/send"
 
-    async def register_device_token(
+    def register_device_token(
         self,
         user_id: str,
         token: str,
@@ -69,12 +69,14 @@ class ExpoPushService:
             record_event("device_token_register_error")
             raise Exception(f"Failed to register device token: {exc}")
 
-    async def unregister_device_token(self, token: str) -> Dict[str, Any]:
+    def unregister_device_token(self, user_id: str, token: str) -> Dict[str, Any]:
+        """Switch off one of the user's own devices. Someone else's token reads as not found."""
         try:
             update_resp = (
                 self.supabase.table("device_tokens")
                 .update({"is_active": False})
                 .eq("token", token)
+                .eq("user_id", user_id)
                 .execute()
             )
             if not update_resp.data:
@@ -87,7 +89,7 @@ class ExpoPushService:
             record_event("device_token_unregister_error")
             raise Exception(f"Failed to unregister device token: {exc}")
 
-    async def get_user_device_tokens(
+    def get_user_device_tokens(
         self, user_id: str, platform: Optional[DevicePlatform] = None
     ) -> List[str]:
         try:
@@ -107,7 +109,7 @@ class ExpoPushService:
             print(f"[ERROR] Failed to get user device tokens: {exc}")
             return []
 
-    async def send_push_notification(
+    def send_push_notification(
         self,
         user_id: str,
         title: str,
@@ -129,9 +131,9 @@ class ExpoPushService:
             tokens: List[str] = []
             if platforms:
                 for platform in platforms:
-                    tokens.extend(await self.get_user_device_tokens(user_id, platform))
+                    tokens.extend(self.get_user_device_tokens(user_id, platform))
             else:
-                tokens = await self.get_user_device_tokens(user_id)
+                tokens = self.get_user_device_tokens(user_id)
 
             if not tokens:
                 return {"success": False, "message": "No active device tokens"}
@@ -154,7 +156,7 @@ class ExpoPushService:
                     print(f"[WARN] Failed to send push to {token}: {exc}")
 
             if failed_tokens:
-                await self._cleanup_failed_tokens(failed_tokens)
+                self._cleanup_failed_tokens(failed_tokens)
 
             record_event("push_notification_sent", success_count)
             return {
@@ -181,7 +183,7 @@ class ExpoPushService:
         response.raise_for_status()
         return response.json()
 
-    async def _cleanup_failed_tokens(self, failed_tokens: List[str]) -> None:
+    def _cleanup_failed_tokens(self, failed_tokens: List[str]) -> None:
         try:
             self.supabase.table("device_tokens").update({"is_active": False}).in_("token", failed_tokens).execute()
         except Exception as exc:  # pragma: no cover
@@ -218,8 +220,8 @@ class ExpoPushService:
             return True
         return False
 
-    async def send_test_notification(self, user_id: str) -> Dict[str, Any]:
-        return await self.send_push_notification(
+    def send_test_notification(self, user_id: str) -> Dict[str, Any]:
+        return self.send_push_notification(
             user_id=user_id,
             title="🧪 Test Notification",
             body="This is a test push notification from Gibi Gubae!",

@@ -1,4 +1,5 @@
-from typing import Optional
+from core import clock
+from typing import Any, Dict, Optional
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.family import (
@@ -50,15 +51,34 @@ def create_leave_request(user_id: str, description: Optional[str] = None) -> Cre
 
     return CreateLeaveRequestResponse(request=LeaveRequest(**ins))
 
+def _led_family_id(sb, user_id: str) -> Optional[str]:
+    """The family this user currently leads as father or mother, if any."""
+    stu = sb.table("students").select("id").eq("user_id", user_id).limit(1).execute().data or []
+    if not stu:
+        return None
+    rows = (
+        sb.table("family_members").select("family_id,role")
+        .eq("student_id", stu[0]["id"]).is_("left_at", None).limit(1).execute().data or []
+    )
+    if rows and rows[0].get("role") in ("father", "mother"):
+        return rows[0]["family_id"]
+    return None
+
+
 def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
+    """Admins see every request; leaders also see their family's; everyone sees their own."""
     sb = get_supabase_client()
+    table = sb.table("family_leave_requests")
     if admin:
-        resp = sb.table("family_leave_requests").select("*").order("requested_at", desc=True).execute()
-    else:
-        # list own requests (as student)
-        resp = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).order("requested_at", desc=True).execute()
-    rows = resp.data or []
-    return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in rows])
+        rows = table.select("*").order("requested_at", desc=True).execute().data or []
+        return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in rows])
+    rows = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).execute().data or []
+    family_id = _led_family_id(sb, str(user_id))
+    if family_id:
+        rows += sb.table("family_leave_requests").select("*").eq("family_id", family_id).execute().data or []
+    unique = {r["id"]: r for r in rows}
+    ordered = sorted(unique.values(), key=lambda r: str(r.get("requested_at") or ""), reverse=True)
+    return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in ordered])
 
 def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
     # normalize in case calling code passed raw string
@@ -70,30 +90,31 @@ def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequest
     if existing.get("resolved_at") or existing.get("cancelled_at"):
         raise HTTPException(status_code=400, detail="request already closed")
 
-    updates = {}
-    for k in ["father_approved", "mother_approved", "admin_approved"]:
-        v = getattr(payload, k)
+    now = clock.now().isoformat()
+    updates: Dict[str, Any] = {}
+    # Answers entered for a leader count as that leader's answer.
+    for leader in ("father", "mother"):
+        v = getattr(payload, f"{leader}_approved")
         if v is not None:
-            updates[k] = v
+            updates[f"{leader}_approved"] = v
+            updates[f"{leader}_answered_at"] = now
+    decision = payload.admin_approved
 
-    if not updates:
-        # no-op
+    if not updates and decision is None:
         return AdminDecideLeaveRequestResponse(request=LeaveRequest(**existing))
 
-    # If admin_approved is true, we will immediately resolve and set member.left_at
-    finalize = False
-    if updates.get("admin_approved") is True:
-        finalize = True
+    if decision is not None:
+        # The admin decides; either way the request is closed.
+        merged = {**existing, **updates}
+        said_no = any(
+            merged.get(f"{leader}_answered_at") and merged.get(f"{leader}_approved") is False
+            for leader in ("father", "mother")
+        )
+        updates.update({"admin_approved": decision, "overrode_leaders": bool(decision and said_no), "resolved_at": now})
 
     upd = sb.table("family_leave_requests").update(updates).eq("id", request_id).execute().data[0]
-
-    if finalize:
-        # Close request and set left_at on member
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc).isoformat()
-        sb.table("family_leave_requests").update({"resolved_at": now}).eq("id", request_id).execute()
+    if decision is True:
         sb.table("family_members").update({"left_at": now}).eq("id", upd["member_id"]).execute()
-        upd["resolved_at"] = now
 
     return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd))
 
@@ -107,8 +128,7 @@ def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResp
         raise HTTPException(status_code=400, detail="request already closed")
     if req["requested_by"] != str(user_id):
         raise HTTPException(status_code=403, detail="cannot cancel others' requests")
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat()
+    now = clock.now().isoformat()
     sb.table("family_leave_requests").update({"cancelled_at": now}).eq("id", request_id).execute()
     # return updated list for the user
     return list_leave_requests(admin=False, user_id=user_id)
@@ -131,6 +151,7 @@ def leader_decide_leave_request(user_id: str, request_id: str, payload: LeaderAp
         raise HTTPException(status_code=400, detail="request already closed")
     if req["family_id"] != leader["family_id"]:
         raise HTTPException(status_code=403, detail="not your family")
-    field = "father_approved" if leader["role"] == "father" else "mother_approved"
-    upd = sb.table("family_leave_requests").update({field: bool(payload.approve)}).eq("id", request_id).execute().data[0]
+    role = leader["role"]
+    answer = {f"{role}_approved": bool(payload.approve), f"{role}_answered_at": clock.now().isoformat()}
+    upd = sb.table("family_leave_requests").update(answer).eq("id", request_id).execute().data[0]
     return LeaderApproveLeaveRequestResponse(request=LeaveRequest(**upd))

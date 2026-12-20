@@ -2,6 +2,7 @@ from datetime import date
 from typing import List, Optional, Dict
 
 from core.supabase.client import get_supabase_client
+from services.course_runs import resolve_run_for_course
 from .utils import get_student_id_by_userid
 from postgrest.exceptions import APIError
 from schemas.courses import (
@@ -71,6 +72,9 @@ def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
 def list_course_resources(course_id: str) -> CourseResourcesListResponse:
     items = list_course_resources_for_course(course_id)
     return CourseResourcesListResponse(items=items)
+
+
+COURSE_FINDER_ROLES = {"admin", "course_manager", "qr-moderator"}
 
 
 def _has_course_admin_privileges(role: str) -> bool:
@@ -224,14 +228,15 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
+    run_id = resolve_run_for_course(sb, course_id, payload.run_id)["id"]
     added = 0
     already = 0
     completed = 0
     for sid in payload.student_ids:
-        # Check existing
-        existing = sb.table("course_enrollments").select("completed_at").eq("course_id", course_id).eq("student_id", sid).execute().data
+        # Check existing registration in this run (staff can add any year group)
+        existing = sb.table("course_enrollments").select("id,completed_at").eq("run_id", run_id).eq("student_id", sid).execute().data
         if not existing:
-            row = {"course_id": course_id, "student_id": sid}
+            row = {"course_id": course_id, "run_id": run_id, "student_id": sid}
             if payload.completed:
                 row["completed_at"] = "now()"
             sb.table("course_enrollments").insert(row).execute()
@@ -423,7 +428,7 @@ def list_enrollment_candidates(
 
 
 def list_courses_admin(role: str) -> AdminCoursesListResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
     sb = get_supabase_client()
     resp = sb.table("courses").select("id,code,title,description,status,cover_image_url,created_at").order("created_at", desc=True).execute()
@@ -431,7 +436,7 @@ def list_courses_admin(role: str) -> AdminCoursesListResponse:
 
 
 def get_course_admin(course_id: str, role: str) -> CourseDetailResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()

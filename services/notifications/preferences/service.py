@@ -83,7 +83,10 @@ class NotificationPreferencesService:
                     "push_enabled": settings.push,
                     "in_app_enabled": settings.in_app,
                 }
-                self.supabase.table("notification_preferences").upsert(pref_data).execute()
+                # Match the unique (user_id, notification_type) key, not just the id.
+                self.supabase.table("notification_preferences").upsert(
+                    pref_data, on_conflict="user_id,notification_type"
+                ).execute()
 
             return self.get_user_preferences(user_id)
 

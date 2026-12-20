@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from typing import Any, Optional, Dict, Tuple
 import logging
 import uuid
@@ -158,13 +159,13 @@ class ProfileService:
         ]
         return all(v is not None and str(v).strip() != "" for v in required)
 
-    async def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
+    def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
         if upload is None:
             raise ValueError("file_required")
         content_type = upload.content_type or "image/jpeg"
         validate_mime(content_type, allow_audio=False)
 
-        data = await upload.read()
+        data = upload.file.read()
         if not data:
             raise ValueError("empty_file")
         if len(data) > 4 * 1024 * 1024:
@@ -193,7 +194,7 @@ class ProfileService:
             )
         except Exception as exc:  # pragma: no cover - storage client error surfaces as generic Exception
             self.logger.exception("Profile image upload failed for user %s", user_id)
-            raise ValueError("upload_failed") from exc
+            raise HTTPException(status_code=502, detail="storage_unavailable") from exc
 
         row, complete = self.update_profile(user_id, {"profile_image_path": relative_path})
         return row, complete

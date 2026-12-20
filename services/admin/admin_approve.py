@@ -7,6 +7,9 @@ from core.metrics import record_event
 from utils.email import email_service
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
+from fastapi import HTTPException
+
+from security.authz import invalidate_user_cache
 
 
 class AdminApprove:
@@ -37,6 +40,9 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to approve user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        invalidate_user_cache(user_id)
 
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
@@ -65,16 +71,15 @@ class AdminApprove:
 
         # Send push notification (Triple Delivery Strategy)
         try:
-            import asyncio
             first_name = user_data.get("first_name", "User") if user_data else "User"
-            push_result = asyncio.run(expo_push_service.send_push_notification(
+            push_result = expo_push_service.send_push_notification(
                 user_id=user_id,
                 title="🎉 Account Approved!",
                 body=f"Welcome to Gibi Gubae, {first_name}! Your account has been approved.",
                 data={"type": "account_approved", "action": "dashboard"},
                 action_url="/dashboard",
                 notification_type="account"
-            ))
+            )
             print(f"[INFO] Push notification result: {push_result['message']}")
         except Exception as e:
             print(f"[WARN] Failed to send push notification: {e}")
@@ -93,6 +98,9 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        invalidate_user_cache(user_id)
 
         # Log the action (method currently commented out)
         # self._log_admin_action(admin_id, user_id, "reject", reason)
@@ -122,16 +130,15 @@ class AdminApprove:
 
         # Send push notification (Triple Delivery Strategy)
         try:
-            import asyncio
             rejection_reason = f" Reason: {reason}" if reason else ""
-            push_result = asyncio.run(expo_push_service.send_push_notification(
+            push_result = expo_push_service.send_push_notification(
                 user_id=user_id,
                 title="Account Registration Update",
                 body=f"Unfortunately, your account registration was not approved.{rejection_reason}",
                 data={"type": "account_rejected", "action": "support"},
                 action_url="/support",
                 notification_type="account"
-            ))
+            )
             print(f"[INFO] Push notification result: {push_result['message']}")
         except Exception as e:
             print(f"[WARN] Failed to send push notification: {e}")

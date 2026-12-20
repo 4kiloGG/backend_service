@@ -162,11 +162,7 @@ def list_course_resources_for_course(course_id: str) -> List[CourseResource]:
 
 
 def create_course_resource_for_course(course_id: str, payload: CreateCourseResourceRequest) -> CourseResource:
-    if not payload.block_id:
-        raise HTTPException(status_code=400, detail="block_id_required")
-    if not payload.url and not payload.storage_path:
-        raise HTTPException(status_code=400, detail="resource_target_required")
-
+    # The request schema requires block_id and a url or storage_path.
     sb = get_supabase_client()
 
     block_resp = (

@@ -5,6 +5,7 @@ import base64
 from core.supabase.client import get_supabase_client
 from fastapi import HTTPException
 from schemas.resources import (
+    song_field_error,
     Resource,
     ResourceDetail,
     ResourceAsset,
@@ -139,6 +140,14 @@ def update_resource(resource_id: str, payload: ResourceUpdate) -> ResourceDetail
     update_data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not update_data:
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    if "media_url" in update_data or "lyrics_text" in update_data:
+        current = sb.table("resources").select("type,media_url,lyrics_text").eq("id", resource_id).limit(1).execute().data
+        if not current:
+            raise HTTPException(status_code=404, detail="resource_not_found")
+        merged = {**current[0], **update_data}
+        error = song_field_error(merged["type"], merged.get("media_url"), merged.get("lyrics_text"))
+        if error:
+            raise HTTPException(status_code=422, detail=error)
     res = sb.table("resources").update(update_data).eq("id", resource_id).execute()
     rows = res.data if isinstance(res.data, list) else ([res.data] if res.data else [])
     if not rows:

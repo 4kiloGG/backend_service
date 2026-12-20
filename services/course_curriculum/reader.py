@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.course_curriculum import (
     CourseCurriculumResponse,
@@ -51,7 +52,7 @@ def _week_is_released(week: CourseWeekDetail) -> bool:
     released_at = _normalize_dt(week.released_at)
     if released_at is None:
         return True
-    return released_at <= datetime.now(timezone.utc)
+    return released_at <= clock.now()
 
 
 def _week_visible_for_role(week: CourseWeekDetail, user_role: str | None) -> bool:
@@ -205,7 +206,7 @@ def _load_offering(offering_id: str) -> CourseOfferingDetail:
     sb = get_supabase_client()
     resp = (
         sb.table("course_offerings")
-        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .select("id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
         .eq("id", offering_id)
         .single()
         .execute()
@@ -225,7 +226,7 @@ def list_offerings_for_course(course_id: str) -> list[CourseOfferingDetail]:
     resp = (
         sb.table("course_offerings")
         .select(
-            "id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
+            "id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
         )
         .eq("course_id", course_id)
         .order("created_at")
@@ -245,6 +246,56 @@ def _safe_timezone(tz_name: str) -> ZoneInfo:
         return ZoneInfo(tz_name)
     except Exception:
         return ZoneInfo("UTC")
+
+
+def _meeting_schedule(offering: CourseOfferingDetail) -> tuple[ZoneInfo, int, time]:
+    """The offering's timezone, meeting weekday (Monday = 0) and local meeting time."""
+    tz = _safe_timezone(offering.timezone)
+    meeting_day = MEETING_DAY_INDEX.get(str(offering.meeting_day).lower(), 0)
+    meeting_time = offering.meeting_time
+    if isinstance(meeting_time, str):
+        meeting_time = time.fromisoformat(meeting_time)
+    return tz, meeting_day, meeting_time
+
+
+# Bounds the walk over past meetings: about ten years of weekly meetings.
+_MAX_MEETINGS = 520
+
+
+def held_week_numbers(
+    offering: CourseOfferingDetail,
+    weeks: List[CourseWeekDetail],
+    now: datetime,
+) -> set[int]:
+    """Week numbers this offering has held: meetings whose attendance window has closed.
+
+    Each past meeting counts for the week check-in used for it (the latest published week
+    released before the window closed, see get_current_session_window), so history and
+    check-in agree. A week released after a later one, or never published, is never held.
+    """
+    released = sorted(
+        (week for week in weeks if week.is_published and _normalize_dt(week.released_at) is not None),
+        key=lambda week: _normalize_dt(week.released_at),
+    )
+    if not released:
+        return set()
+
+    tz, meeting_day, meeting_time = _meeting_schedule(offering)
+    attendance_delta = timedelta(minutes=offering.attendance_window_minutes or 0)
+    first_release_local = _normalize_dt(released[0].released_at).astimezone(tz)
+    # The meeting day on or just before the first release; earlier meetings had no week.
+    meeting_date = first_release_local.date() - timedelta(days=(first_release_local.weekday() - meeting_day) % 7)
+
+    held: set[int] = set()
+    for _ in range(_MAX_MEETINGS):
+        window_end = (datetime.combine(meeting_date, meeting_time, tzinfo=tz) + attendance_delta).astimezone(timezone.utc)
+        if window_end > now:
+            break
+        current = [week for week in released if _normalize_dt(week.released_at) <= window_end]
+        if current:
+            held.add(max(week.week_number for week in current))
+        meeting_date += timedelta(days=7)
+    return held
 
 
 def _select_week_for_datetime(
@@ -270,9 +321,8 @@ def _select_week_for_datetime(
         if chosen in visible_weeks:
             return chosen
 
-    if visible_weeks:
-        return min(visible_weeks, key=lambda w: w.week_number)
-
+    # No week released by this meeting: there is no current week (no fallback to week 1,
+    # which used to put attendance on a week that hadn't started).
     return None
 
 
@@ -306,7 +356,7 @@ def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -
     sb = get_supabase_client()
     offering_resp = (
         sb.table("course_offerings")
-        .select("id,course_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
+        .select("id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at")
         .eq("id", offering_id)
         .single()
         .execute()
@@ -359,16 +409,11 @@ def get_current_session_window(
     user_role: str | None = None,
     reference_time: datetime | None = None,
 ) -> CurrentSessionWindowResponse:
-    now = reference_time or datetime.now(timezone.utc)
+    now = reference_time or clock.now()
     offering = _load_offering(offering_id)
 
-    tz = _safe_timezone(offering.timezone)
+    tz, meeting_day, meeting_time = _meeting_schedule(offering)
     local_now = now.astimezone(tz)
-
-    meeting_day = MEETING_DAY_INDEX.get(str(offering.meeting_day).lower(), 0)
-    meeting_time = offering.meeting_time
-    if isinstance(meeting_time, str):
-        meeting_time = time.fromisoformat(meeting_time)
 
     next_delta_days = (meeting_day - local_now.weekday()) % 7
     next_date = local_now.date() + timedelta(days=next_delta_days)
@@ -385,11 +430,9 @@ def get_current_session_window(
     prev_window_end = previous_meeting_start + attendance_delta
 
     if prev_window_start <= local_now <= prev_window_end:
-        meeting_reference = previous_meeting_start
         window_start_local = prev_window_start
         window_end_local = prev_window_end
     else:
-        meeting_reference = next_meeting_start
         window_start_local = next_meeting_start - release_delta
         window_end_local = next_meeting_start + attendance_delta
 
@@ -407,10 +450,12 @@ def get_current_session_window(
     week_models = [CourseWeekDetail(**row) for row in week_rows if row.get("id")]
     visible_weeks = _filter_weeks(week_models, user_role)
 
+    # A week counts for this meeting if it was released before the attendance window
+    # closes, so a week published late in the meeting still counts for it.
     target_week = _select_week_for_datetime(
         visible_weeks,
         week_models,
-        meeting_reference.astimezone(timezone.utc),
+        window_end_local.astimezone(timezone.utc),
     )
 
     week_payload: CourseWeekWithSessionsResponse | None = None

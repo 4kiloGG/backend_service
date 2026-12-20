@@ -63,8 +63,8 @@ def delete_resource_route(resource_id: str):
 
 
 @router.post("/{resource_id}/assets", response_model=AssetUploadResult, dependencies=[Depends(require_role("admin"))])
-async def upload_asset_route(resource_id: str, kind: str = Query(..., pattern="^(pdf|doc|image)$"), file: UploadFile = File(...)):
+def upload_asset_route(resource_id: str, kind: str = Query(..., pattern="^(pdf|doc|image)$"), file: UploadFile = File(...)):
     if not is_service_role_key_configured():
         logging.getLogger("resources").warning("service_role_key_missing; attempting upload_resource_asset with non-privileged key; may fail due to RLS")
-    data = await file.read()
+    data = file.file.read()
     return upload_resource_asset(resource_id, kind, data, file.content_type or "application/octet-stream")

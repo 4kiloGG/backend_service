@@ -27,7 +27,24 @@ SENDER_PASSWORD=your-app-password
 APP_BASE_URL=https://app.example.com
 ```
 
-## Run Locally
+## Run Locally with Docker (recommended)
+
+Supabase (database, auth, storage) runs through the Supabase CLI, and the API, the notification worker and Redis run through Docker Compose.
+
+```
+npx supabase start                 # local Supabase in Docker; prints the local URL and keys
+cp .env.example .env               # if you don't have one yet; never commit .env
+# put the local SUPABASE_KEY (anon) and SUPABASE_SERVICE_ROLE_KEY from `npx supabase status` into .env
+python scripts/seed_demo_users.py  # demo admin, course_manager, qr-moderator and student (local stack only)
+docker compose up --build          # API on http://127.0.0.1:8000, plus worker and Redis
+```
+
+- API docs: http://127.0.0.1:8000/docs
+- Supabase Studio (browse the database): http://127.0.0.1:54323
+- Signup and notification emails: http://127.0.0.1:54324 (Mailpit)
+- Stop: `docker compose down` and `npx supabase stop`
+
+## Run Locally without Docker
 ```
 pip install -r requirements.txt
 uvicorn main:app --reload
@@ -166,9 +183,9 @@ The dev Render service is `https://backend-service-dev.onrender.com`.
 
 
 ### Migration Files
-- `migrations/20250821_announce.sql` – announcements table
-- `migrations/20250821_events.sql` – events table
-- `seeds/seed_announcements_events.sql` – dev/test seed data
+All migrations live in `supabase/migrations/`, named `<YYYYMMDDHHMMSS>_<name>.sql` and applied in name order. `npx supabase start` (or `npx supabase db reset`) applies them to the local database. Each one is safe to run more than once.
+
+**Applying migrations by hand in the Supabase dashboard:** they moved from `migrations/` to `supabase/migrations/` (same contents, new names). Apply any you haven't run yet, in name order. New migrations go in `supabase/migrations/` with a timestamp later than the last file.
 
 ## Project Structure
 ```
@@ -178,7 +195,7 @@ services/      # business logic orchestrating external calls
 schemas/       # Pydantic models
 utils/         # helpers/utilities
 tests/         # pytest test modules
-supabase/      # migrations & seeds (see above)
+supabase/      # Supabase CLI config and migrations (see above)
 ```
 
 ## Health Check

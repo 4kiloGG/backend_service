@@ -1,5 +1,5 @@
 from functools import lru_cache
-from pydantic import AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings
 from typing import List
 
@@ -35,11 +35,24 @@ class Settings(BaseSettings):
 	redis_url: str | None = Field(None, alias="REDIS_URL")
 	celery_broker_url: str | None = Field(None, alias="CELERY_BROKER_URL")
 	celery_result_backend_url: str | None = Field(None, alias="CELERY_RESULT_BACKEND")
+	# Signs the short-lived attendance QR codes. Required in production.
+	attendance_qr_secret: str | None = Field(None, alias="ATTENDANCE_QR_SECRET")
 
 	class Config:
 		env_file = ".env"
 		case_sensitive = False
 		populate_by_name = True
+
+	@model_validator(mode="after")
+	def _require_production_secrets(self):
+		if self.environment == "production" and not self.attendance_qr_secret:
+			raise ValueError("ATTENDANCE_QR_SECRET must be set in production")
+		return self
+
+	@property
+	def effective_attendance_qr_secret(self) -> str:
+		"""The QR signing secret; development and tests use a fixed local default."""
+		return self.attendance_qr_secret or "dev-only-attendance-qr-secret"
 
 	@property
 	def effective_supabase_key(self) -> str:

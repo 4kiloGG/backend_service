@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -678,21 +677,19 @@ class NotificationOrchestrator:
                 continue
 
             try:
-                response = asyncio.run(
-                    expo_push_service.send_push_notification(
-                        user_id=uid,
-                        title=title,
-                        body=message,
-                        action_url=action_url,
-                        data={
-                            "template_key": template_key,
-                            "metadata": payload.get("metadata", {}),
-                        },
-                        notification_type=notification_type.value
-                        if isinstance(notification_type, NotificationType)
-                        else notification_type,
-                        admin_override=admin_override,
-                    )
+                response = expo_push_service.send_push_notification(
+                    user_id=uid,
+                    title=title,
+                    body=message,
+                    action_url=action_url,
+                    data={
+                        "template_key": template_key,
+                        "metadata": payload.get("metadata", {}),
+                    },
+                    notification_type=notification_type.value
+                    if isinstance(notification_type, NotificationType)
+                    else notification_type,
+                    admin_override=admin_override,
                 )
                 results[uid] = response
             except Exception as exc:  # pragma: no cover - network failure path

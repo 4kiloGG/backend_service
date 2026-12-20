@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, HttpUrl
+import re
+
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 from typing import Literal, Optional, List
 from datetime import datetime
 
@@ -17,6 +19,30 @@ class ResourceBase(BaseModel):
     # Songs-only (kept nullable for non-song rows)
     media_url: Optional[str] = Field(default=None, description="External media URL for songs (e.g., YouTube)")
     lyrics_text: Optional[str] = Field(default=None, description="Plain lyrics text for songs")
+
+
+_SONG_URL = re.compile(r"^(https?|rtsp)://", re.IGNORECASE)
+
+
+def song_field_error(type_: str, media_url: Optional[str], lyrics_text: Optional[str]) -> Optional[str]:
+    """The database rule for song fields, as a message naming the field (None when it holds).
+
+    A song needs an http(s) or rtsp ``media_url`` and non-empty ``lyrics_text``;
+    other types carry neither.
+    """
+    if type_ == "song":
+        if not media_url:
+            return "media_url is required for a song"
+        if not _SONG_URL.match(media_url):
+            return "media_url must start with http://, https:// or rtsp://"
+        if not (lyrics_text or "").strip():
+            return "lyrics_text is required for a song"
+        return None
+    if media_url is not None:
+        return "media_url is only for songs"
+    if lyrics_text is not None:
+        return "lyrics_text is only for songs"
+    return None
 
 
 class Resource(ResourceBase):
@@ -59,6 +85,13 @@ class ResourceListResponse(BaseModel):
 class ResourceCreate(ResourceBase):
     # For create we allow providing academic_meta only when type=academic
     academic_meta: Optional[AcademicMeta] = None
+
+    @model_validator(mode="after")
+    def _song_fields_fit_the_type(self):
+        error = song_field_error(self.type, self.media_url, self.lyrics_text)
+        if error:
+            raise ValueError(error)
+        return self
 
 
 class ResourceUpdate(BaseModel):

@@ -16,7 +16,7 @@ VALID_ROLES = {"student", "course_manager", "admin", "qr-moderator"}
 ROLE_ORDER = ["student", "course_manager", "qr-moderator", "admin"]  # ascending privilege
 ROLE_RANK = {r: i for i, r in enumerate(ROLE_ORDER)}
 
-_CACHE: Dict[str, Tuple[str, float]] = {}
+_CACHE: Dict[str, Tuple[str, Optional[str], float]] = {}  # user_id -> (role, status, fetched_at)
 _CACHE_TTL_SECONDS = 300
 
 
@@ -61,38 +61,84 @@ def _resolve_user_id(access_token: str) -> str:
         raise HTTPException(status_code=401, detail="invalid_token")
 
 
-def _get_role_for_user(user_id: str) -> str:
+# Account status ------------------------------------------------------------
+# Only active accounts use the API. Pending, rejected and disabled accounts may
+# only read and update their own profile and use the auth routes (GLOSSARY.md:
+# Account Status). Kept in one place so the allow-list stays small and visible.
+ACTIVE_STATUS = "active"
+_INACTIVE_ALLOWED_PATHS = ("/profile/me", "/auth")  # each path and everything under it
+
+
+def _allowed_while_inactive(path: str) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in _INACTIVE_ALLOWED_PATHS)
+
+
+def invalidate_user_cache(user_id: str) -> None:
+    """Forget a user's cached role and status, e.g. right after an admin approves or rejects them."""
+    _CACHE.pop(str(user_id), None)
+
+
+def _get_account_for_user(user_id: str) -> Tuple[str, Optional[str]]:
+    """Return (role, account status) for an auth user id, cached for a few minutes."""
     cached = _CACHE.get(user_id)
-    if cached and (_now() - cached[1]) < _CACHE_TTL_SECONDS:
+    if cached and (_now() - cached[2]) < _CACHE_TTL_SECONDS:
         record_event("authz_role_cache_hit_total")
-        return cached[0]
+        return cached[0], cached[1]
     record_event("authz_role_cache_miss_total")
     sb = get_supabase_client()
     try:
         # Query by user_id (auth user id), not primary key id.
-        resp = sb.table("students").select("role").eq("user_id", user_id).single().execute()
+        resp = sb.table("students").select("role,account_verified").eq("user_id", user_id).single().execute()
         record_event("authz_role_db_fetch_total")
-        role = (resp.data or {}).get("role") if resp.data else None
+        data = resp.data or {}
+        role, status = data.get("role"), data.get("account_verified")
     except Exception as exc:
         # Missing row (PGRST116) or other error -> no profile
         logger.warning("authz role lookup failed for user %s: %s", user_id, exc)
-        role = None
+        role, status = None, None
     if not role:
         raise HTTPException(status_code=403, detail="profile_required")
     if role not in VALID_ROLES:
         raise HTTPException(status_code=403, detail="insufficient_role")
-    _CACHE[user_id] = (role, _now())
-    return role
+    _CACHE[user_id] = (role, status, _now())
+    return role, status
 
 
-async def get_current_user(
+def _get_role_for_user(user_id: str) -> str:
+    return _get_account_for_user(user_id)[0]
+
+
+# Plain functions on purpose: they make blocking network and database calls, so
+# FastAPI must run them in its thread pool, not on the event loop.
+def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> UserContext:
     if credentials is None or not credentials.credentials:
         raise HTTPException(status_code=401, detail="missing_or_invalid_token")
     user_id = _resolve_user_id(credentials.credentials)
-    role = _get_role_for_user(user_id)
+    role, status = _get_account_for_user(user_id)
+    if status != ACTIVE_STATUS and not _allowed_while_inactive(request.url.path):
+        record_event("authz_account_not_active_total")
+        raise HTTPException(status_code=403, detail="account_not_active")
     return UserContext(user_id=user_id, role=role)
+
+
+def get_optional_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+) -> Optional[UserContext]:
+    """The signed-in user for routes that also serve anonymous readers.
+
+    No token, a bad token, or an account that may not use the API reads as
+    anonymous (None) rather than an error.
+    """
+    if credentials is None or not credentials.credentials:
+        return None
+    try:
+        return get_current_user(request, credentials)
+    except HTTPException:
+        return None
 
 
 def require_role(*allowed: str) -> Callable:

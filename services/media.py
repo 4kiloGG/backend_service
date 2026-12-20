@@ -1,3 +1,4 @@
+import logging
 from typing import Optional, Set
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
@@ -15,6 +16,7 @@ ALLOWED_AUDIO_MIME = {
     "audio/x-m4a",
 }
 
+logger = logging.getLogger(__name__)
 _ensured_buckets: Set[str] = set()
 
 def validate_mime(mime: str, allow_audio: bool = False) -> None:
@@ -26,20 +28,22 @@ def validate_mime(mime: str, allow_audio: bool = False) -> None:
         raise HTTPException(status_code=400, detail="unsupported_media_type")
 
 def ensure_bucket(bucket: str, *, public: bool = True) -> None:
-    global _ensured_buckets
+    """Create ``bucket`` if it doesn't exist. A failure is logged and retried on the next call."""
     if bucket in _ensured_buckets:
         return
     sb = get_supabase_client()
     try:
-        try:
-            # storage3 >= 2.x takes the options in a dict
-            sb.storage.create_bucket(bucket, options={"public": public})
-        except TypeError:
-            # older storage3 versions take `public` as a keyword argument
-            sb.storage.create_bucket(bucket, public=public)
+        existing = {getattr(b, "name", None) or getattr(b, "id", None) for b in sb.storage.list_buckets()}
+        if bucket not in existing:
+            try:
+                # storage3 >= 2.x takes the options in a dict
+                sb.storage.create_bucket(bucket, options={"public": public})
+            except TypeError:
+                # older storage3 versions take `public` as a keyword argument
+                sb.storage.create_bucket(bucket, public=public)
     except Exception:
-        # Bucket likely exists – suppress to keep idempotent behaviour
-        pass
+        logger.exception("could not ensure storage bucket %s", bucket)
+        return
     _ensured_buckets.add(bucket)
 
 def ensure_media_bucket() -> None:

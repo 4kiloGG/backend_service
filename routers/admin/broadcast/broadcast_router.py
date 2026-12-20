@@ -17,7 +17,7 @@ router = APIRouter(prefix="/broadcast", tags=["Admin Broadcasting"])
 
 
 @router.post("/send", response_model=BroadcastResponse)
-async def send_broadcast_notification(
+def send_broadcast_notification(
     request: BroadcastNotificationRequest,
     current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
@@ -65,7 +65,7 @@ async def send_broadcast_notification(
 
 
 @router.get("/history", response_model=List[BroadcastHistory])
-async def get_broadcast_history(
+def get_broadcast_history(
     limit: int = 50,
     current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
@@ -88,7 +88,7 @@ async def get_broadcast_history(
 
 
 @router.get("/stats", response_model=BroadcastStats)
-async def get_broadcast_stats(
+def get_broadcast_stats(
     current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
@@ -110,7 +110,7 @@ async def get_broadcast_stats(
 
 
 @router.get("/preview-targets/{target_type}")
-async def preview_broadcast_targets(
+def preview_broadcast_targets(
     target_type: BroadcastTargetType,
     current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
@@ -138,7 +138,7 @@ async def preview_broadcast_targets(
 
 
 @router.post("/quick-send")
-async def quick_broadcast(
+def quick_broadcast(
     title: str,
     message: str,
     target_type: BroadcastTargetType = BroadcastTargetType.ALL_USERS,

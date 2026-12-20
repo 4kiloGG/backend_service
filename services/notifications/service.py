@@ -116,7 +116,7 @@ class NotificationService:
             record_event("notification_create_error")
             return None
     
-    async def create_notification(
+    def create_notification(
         self, 
         user_id: str, 
         title: str, 
@@ -157,7 +157,7 @@ class NotificationService:
             record_event("notification_create_error")
             raise HTTPException(status_code=500, detail=f"Failed to create notification: {str(e)}")
     
-    async def create_from_template(
+    def create_from_template(
         self, 
         user_id: str, 
         template_name: str, 
@@ -174,7 +174,7 @@ class NotificationService:
         try:
             rendered = template.render(**template_vars)
             
-            return await self.create_notification(
+            return self.create_notification(
                 user_id=user_id,
                 title=rendered["title"],
                 message=rendered["message"],
@@ -187,7 +187,7 @@ class NotificationService:
         except KeyError as e:
             raise HTTPException(status_code=400, detail=f"Missing template variable: {str(e)}")
     
-    async def get_notifications_poll(
+    def get_notifications_poll(
         self, 
         user_id: str, 
         since: Optional[int] = None, 
@@ -228,7 +228,7 @@ class NotificationService:
             ]
             
             # Get unread count
-            unread_count = await self._get_unread_count(user_id)
+            unread_count = self._get_unread_count(user_id)
             
             # Calculate suggested polling interval based on activity
             suggested_interval = self._calculate_polling_interval(
@@ -250,17 +250,17 @@ class NotificationService:
             record_event("notification_poll_error")
             raise HTTPException(status_code=500, detail=f"Failed to poll notifications: {str(e)}")
     
-    async def get_unread_count(self, user_id: str) -> UnreadCountResponse:
+    def get_unread_count(self, user_id: str) -> UnreadCountResponse:
         """Get count of unread notifications for badge display."""
         
-        unread_count = await self._get_unread_count(user_id)
+        unread_count = self._get_unread_count(user_id)
         
         return UnreadCountResponse(
             unread_count=unread_count,
             server_time=int(time.time() * 1000)
         )
     
-    async def get_notifications_paginated(
+    def get_notifications_paginated(
         self, 
         user_id: str, 
         limit: int = 20, 
@@ -325,7 +325,7 @@ class NotificationService:
             record_event("notification_list_error")
             raise HTTPException(status_code=500, detail=f"Failed to get notifications: {str(e)}")
     
-    async def mark_as_read(self, user_id: str, notification_id: str) -> bool:
+    def mark_as_read(self, user_id: str, notification_id: str) -> bool:
         """Mark a specific notification as read."""
         try:
             response = (
@@ -346,7 +346,7 @@ class NotificationService:
             record_event("notification_mark_read_error")
             raise HTTPException(status_code=500, detail=f"Failed to mark notification as read: {str(e)}")
     
-    async def mark_all_as_read(self, user_id: str) -> int:
+    def mark_all_as_read(self, user_id: str) -> int:
         """Mark all notifications as read for a user."""
         
         
@@ -368,7 +368,7 @@ class NotificationService:
             record_event("notification_mark_all_read_error")
             raise HTTPException(status_code=500, detail=f"Failed to mark all notifications as read: {str(e)}")
     
-    async def delete_notification(self, user_id: str, notification_id: str) -> bool:
+    def delete_notification(self, user_id: str, notification_id: str) -> bool:
         """Soft delete a notification."""
         
         
@@ -391,7 +391,7 @@ class NotificationService:
             record_event("notification_delete_error")
             raise HTTPException(status_code=500, detail=f"Failed to delete notification: {str(e)}")
     
-    async def create_bulk_notification(
+    def create_bulk_notification(
         self, 
         bulk_request: BulkNotificationCreate,
         admin_user_id: str = None
@@ -457,7 +457,7 @@ class NotificationService:
             record_event("bulk_notification_error")
             raise HTTPException(status_code=500, detail=f"Failed to create bulk notifications: {str(e)}")
     
-    async def cleanup_old_notifications(self, days_old: int = 30) -> int:
+    def cleanup_old_notifications(self, days_old: int = 30) -> int:
         """Clean up old notifications to maintain performance."""
         
         cutoff_date = datetime.now() - timedelta(days=days_old)
@@ -481,7 +481,7 @@ class NotificationService:
     
     # Private helper methods
     
-    async def _get_unread_count(self, user_id: str) -> int:
+    def _get_unread_count(self, user_id: str) -> int:
         """Get unread notification count for a user."""
         try:
             response = (
