@@ -91,7 +91,7 @@ def admin_service(db, monkeypatch):
     monkeypatch.setattr(service, "notification_service", type("N", (), {"create_notification_sync": lambda *a, **k: None})())
     monkeypatch.setattr(admin_approve_module, "email_service", type("E", (), {"send_approval_email": lambda *a: None, "send_rejection_email": lambda *a: None})())
 
-    async def no_push(**_kwargs):
+    def no_push(**_kwargs):
         return {"message": "skipped"}
 
     monkeypatch.setattr(admin_approve_module.expo_push_service, "send_push_notification", no_push)

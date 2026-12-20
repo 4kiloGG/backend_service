@@ -19,11 +19,11 @@ def delivered(fake_db, monkeypatch):
     monkeypatch.setattr(notification_preferences_service, "supabase", db)
     sent = {"push": [], "in_app": []}
 
-    async def fake_push(**kwargs):
+    def fake_push(**kwargs):
         sent["push"].append(kwargs["user_id"])
         return {"success": True, "message": "ok"}
 
-    async def fake_in_app(**kwargs):
+    def fake_in_app(**kwargs):
         sent["in_app"].append(kwargs["user_id"])
         return {"id": "n-1", **kwargs}
 

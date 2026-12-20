@@ -12,7 +12,7 @@ from security.authz import require_min_role, get_optional_user
 router = APIRouter(prefix="/blog", tags=["Blog"])
 
 @router.get("/posts", response_model=BlogListResponse)
-async def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_optional_user)):
+def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), include_drafts: bool = False, user: Optional[UserContext] = Depends(get_optional_user)):
     # Public listing; only admins can see drafts. If include_drafts requested but user not admin, silently fall back.
     status = "published"
     if include_drafts and user and user.role == "admin":

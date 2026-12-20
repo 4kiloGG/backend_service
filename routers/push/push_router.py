@@ -21,14 +21,14 @@ router = APIRouter(prefix="/push", tags=["push_notifications"])
 
 
 @router.post("/register-device", response_model=dict)
-async def register_device_token(
+def register_device_token(
     device_data: DeviceTokenCreate,
     current_user: UserContext = Depends(get_current_user)
 ):
     """Register a device token for push notifications."""
     
     try:
-        result = await expo_push_service.register_device_token(
+        result = expo_push_service.register_device_token(
             user_id=current_user.user_id,
             token=device_data.token,
             platform=device_data.platform,
@@ -43,14 +43,14 @@ async def register_device_token(
 
 
 @router.delete("/unregister-device")
-async def unregister_device_token(
+def unregister_device_token(
     token: str,
     current_user: UserContext = Depends(get_current_user)
 ):
     """Unregister a device token."""
     
     try:
-        result = await expo_push_service.unregister_device_token(token)
+        result = expo_push_service.unregister_device_token(token)
         return result
         
     except Exception as e:
@@ -58,7 +58,7 @@ async def unregister_device_token(
 
 
 @router.get("/my-devices")
-async def get_my_devices(
+def get_my_devices(
     current_user: UserContext = Depends(get_current_user)
 ):
     """Get current user's registered devices."""
@@ -84,13 +84,13 @@ async def get_my_devices(
 
 
 @router.post("/test")
-async def send_test_notification(
+def send_test_notification(
     current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send a test push notification to current user."""
     
     try:
-        result = await expo_push_service.send_test_notification(current_user.user_id)
+        result = expo_push_service.send_test_notification(current_user.user_id)
         return result
         
     except Exception as e:
@@ -99,14 +99,14 @@ async def send_test_notification(
 
 # Admin endpoints
 @router.post("/admin/send")
-async def admin_send_push_notification(
+def admin_send_push_notification(
     request: PushNotificationRequest,
     current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send push notification to specific user (admin only)."""
     
     try:
-        result = await expo_push_service.send_push_notification(
+        result = expo_push_service.send_push_notification(
             user_id=request.user_id,
             title=request.notification.title,
             body=request.notification.body,
@@ -121,7 +121,7 @@ async def admin_send_push_notification(
 
 
 @router.post("/admin/broadcast")
-async def admin_broadcast_notification(
+def admin_broadcast_notification(
     notification: PushNotificationPayload,
     target_platforms: Optional[List[DevicePlatform]] = None,
     current_user: UserContext = Depends(require_role("admin"))
@@ -151,7 +151,7 @@ async def admin_broadcast_notification(
         
         # Send to each user
         for user in recipients:
-            result = await expo_push_service.send_push_notification(
+            result = expo_push_service.send_push_notification(
                 user_id=user["user_id"],
                 title=notification.title,
                 body=notification.body,
@@ -185,7 +185,7 @@ async def admin_broadcast_notification(
 
 
 @router.get("/admin/stats")
-async def get_push_notification_stats(
+def get_push_notification_stats(
     current_user: UserContext = Depends(require_role("admin"))
 ):
     """Get push notification statistics (admin only)."""

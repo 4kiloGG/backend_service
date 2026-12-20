@@ -20,7 +20,7 @@ def admin(fake_db, monkeypatch, login):
     monkeypatch.setattr(admin_router.service, "notification_service",
                         type("N", (), {"create_notification_sync": lambda *a, **k: told.append("notification")})())
 
-    async def no_push(**_kwargs):
+    def no_push(**_kwargs):
         told.append("push")
         return {"message": "ok"}
 

@@ -15,7 +15,7 @@ router = APIRouter(prefix="/notifications/preferences", tags=["Notification Pref
 
 
 @router.get("/", response_model=NotificationPreferencesResponse)
-async def get_notification_preferences(
+def get_notification_preferences(
     current_user: UserContext = Depends(get_current_user)
 ):
     """
@@ -36,7 +36,7 @@ async def get_notification_preferences(
 
 
 @router.put("/", response_model=NotificationPreferencesResponse)
-async def update_notification_preferences(
+def update_notification_preferences(
     preferences_update: NotificationPreferencesUpdate,
     current_user: UserContext = Depends(get_current_user)
 ):
@@ -90,7 +90,7 @@ async def update_notification_preferences(
 
 
 @router.get("/summary", response_model=UserNotificationSummary)
-async def get_preferences_summary(
+def get_preferences_summary(
     current_user: UserContext = Depends(get_current_user)
 ):
     """
@@ -130,7 +130,7 @@ async def get_preferences_summary(
 
 
 @router.post("/reset")
-async def reset_to_defaults(
+def reset_to_defaults(
     current_user: UserContext = Depends(get_current_user)
 ):
     """
@@ -168,7 +168,7 @@ async def reset_to_defaults(
 
 
 @router.delete("/")
-async def delete_all_preferences(
+def delete_all_preferences(
     current_user: UserContext = Depends(get_current_user)
 ):
     """

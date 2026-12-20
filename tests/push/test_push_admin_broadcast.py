@@ -19,7 +19,7 @@ def sent(fake_db, monkeypatch):
     fake_db("core.supabase.client", tables={"students": [dict(s) for s in STUDENTS]})
     calls = []
 
-    async def fake_send(**kwargs):
+    def fake_send(**kwargs):
         calls.append(kwargs["user_id"])
         return {"success": True, "message": "ok", "success_count": 1, "failure_count": 0}
 

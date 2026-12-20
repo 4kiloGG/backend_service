@@ -108,7 +108,9 @@ def _get_role_for_user(user_id: str) -> str:
     return _get_account_for_user(user_id)[0]
 
 
-async def get_current_user(
+# Plain functions on purpose: they make blocking network and database calls, so
+# FastAPI must run them in its thread pool, not on the event loop.
+def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> UserContext:
@@ -122,7 +124,7 @@ async def get_current_user(
     return UserContext(user_id=user_id, role=role)
 
 
-async def get_optional_user(
+def get_optional_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> Optional[UserContext]:
@@ -134,7 +136,7 @@ async def get_optional_user(
     if credentials is None or not credentials.credentials:
         return None
     try:
-        return await get_current_user(request, credentials)
+        return get_current_user(request, credentials)
     except HTTPException:
         return None
 

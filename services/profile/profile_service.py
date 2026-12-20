@@ -159,13 +159,13 @@ class ProfileService:
         ]
         return all(v is not None and str(v).strip() != "" for v in required)
 
-    async def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
+    def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
         if upload is None:
             raise ValueError("file_required")
         content_type = upload.content_type or "image/jpeg"
         validate_mime(content_type, allow_audio=False)
 
-        data = await upload.read()
+        data = upload.file.read()
         if not data:
             raise ValueError("empty_file")
         if len(data) > 4 * 1024 * 1024:
