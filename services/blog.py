@@ -118,9 +118,13 @@ def get_blog_post(slug: str, include_drafts: bool = False) -> BlogPost:
         row["images"] = []
     return BlogPost(**row)
 
-def get_blog_post_by_id(post_id: str) -> BlogPost:
+def get_blog_post_by_id(post_id: str, include_drafts: bool = False) -> BlogPost:
+    """A post by id; drafts only when ``include_drafts`` (admins), else 404, like ``get_blog_post``."""
     sb = get_supabase_client()
-    resp = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
+    query = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None)
+    if not include_drafts:
+        query = query.eq("status", "published")
+    resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
         raise HTTPException(status_code=404, detail="blog_post_not_found")

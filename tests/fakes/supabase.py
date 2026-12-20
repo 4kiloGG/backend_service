@@ -3,7 +3,8 @@
 Supports the query calls the services use: select (with ``count="exact"``), insert,
 update, delete, eq, neq, gt, gte, lt, lte, in_, is_, or_ (PostgREST syntax, including
 nested ``and(...)``), order, limit, single, maybe_single and execute. Rows are plain
-dicts; inserted rows get an ``id`` and ``created_at`` when missing.
+dicts; inserted rows get an ``id`` and ``created_at`` when missing, plus any column
+defaults declared with ``defaults(table, column=value)``.
 
 Unique keys can be declared per table to imitate database constraints, optionally
 only for rows matching a predicate (a partial unique index). A violation raises
@@ -210,7 +211,7 @@ class FakeQuery:
             new_rows = [self._payload] if isinstance(self._payload, dict) else list(self._payload)
             inserted = []
             for raw in new_rows:
-                row = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), **raw}
+                row = self._db.new_row(self._table, raw)
                 self._db.check_unique(self._table, row)
                 rows.append(row)
                 inserted.append(dict(row))
@@ -226,7 +227,7 @@ class FakeQuery:
                     hit.update(raw)
                     out.append(dict(hit))
                 else:
-                    row = {"id": str(uuid.uuid4()), "created_at": datetime.now(timezone.utc).isoformat(), **raw}
+                    row = self._db.new_row(self._table, raw)
                     self._db.check_unique(self._table, row)
                     rows.append(row)
                     out.append(dict(row))
@@ -269,6 +270,17 @@ class FakeSupabase:
     def __init__(self, tables: Optional[Dict[str, List[Row]]] = None):
         self.tables: Dict[str, List[Row]] = {k: [dict(r) for r in v] for k, v in (tables or {}).items()}
         self.unique_keys: Dict[str, List[Tuple[Sequence[str], Optional[Predicate]]]] = {}
+        self.column_defaults: Dict[str, Dict[str, Any]] = {}
+
+    def defaults(self, table: str, **values: Any) -> "FakeSupabase":
+        """Declare column defaults the database fills on insert (callables are called per row)."""
+        self.column_defaults.setdefault(table, {}).update(values)
+        return self
+
+    def new_row(self, table: str, raw: Row) -> Row:
+        now = datetime.now(timezone.utc).isoformat()
+        filled = {k: (v() if callable(v) else v) for k, v in self.column_defaults.get(table, {}).items()}
+        return {"id": str(uuid.uuid4()), "created_at": now, **filled, **raw}
 
     def unique(self, table: str, *columns: str, where: Optional[Predicate] = None) -> "FakeSupabase":
         """Declare a unique key; ``where`` limits it to matching rows (a partial index)."""

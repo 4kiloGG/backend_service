@@ -26,7 +26,7 @@ def get_post(slug: str, user: Optional[UserContext] = Depends(get_optional_user)
     
 @router.get("/posts/by-id/{post_id}", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
 def get_post_by_id(post_id: str):
-    return get_blog_post_by_id(post_id)
+    return get_blog_post_by_id(post_id, include_drafts=True)
 
 @router.post("/posts", response_model=BlogPost, dependencies=[Depends(require_role("admin"))])
 def create_post(payload: BlogPostCreate, background_tasks: BackgroundTasks, user: UserContext = Depends(get_current_user)):
@@ -53,7 +53,7 @@ def publish_post(post_id: str, background_tasks: BackgroundTasks, user: UserCont
 def put_blog_post_reaction(post_id: str, payload: ReactionRequest, user: UserContext = Depends(get_current_user)):
     # Existence check
     try:
-        get_blog_post_by_id(post_id)
+        get_blog_post_by_id(post_id, include_drafts=user.role == "admin")
     except HTTPException as e:
         if e.status_code == 404:
             raise
@@ -66,7 +66,7 @@ def put_blog_post_reaction(post_id: str, payload: ReactionRequest, user: UserCon
 def delete_blog_post_reaction(post_id: str, user: UserContext = Depends(get_current_user)):
     # Existence check (return 404 if post missing)
     try:
-        get_blog_post_by_id(post_id)
+        get_blog_post_by_id(post_id, include_drafts=user.role == "admin")
     except HTTPException as e:
         if e.status_code == 404:
             raise
@@ -79,7 +79,7 @@ def delete_blog_post_reaction(post_id: str, user: UserContext = Depends(get_curr
 def get_blog_post_reaction_summary(post_id: str, user: UserContext = Depends(get_current_user)):
     # Authenticated-only per requirement; presence of user enforced by dependency
     try:
-        get_blog_post_by_id(post_id)
+        get_blog_post_by_id(post_id, include_drafts=user.role == "admin")
     except HTTPException as e:
         if e.status_code == 404:
             raise
@@ -90,13 +90,13 @@ def get_blog_post_reaction_summary(post_id: str, user: UserContext = Depends(get
 
 # Blog comments ---------------------------------------------------------------
 @router.get("/posts/{post_id}/comments", response_model=BlogCommentsListResponse, dependencies=[Depends(require_min_role("student"))])
-def list_blog_comments_route(post_id: str, parent_id: Optional[str] = Query(None), cursor: Optional[str] = Query(None), limit: int = Query(50, ge=1, le=100)):
-    return list_blog_comments(post_id=post_id, parent_id=parent_id, cursor=cursor, limit=limit)
+def list_blog_comments_route(post_id: str, parent_id: Optional[str] = Query(None), cursor: Optional[str] = Query(None), limit: int = Query(50, ge=1, le=100), user: UserContext = Depends(get_current_user)):
+    return list_blog_comments(post_id=post_id, parent_id=parent_id, cursor=cursor, limit=limit, include_drafts=user.role == "admin")
 
 
 @router.post("/posts/{post_id}/comments", response_model=BlogComment, dependencies=[Depends(require_min_role("student"))])
 def create_blog_comment_route(post_id: str, payload: CreateBlogCommentRequest, user: UserContext = Depends(get_current_user)):
-    return create_blog_comment(post_id=post_id, author_user_id=user.user_id, payload=payload)
+    return create_blog_comment(post_id=post_id, author_user_id=user.user_id, payload=payload, include_drafts=user.role == "admin")
 
 
 @router.patch("/comments/{comment_id}", response_model=BlogComment, dependencies=[Depends(require_min_role("student"))])
