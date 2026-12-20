@@ -32,7 +32,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 ## Next
 
 1. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history. Year of study is calculated, never stored.
-2. The remaining tickets, in the user's priority order: 22 when PR #20 lands, then 12, 09, 13, 14. Done since: 08 (event QR window), 15 (family fixes), 07 (attendance history; held weeks come from `held_week_numbers`), 06 (manual marking and undo), 11 (comment counts; post `updated_at` triggers ignore count-only updates). The ticket 03 refresh item waits on PR #21. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R8, R11-R13 and four questions).
+2. The remaining tickets, in the user's priority order: 12, 09, 13, 14. Ticket 22 is done (PR #20 merged into dev-main on 2026-12-20). Done since: 08 (event QR window), 15 (family fixes), 07 (attendance history; held weeks come from `held_week_numbers`), 06 (manual marking and undo), 11 (comment counts; post `updated_at` triggers ignore count-only updates). The ticket 03 refresh item waits on PR #21. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R8, R11-R13 and four questions).
 3. Proposals waiting on the team lead (some answers are already recorded under Decided, marked "wait for proposal approval": don't build those until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
 
 ## Traps
@@ -46,3 +46,9 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
 - Open PRs: #20 (Josabah) is retargeted to `dev-main`, fixed all review points and was approved on 2026-12-20, but adds its forum migration under the old `migrations/` folder: move it into `supabase/migrations/` when it meets PR #22. #21 (Abinet) still conflicts with `dev-main` in the token refresh function and answers 401 where login answers 403.
 - The `login` test fixture overrides `get_current_user`; routes using `get_optional_user` (open to anonymous readers) need seam 2 instead, as in `tests/blog/test_blog_drafts_hidden.py`.
+
+## Deploying dev-main (read before merging PR #22)
+
+- The dev server (`backend-service-dev.onrender.com`) is believed to deploy from `dev-main`. PR #22's code needs every migration in `supabase/migrations/` from `20251213000001` onwards on the hosted database first, or attendance, course, event and post routes answer 500. Running them needs someone with the database password (`supabase db push`); agents don't touch the hosted project.
+- `students.account_verified` was added as `NOT NULL DEFAULT 'pending'`. Every request now refuses non-active accounts, so check that existing users were set `active`.
+- The current mobile app breaks on: expiring QR codes, events without an end, manual marking without a week. See the mobile contract line in the spec.
