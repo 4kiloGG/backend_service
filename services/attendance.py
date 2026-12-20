@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
 
+from core import clock
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
 from schemas.attendance import (
@@ -14,21 +15,10 @@ from schemas.attendance import (
     AttendanceResponse,
     QRCodeResponse,
 )
+from services import attendance_qr
 from services.course_curriculum import get_current_session_window
 from services.utils import get_student_id_by_userid
 from utils.qr_image import qr_png_base64
-
-
-def _parse_qr_payload(payload: str) -> Tuple[str, str]:
-    """Return the (kind, id) pair encoded in the QR payload."""
-    if not payload or ":" not in payload:
-        raise HTTPException(status_code=400, detail="invalid_qr_payload")
-    kind, identifier = payload.split(":", 1)
-    kind = kind.strip().lower()
-    identifier = identifier.strip()
-    if kind not in {"course", "event", "offering"} or not identifier:
-        raise HTTPException(status_code=400, detail="invalid_qr_payload_kind")
-    return kind, identifier
 
 
 def _ensure_target_exists(kind: str, target_id: str) -> Dict[str, Any]:
@@ -42,11 +32,11 @@ def _ensure_target_exists(kind: str, target_id: str) -> Dict[str, Any]:
     else:
         raise HTTPException(status_code=400, detail="invalid_target_kind")
 
-    resp = sb.table(table).select(columns).eq("id", target_id).single().execute()
-    data = resp.data
-    if not data:
+    resp = sb.table(table).select(columns).eq("id", target_id).limit(1).execute()
+    rows = resp.data or []
+    if not rows:
         raise HTTPException(status_code=404, detail=f"{kind}_not_found")
-    return data
+    return rows[0]
 
 
 def _find_existing_attendance(
@@ -100,13 +90,8 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
     if not student_id:
         raise HTTPException(status_code=404, detail="student_profile_not_found")
 
-    if getattr(payload, "student_id", None) and payload.student_id != student_id:
-        raise HTTPException(status_code=403, detail="student_id_mismatch")
-
-    kind, target_id = _parse_qr_payload(payload.qr_code)
-    if kind == "course":
-        # A course-wide QR is a course run registration QR now; attendance is taken per offering.
-        raise HTTPException(status_code=400, detail="course_qr_is_for_registration")
+    # The student is always the caller; a student_id sent by older app builds is ignored.
+    kind, target_id = attendance_qr.verify(payload.qr_code)
     target_row = _ensure_target_exists(kind, target_id)
 
     course_id: Optional[str] = None
@@ -115,9 +100,7 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
 
     week_id: Optional[str] = None
 
-    if kind == "course":
-        course_id = target_id
-    elif kind == "event":
+    if kind == "event":
         event_id = target_id
     else:
         course_offering_id = target_id
@@ -144,7 +127,7 @@ def mark_attendance_qr(user_id: str, payload: AttendanceCreateQRRequest) -> Atte
         record_event("attendance_qr_duplicate")
         return _attendance_response(existing, method="qr")
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = clock.now().isoformat()
     sb = get_supabase_client()
     insert_data = {
         "student_id": student_id,
@@ -183,7 +166,7 @@ def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest)
 
     sb = get_supabase_client()
     responses: List[AttendanceResponse] = []
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = clock.now().isoformat()
     for sid in payload.student_ids:
         existing = _find_existing_attendance(
             sid,
@@ -273,7 +256,7 @@ def generate_qr_code_for_course(course_id: str) -> QRCodeResponse:
 
 def generate_qr_code_for_offering(offering_id: str) -> QRCodeResponse:
     _ensure_target_exists("offering", offering_id)
-    payload = f"offering:{offering_id}"
+    payload, expires_at = attendance_qr.issue("offering", offering_id)
     image = _generate_qr_image(payload)
     record_event("qr_code_generated_offering")
     return QRCodeResponse(
@@ -281,12 +264,13 @@ def generate_qr_code_for_offering(offering_id: str) -> QRCodeResponse:
         payload=payload,
         target_type="offering",
         target_id=offering_id,
+        expires_at=expires_at,
     )
 
 
 def generate_qr_code_for_event(event_id: str) -> QRCodeResponse:
     _ensure_target_exists("event", event_id)
-    payload = f"event:{event_id}"
+    payload, expires_at = attendance_qr.issue("event", event_id)
     image = _generate_qr_image(payload)
     record_event("qr_code_generated_event")
     return QRCodeResponse(
@@ -294,4 +278,5 @@ def generate_qr_code_for_event(event_id: str) -> QRCodeResponse:
         payload=payload,
         target_type="event",
         target_id=event_id,
+        expires_at=expires_at,
     )

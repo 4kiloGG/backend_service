@@ -54,9 +54,10 @@ def test_list_attendance_forwards_offering_id(monkeypatch):
 def test_generate_offering_qr_route(monkeypatch):
     expected = QRCodeResponse(
         qr_code="data",
-        payload="offering:off-123",
+        payload="att1.offering.off-123.0.sig",
         target_type="offering",
         target_id="off-123",
+        expires_at="2026-12-20T09:00:20+00:00",
     )
 
     monkeypatch.setattr(attendance_router, "generate_qr_code_for_offering", lambda offering_id: expected)
@@ -69,5 +70,5 @@ def test_generate_offering_qr_route(monkeypatch):
     assert resp.status_code == 200
     data = resp.json()
     assert data["target_type"] == "offering"
-    assert data["payload"] == "offering:off-123"
+    assert data["payload"] == "att1.offering.off-123.0.sig"
     assert data["target_id"] == "off-123"

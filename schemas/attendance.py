@@ -6,8 +6,8 @@ from datetime import datetime
 AttendanceMethod = Literal['qr', 'manual']
 
 class AttendanceCreateQRRequest(BaseModel):
-    student_id: str = Field(..., description="ID of the student marking attendance")
-    qr_code: str = Field(..., description="Scanned QR payload/token")
+    qr_code: str = Field(..., description="The scanned QR text")
+    student_id: Optional[str] = Field(None, description="Ignored: the student is always the caller. Older app builds send it.")
 
 class AttendanceCreateManualRequest(BaseModel):
     moderator_id: str = Field(..., description="User ID of moderator/admin recording attendance")
@@ -44,4 +44,5 @@ class QRCodeResponse(BaseModel):
     qr_code: str = Field(..., description="Base64 encoded PNG image of the QR code")
     payload: str = Field(..., description="The encoded payload in the QR code")
     target_type: Literal['course', 'event', 'offering'] = Field(..., description="Whether this QR code is for a course, offering, or event")
-    target_id: str = Field(..., description="The ID of the course or event")
+    target_id: str = Field(..., description="The ID of the offering or event")
+    expires_at: datetime = Field(..., description="When this code stops being shown; fetch the next one before then")

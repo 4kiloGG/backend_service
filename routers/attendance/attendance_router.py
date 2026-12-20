@@ -22,7 +22,7 @@ router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
 @router.post("/qr", response_model=AttendanceResponse, dependencies=[Depends(require_role("student", "admin", "qr-moderator"))])
 def mark_qr(payload: AttendanceCreateQRRequest, user: UserContext = Depends(get_current_user)):
-    # Students mark themselves; moderators/admins could also test, but student_id must match resolved ID if provided
+    # The caller is the student being marked present.
     return mark_attendance_qr(user.user_id, payload)
 
 
@@ -61,7 +61,7 @@ def generate_course_qr(course_id: str):
 @router.get(
     "/qr/offering/{offering_id}",
     response_model=QRCodeResponse,
-    dependencies=[Depends(require_role("admin", "qr-moderator"))],
+    dependencies=[Depends(require_role("admin", "qr-moderator", "course_manager"))],
 )
 def generate_offering_qr(offering_id: str):
     """Generate a QR code for a specific course offering attendance window."""
