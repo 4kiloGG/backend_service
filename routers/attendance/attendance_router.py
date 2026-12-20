@@ -5,12 +5,14 @@ from schemas.attendance import (
     AttendanceCreateManualRequest,
     AttendanceResponse,
     AttendanceQueryResponse,
+    ManualMarkResult,
     MyAttendanceResponse,
     QRCodeResponse,
 )
 from services.attendance import (
     mark_attendance_qr,
     mark_attendance_manual,
+    delete_attendance,
     list_attendance,
     generate_qr_code_for_course,
     generate_qr_code_for_offering,
@@ -28,9 +30,15 @@ def mark_qr(payload: AttendanceCreateQRRequest, user: UserContext = Depends(get_
     return mark_attendance_qr(user.user_id, payload)
 
 
-@router.post("/manual", response_model=list[AttendanceResponse], dependencies=[Depends(require_role("admin", "qr-moderator"))])
+@router.post(
+    "/manual",
+    response_model=list[ManualMarkResult],
+    dependencies=[Depends(require_role("admin", "qr-moderator", "course_manager"))],
+)
 def mark_manual(payload: AttendanceCreateManualRequest, user: UserContext = Depends(get_current_user)):
-    return mark_attendance_manual(user.user_id, payload)
+    """Mark students present by hand: one week of an offering (admin, qr-moderator, course_manager)
+    or an event (admin, qr-moderator). Every student is listed with an outcome."""
+    return mark_attendance_manual(user, payload)
 
 
 @router.get("/me", response_model=MyAttendanceResponse)
@@ -91,3 +99,13 @@ def generate_offering_qr(offering_id: str):
 def generate_event_qr(event_id: str):
     """Generate a QR code for event attendance tracking."""
     return generate_qr_code_for_event(event_id)
+
+
+@router.delete(
+    "/{record_id}",
+    status_code=204,
+    dependencies=[Depends(require_role("admin", "qr-moderator", "course_manager"))],
+)
+def undo_attendance(record_id: str, user: UserContext = Depends(get_current_user)):
+    """Undo one attendance record. Event records: admin and qr-moderator only."""
+    delete_attendance(user, record_id)

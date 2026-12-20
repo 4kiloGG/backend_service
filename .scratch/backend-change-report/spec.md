@@ -158,7 +158,7 @@ Only active accounts use the app; other accounts can only see and complete their
 
 - Manual request: exactly one target, either an offering with a required `week_id` (which must belong to that offering) or an event, plus the student ids. `moderator_id` and the course target are removed.
 - Roles: offering target → admin, qr-moderator, course_manager. Event target → admin, qr-moderator.
-- Each student must be registered in the offering's run. The response lists every student with an outcome: `marked`, `already_marked` or `not_registered`, plus the record when there is one.
+- Each student must be registered in the offering's run. The response lists every student with an outcome: `marked`, `already_marked`, `not_registered` or `student_not_found`, plus the record when there is one. A completed run is read-only: marking or undoing in it is 409 `run_completed`.
 - `recorded_by` is the caller's auth user id.
 - Undo: staff with the same roles for that target can delete one attendance record by id (QR or manual). Returns 204; unknown id is 404.
 

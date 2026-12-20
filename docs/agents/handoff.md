@@ -32,7 +32,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 ## Next
 
 1. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history. Year of study is calculated, never stored.
-2. The remaining tickets, in the user's priority order: 22 when PR #20 lands, then 06 (manual marking, which also fills `run_id`/`week_number` on manual records and should respect `attendance.duplicate_of` for events), then 11, 12, 09, 13, 14. Done since: 08 (event QR window), 15 (family fixes), 07 (attendance history; held weeks come from `held_week_numbers`, which ticket 06's manual marking should reuse to choose the week). The ticket 03 refresh item waits on PR #21. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R8, R11-R13 and four questions).
+2. The remaining tickets, in the user's priority order: 22 when PR #20 lands, then 11, 12, 09, 13, 14. Done since: 08 (event QR window), 15 (family fixes), 07 (attendance history; held weeks come from `held_week_numbers`), 06 (manual marking and undo). The ticket 03 refresh item waits on PR #21. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R8, R11-R13 and four questions).
 3. Proposals waiting on the team lead (some answers are already recorded under Decided, marked "wait for proposal approval": don't build those until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
 
 ## Traps

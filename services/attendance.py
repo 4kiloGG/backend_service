@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 from postgrest.exceptions import APIError
@@ -15,12 +15,17 @@ from schemas.attendance import (
     AttendanceCreateQRRequest,
     AttendanceQueryResponse,
     AttendanceResponse,
+    ManualMarkResult,
     QRCodeResponse,
 )
 from services import attendance_qr
 from services.course_curriculum import get_current_session_window
 from services.utils import get_student_id_by_userid
+from security.authz import UserContext
 from utils.qr_image import qr_png_base64
+
+# Who may mark and undo event attendance; course managers work only with courses.
+EVENT_STAFF = ("admin", "qr-moderator")
 
 
 def _ensure_target_exists(kind: str, target_id: str) -> Dict[str, Any]:
@@ -127,7 +132,7 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
     existing = _existing_run_week_record(student_id, run_id, week.week_number)
     if existing:
         record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method="qr")
+        return _attendance_response(existing, method=existing.get("method") or "qr")
 
     row = {
         "student_id": student_id,
@@ -151,7 +156,7 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
         if not existing:
             raise
         record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method="qr")
+        return _attendance_response(existing, method=existing.get("method") or "qr")
     record_event("attendance_qr_success")
     return _attendance_response(created, method="qr")
 
@@ -165,7 +170,7 @@ def _check_in_event(student_id: str, event: Dict[str, Any]) -> AttendanceRespons
     existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
     if existing:
         record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method="qr")
+        return _attendance_response(existing, method=existing.get("method") or "qr")
     row = {
         "student_id": student_id,
         "course_id": None,
@@ -186,7 +191,7 @@ def _check_in_event(student_id: str, event: Dict[str, Any]) -> AttendanceRespons
         if not existing:
             raise
         record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method="qr")
+        return _attendance_response(existing, method=existing.get("method") or "qr")
     record_event("attendance_qr_success")
     return _attendance_response(created, method="qr")
 
@@ -234,55 +239,162 @@ def _insert_attendance(row: Dict[str, Any]) -> Dict[str, Any]:
     return created
 
 
-def mark_attendance_manual(user_id: str, payload: AttendanceCreateManualRequest) -> List[AttendanceResponse]:
-    course_id = payload.course_id
-    event_id = payload.event_id
-    course_offering_id = payload.course_offering_id
-    week_id = getattr(payload, "week_id", None)
-    recorded_by = get_student_id_by_userid(user_id)
+def mark_attendance_manual(user: UserContext, payload: AttendanceCreateManualRequest) -> List[ManualMarkResult]:
+    """Mark students present by hand for one week of an offering, or for an event.
 
-    if not any([course_id, event_id, course_offering_id]):
-        raise HTTPException(status_code=400, detail="target_required")
-
-    if course_offering_id:
-        target_row = _ensure_target_exists("offering", course_offering_id)
-        course_id = target_row.get("course_id")
+    Each student gets an outcome. For an offering the student must be registered in its
+    run, and counts once per run-week whichever offering or method marked them; for an
+    event, once per event. ``recorded_by`` is the caller.
+    """
+    if payload.event_id:
+        if user.role not in EVENT_STAFF:
+            raise HTTPException(status_code=403, detail="insufficient_role")
+        _ensure_target_exists("event", payload.event_id)
+        place: Any = _EventPlace(payload.event_id)
     else:
-        kind = "course" if course_id else "event"
-        _ensure_target_exists(kind, course_id or event_id or "")
+        place = _week_place(payload.course_offering_id, payload.week_id)
 
     sb = get_supabase_client()
-    responses: List[AttendanceResponse] = []
-    now_iso = clock.now().isoformat()
+    requested = list(dict.fromkeys(payload.student_ids))
+    known = {row["id"] for row in (sb.table("students").select("id").in_("id", requested).execute().data or [])}
+    registered = place.registered(sb, requested)
+
+    results: List[ManualMarkResult] = []
     for sid in payload.student_ids:
-        existing = _find_existing_attendance(
-            sid,
-            course_id=course_id,
-            event_id=event_id,
-            course_offering_id=course_offering_id,
-            week_id=week_id,
-        )
-        if existing:
-            responses.append(_attendance_response(existing, method="manual"))
-            continue
-
-        insert_data = {
-            "student_id": sid,
-            "course_id": course_id,
-            "event_id": event_id,
-            "course_offering_id": course_offering_id,
-            "week_id": week_id,
-            "timestamp": now_iso,
-            "method": "manual",
-            "recorded_by": recorded_by,
-        }
-        resp = sb.table("attendance").insert(insert_data).execute()
-        row = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
-        if row:
-            responses.append(_attendance_response(row, method="manual"))
-
+        if sid not in known:
+            results.append(ManualMarkResult(student_id=sid, outcome="student_not_found"))
+        elif sid not in registered:
+            results.append(ManualMarkResult(student_id=sid, outcome="not_registered"))
+        else:
+            row, made = place.mark(sid, recorded_by=user.user_id)
+            results.append(
+                ManualMarkResult(
+                    student_id=sid,
+                    outcome="marked" if made else "already_marked",
+                    record=_attendance_response(row, method=row.get("method") or "manual"),
+                )
+            )
     record_event("attendance_manual_processed")
-    return responses
+    return results
+
+
+class _EventPlace:
+    """Manual marks for an event: anyone may be marked, once per event."""
+
+    def __init__(self, event_id: str):
+        self.event_id = event_id
+
+    def registered(self, _sb, student_ids: List[str]) -> set:
+        return set(student_ids)
+
+    def existing(self, student_id: str) -> Optional[Dict[str, Any]]:
+        return _existing_event_record(student_id, self.event_id)
+
+    def mark(self, student_id: str, *, recorded_by: str) -> Tuple[Dict[str, Any], bool]:
+        return _insert_once(
+            lambda: self.existing(student_id),
+            {
+                "student_id": student_id, "event_id": self.event_id, "course_id": None,
+                "course_offering_id": None, "week_id": None, "run_id": None, "week_number": None,
+                "recorded_by": recorded_by,
+            },
+        )
+
+
+class _WeekPlace:
+    """Manual marks for one Course Week of an offering: registered students, once per run-week."""
+
+    def __init__(self, offering: Dict[str, Any], week: Dict[str, Any]):
+        self.offering, self.week = offering, week
+        self.run_id = offering.get("run_id")
+
+    def registered(self, sb, student_ids: List[str]) -> set:
+        if not self.run_id:
+            return set()  # an offering outside any run has nobody registered in it
+        rows = (
+            sb.table("course_enrollments").select("student_id").eq("run_id", self.run_id)
+            .in_("student_id", student_ids).execute().data or []
+        )
+        return {row["student_id"] for row in rows}
+
+    def existing(self, student_id: str) -> Optional[Dict[str, Any]]:
+        return _existing_run_week_record(student_id, self.run_id, self.week["week_number"])
+
+    def mark(self, student_id: str, *, recorded_by: str) -> Tuple[Dict[str, Any], bool]:
+        return _insert_once(
+            lambda: self.existing(student_id),
+            {
+                "student_id": student_id, "course_id": self.offering.get("course_id"),
+                "course_offering_id": self.offering["id"], "event_id": None, "week_id": self.week["id"],
+                "run_id": self.run_id, "week_number": self.week["week_number"], "recorded_by": recorded_by,
+            },
+        )
+
+
+def _week_place(offering_id: str, week_id: str) -> _WeekPlace:
+    offering = _ensure_target_exists("offering", offering_id)
+    sb = get_supabase_client()
+    weeks = sb.table("course_weeks").select("id,offering_id,week_number").eq("id", week_id).limit(1).execute().data or []
+    if not weeks or weeks[0].get("offering_id") != offering["id"]:
+        raise HTTPException(status_code=400, detail="week_not_in_offering")
+    _refuse_completed_run(offering.get("run_id"))
+    return _WeekPlace(offering, weeks[0])
+
+
+def _refuse_completed_run(run_id: Optional[str]) -> None:
+    """A completed run's attendance is read-only history."""
+    run = _load_run(run_id) if run_id else None
+    if run and run.get("status") == "completed":
+        raise HTTPException(status_code=409, detail="run_completed")
+
+
+def _existing_event_record(student_id: str, event_id: str) -> Optional[Dict[str, Any]]:
+    rows = (
+        get_supabase_client().table("attendance").select("*").eq("student_id", student_id).eq("event_id", event_id)
+        .is_("duplicate_of", "null").limit(1).execute().data or []
+    )
+    return rows[0] if rows else None
+
+
+def _insert_once(find_existing, row: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
+    """Insert a manual record unless one already counts; returns (record, made)."""
+    existing = find_existing()
+    if existing:
+        return existing, False
+    try:
+        return _insert_attendance({**row, "timestamp": clock.now().isoformat(), "method": "manual"}), True
+    except APIError as exc:
+        if getattr(exc, "code", None) != "23505":
+            raise
+        again = find_existing()  # a parallel mark or scan counted it first
+        if not again:
+            raise
+        return again, False
+
+
+def delete_attendance(user: UserContext, record_id: str) -> None:
+    """Undo one attendance record (QR or manual); staff roles as for marking its target.
+
+    Removing an event record also removes repeats kept as history for it, since the
+    student wasn't there. A completed run's records are read-only.
+    """
+    sb = get_supabase_client()
+    rows = sb.table("attendance").select("*").eq("id", record_id).limit(1).execute().data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="attendance_not_found")
+    row = rows[0]
+    if row.get("event_id") and user.role not in EVENT_STAFF:
+        raise HTTPException(status_code=403, detail="insufficient_role")
+    run_id = row.get("run_id")
+    if not run_id and row.get("course_offering_id"):
+        offering = sb.table("course_offerings").select("run_id").eq("id", row["course_offering_id"]).limit(1).execute().data
+        run_id = (offering or [{}])[0].get("run_id")
+    _refuse_completed_run(run_id)
+
+    sb.table("attendance").delete().eq("id", record_id).execute()
+    if row.get("event_id") and not row.get("duplicate_of"):
+        sb.table("attendance").delete().eq("duplicate_of", record_id).execute()
+    record_event("attendance_deleted")
 
 
 def list_attendance(

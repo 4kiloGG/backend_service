@@ -10,18 +10,21 @@ class AttendanceCreateQRRequest(BaseModel):
     student_id: Optional[str] = Field(None, description="Ignored: the student is always the caller. Older app builds send it.")
 
 class AttendanceCreateManualRequest(BaseModel):
-    moderator_id: str = Field(..., description="User ID of moderator/admin recording attendance")
-    course_id: Optional[str] = Field(None, description="Target course ID (mutually exclusive with event_id)")
-    course_offering_id: Optional[str] = Field(None, description="Target course offering ID (mutually exclusive with course_id and event_id)")
-    event_id: Optional[str] = Field(None, description="Target event ID (mutually exclusive with course_id)")
-    week_id: Optional[str] = Field(None, description="When marking weekly attendance, the course_week.id to associate the record with")
-    student_ids: List[str] = Field(..., min_length=1, description="List of student IDs to mark present")
+    """Mark students present by hand, for one week of an offering or for one event."""
+
+    course_offering_id: Optional[str] = Field(None, description="Offering whose week is marked (give week_id too)")
+    week_id: Optional[str] = Field(None, description="The offering's Course Week; required with course_offering_id")
+    event_id: Optional[str] = Field(None, description="Event to mark (instead of an offering)")
+    student_ids: List[str] = Field(..., min_length=1, description="Students to mark present")
 
     @model_validator(mode='after')
     def validate_target(self):
-        provided = [bool(self.course_id), bool(self.course_offering_id), bool(self.event_id)]
-        if provided.count(True) != 1:
-            raise ValueError("Provide exactly one of course_id, course_offering_id, or event_id")
+        if bool(self.course_offering_id) == bool(self.event_id):
+            raise ValueError("Provide exactly one of course_offering_id or event_id")
+        if self.course_offering_id and not self.week_id:
+            raise ValueError("week_id is required with course_offering_id")
+        if self.event_id and self.week_id:
+            raise ValueError("week_id is only for course_offering_id")
         return self
 
 class AttendanceResponse(BaseModel):
@@ -36,6 +39,19 @@ class AttendanceResponse(BaseModel):
     timestamp: datetime
     method: AttendanceMethod
     recorded_by: Optional[str] = None
+
+ManualOutcome = Literal['marked', 'already_marked', 'not_registered', 'student_not_found']
+
+
+class ManualMarkResult(BaseModel):
+    student_id: str
+    outcome: ManualOutcome = Field(
+        ...,
+        description="marked: a record was made; already_marked: the student already counts for this week or event "
+        "(record is that one); not_registered: not registered in the offering's run; student_not_found: unknown id",
+    )
+    record: Optional[AttendanceResponse] = None
+
 
 class AttendanceQueryResponse(BaseModel):
     records: List[AttendanceResponse]
