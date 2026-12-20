@@ -20,17 +20,18 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - **Scope**: backend only for now; check the mobile app to see whether a backend rule matches what the app does.
 - PRs to `dev-main` only. Their CLAUDE.md asks for agy agents in herdr instead of Claude subagents; if `HERDR_ENV` is unset, do the work in the main session and say so.
 
-## Built on `core-architecture` (uncommitted at handoff unless git says otherwise)
+## Built on `core-architecture` (pushed; PR #22 to `dev-main`)
 
 - **Local environment**: `Dockerfile` (restored; deleted by accident in `18e1125`), `docker-compose.yml` (api, worker, redis), `.dockerignore`, `supabase/config.jsonc`, `scripts/seed_demo_users.py` (local-only demo accounts), README section, `.env.example` hint.
 - **Migration fixes**: the bootstrap migration (`supabase/migrations/20250819000001_bootstrap_dashboard_tables.sql`) (announcements, events, attendance were dashboard-made, never migrated); the attendance migration (`20251106000001_add_course_offering_to_attendance.sql`) restored (emptied by accident in `ada44e0`).
 - **Course runs** (`supabase/migrations/20261220000000_add_course_runs.sql`, `services/course_runs.py`, `routers/courses/course_runs_router.py`, `schemas/course_runs.py`, `utils/ethiopian_calendar.py`, `utils/qr_image.py`): run = course + optional `batch_year` (the E.C. year its students joined), taught in an `ec_year`; other batches get `wrong_batch`; open/closed/completed; registration QR `run:<id>`; self-registration; `GET /course-runs/open`; old admin enrollment/offering routes attach to the course's current run; `course:` QR no longer records attendance (400 / 410).
 - **Tests**: `tests/fakes/supabase.py`, course-run and calendar tests, `tests/conftest.py` clears the cached `get_settings()` around every test.
+- **Spec and tickets**: `.scratch/backend-change-report/spec.md` and `issues/01`–`15`. Resolved: 01 (migrations in `supabase/migrations/`), 02 (test fixtures, `core/clock.py`), 03 (account status on every request), 04 (signed QR, `services/attendance_qr.py`), 05 (check-in rules, one record per run-week), 10 (blog drafts hidden). Each resolved ticket has an `## Answer` with what was built and what was left.
 
 ## Next
 
 1. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history. Year of study is calculated, never stored.
-2. The agreed bug fixes (decided rows in `docs/open-decisions.md`): rotating signed attendance QR, one record per course week (ADR-0001), `GET /attendance/me`, manual-marking rules, event QR live window, account status checked on every request, comment counts, etc. Turn them into a spec + tickets with `to-spec` / `to-tickets` under `.scratch/`.
+2. The remaining tickets, in the user's priority order: 07 (attendance history), 06 (manual marking, which also fills `run_id`/`week_number` on manual records), 08 (event QR live window), 15 (family bugs), then 11, 12, 09, 13, 14. The ticket 03 refresh item waits on PR #21.
 3. Proposals waiting on the team lead (some answers are already recorded under Decided, marked "wait for proposal approval": don't build those until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
 
 ## Traps
@@ -40,4 +41,5 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
 - Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
-- Two open PRs: #20 (Josabah, targets `main`, asked to retarget to `dev-main` and drop `superadmin`), #21 (Abinet, conflicts with `dev-main` in the token refresh function).
+- Open PRs: #20 (Josabah) is retargeted to `dev-main` and fixed all review points, but adds its forum migration under the old `migrations/` folder: move it into `supabase/migrations/` when it meets PR #22. #21 (Abinet) still conflicts with `dev-main` in the token refresh function and answers 401 where login answers 403.
+- The `login` test fixture overrides `get_current_user`; routes using `get_optional_user` (open to anonymous readers) need seam 2 instead, as in `tests/blog/test_blog_drafts_hidden.py`.
