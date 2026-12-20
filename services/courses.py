@@ -74,6 +74,9 @@ def list_course_resources(course_id: str) -> CourseResourcesListResponse:
     return CourseResourcesListResponse(items=items)
 
 
+COURSE_FINDER_ROLES = {"admin", "course_manager", "qr-moderator"}
+
+
 def _has_course_admin_privileges(role: str) -> bool:
     return role in {"admin", "course_manager"}
 
@@ -425,7 +428,7 @@ def list_enrollment_candidates(
 
 
 def list_courses_admin(role: str) -> AdminCoursesListResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
     sb = get_supabase_client()
     resp = sb.table("courses").select("id,code,title,description,status,cover_image_url,created_at").order("created_at", desc=True).execute()
@@ -433,7 +436,7 @@ def list_courses_admin(role: str) -> AdminCoursesListResponse:
 
 
 def get_course_admin(course_id: str, role: str) -> CourseDetailResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()

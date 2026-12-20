@@ -118,6 +118,9 @@ from fastapi import HTTPException
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
+# Staff who need to find a course: managers run it, moderators show its offerings' QR.
+COURSE_FINDERS = ("admin", "course_manager", "qr-moderator")
+
 
 @router.get("/my", response_model=MyCoursesResponse, dependencies=[Depends(require_role("student", "admin"))])
 def my_courses_route(user: UserContext = Depends(get_current_user)):
@@ -336,8 +339,8 @@ def list_quiz_attempts_route(quiz_id: str, user: UserContext = Depends(get_curre
 
 
 # Support both /courses and /courses/ for GET
-@router.get("", response_model=AdminCoursesListResponse, dependencies=[Depends(require_role("admin"))])
-@router.get("/", response_model=AdminCoursesListResponse, dependencies=[Depends(require_role("admin"))])
+@router.get("", response_model=AdminCoursesListResponse, dependencies=[Depends(require_role(*COURSE_FINDERS))])
+@router.get("/", response_model=AdminCoursesListResponse, dependencies=[Depends(require_role(*COURSE_FINDERS))])
 def admin_list_courses(user: UserContext = Depends(get_current_user)):
     return list_courses_admin(user.role)
 
@@ -348,7 +351,7 @@ def create_course_route(payload: CreateCourseRequest, user: UserContext = Depend
     """Create a new course (code auto-generated server-side)."""
     return create_course(payload, user.role)
 
-@router.get("/{course_id}", response_model=CourseDetailResponse, dependencies=[Depends(require_role("admin"))])
+@router.get("/{course_id}", response_model=CourseDetailResponse, dependencies=[Depends(require_role(*COURSE_FINDERS))])
 def admin_get_course(course_id: str, user: UserContext = Depends(get_current_user)):
     return get_course_admin(course_id, user.role)
 
@@ -410,7 +413,7 @@ def update_offering_route(offering_id: str, payload: CourseOfferingUpdateRequest
 @router.get(
     "/{course_id}/offerings",
     response_model=list[CourseOfferingDetail],
-    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+    dependencies=[Depends(require_role("student", "course_manager", "admin", "qr-moderator"))],
 )
 def list_offerings_route(course_id: str, user: UserContext = Depends(get_current_user)):
     return list_offerings_for_course(course_id)
@@ -419,7 +422,7 @@ def list_offerings_route(course_id: str, user: UserContext = Depends(get_current
 @router.get(
     "/offerings/{offering_id}",
     response_model=CourseOfferingDetail,
-    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+    dependencies=[Depends(require_role("student", "course_manager", "admin", "qr-moderator"))],
 )
 def get_offering_route(offering_id: str, user: UserContext = Depends(get_current_user)):
     return get_offering_detail(offering_id)
