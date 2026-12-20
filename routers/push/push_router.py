@@ -13,6 +13,10 @@ from schemas.notification import (
     PushNotificationRequest,
 )
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/push", tags=["push_notifications"])
 
 
@@ -128,23 +132,25 @@ async def admin_broadcast_notification(
         from core.supabase.client import get_supabase_client
         supabase = get_supabase_client()
         
-        # Get all active users
+        # Only active accounts use the app; pending, rejected and disabled ones get nothing.
         users_response = (
             supabase.table("students")
             .select("user_id")
-            .neq("user_id", None)
+            .eq("account_verified", "active")
             .execute()
         )
-        
-        if not users_response.data:
-            return {"success": False, "message": "No users found"}
+        recipients = [u for u in (users_response.data or []) if u.get("user_id")]
+
+        if not recipients:
+            return {"success": True, "message": "No active accounts", "total_users": 0,
+                    "success_count": 0, "failure_count": 0, "results": []}
         
         results = []
         success_count = 0
         failure_count = 0
         
         # Send to each user
-        for user in users_response.data:
+        for user in recipients:
             result = await expo_push_service.send_push_notification(
                 user_id=user["user_id"],
                 title=notification.title,
@@ -167,14 +173,15 @@ async def admin_broadcast_notification(
         return {
             "success": True,
             "message": f"Broadcast completed: {success_count} successful, {failure_count} failed",
-            "total_users": len(users_response.data),
+            "total_users": len(recipients),
             "success_count": success_count,
             "failure_count": failure_count,
             "results": results
         }
         
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("push broadcast failed")
+        raise HTTPException(status_code=500, detail="push_broadcast_failed")
 
 
 @router.get("/admin/stats")
