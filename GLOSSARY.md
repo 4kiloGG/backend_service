@@ -35,6 +35,9 @@ _Avoid_: Verified, approved (as a status name)
 **Course**:
 A religious teaching program: the reusable template (title, description, chapters) that is given again every year as a new **Course Run**.
 
+**Semester**:
+One half of an E.C. year. Most **Course Runs** last one semester; some span both or have their own dates.
+
 **Course Run**:
 One edition of a **Course** for one **Batch**, e.g. "Bible basics, Batch 2016" (code BIB101-B2016). A run with no **Batch** is open to everyone and is identified by the E.C. year it is taught. It is open, closed (no new **Registrations**) or completed (final, read-only).
 _Avoid_: Edition, instance, cohort (a cohort is an **Offering**)
