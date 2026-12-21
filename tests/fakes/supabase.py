@@ -186,6 +186,11 @@ class FakeQuery:
         wanted = {str(v) for v in values}
         return self._push(lambda row: str(row.get(column)) in wanted)
 
+    def contains(self, column: str, values: Iterable[Any]):
+        """Array column holds every one of ``values`` (PostgREST ``cs``)."""
+        wanted = list(values)
+        return self._push(lambda row: all(v in (row.get(column) or []) for v in wanted))
+
     def or_(self, expression: str, **_kwargs):
         self._filters.append(parse_or(expression))
         return self
