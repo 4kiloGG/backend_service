@@ -26,7 +26,8 @@ def list_students_service(
     raw_rows: List[Dict[str, Any]] = resp.data or []
     assigned_ids: set[str] = set()
     if unassigned_only and raw_rows:
-        mem_resp = sb.table("family_members").select("student_id").execute()
+        # Only current memberships: a student who left their family (left_at set) is unassigned again.
+        mem_resp = sb.table("family_members").select("student_id").is_("left_at", None).execute()
         assigned_ids = {m["student_id"] for m in (mem_resp.data or [])}
     rows: List[Dict[str, Any]] = []
     search_lc = (search or "").lower()
