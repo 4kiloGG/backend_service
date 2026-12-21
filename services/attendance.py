@@ -130,10 +130,6 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
     if week is None:
         raise HTTPException(status_code=409, detail="no_course_week")
 
-    existing = _existing_run_week_record(student_id, run_id, week.week_number)
-    if existing:
-        record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method=existing.get("method") or "qr")
 
     row = {
         "student_id": student_id,
@@ -143,59 +139,57 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
         "run_id": run_id,
         "week_number": week.week_number,
         "event_id": None,
-        "timestamp": clock.now().isoformat(),
-        "method": "qr",
         "recorded_by": None,
     }
-    try:
-        created = _insert_attendance(row)
-    except APIError as exc:
-        if getattr(exc, "code", None) != "23505":
-            raise
-        # A parallel scan counted this run-week first.
-        existing = _existing_run_week_record(student_id, run_id, week.week_number)
-        if not existing:
-            raise
+
+    record, made = _insert_once(
+        lambda: _existing_run_week_record(student_id, run_id, week.week_number),
+        row,
+        method="qr",
+    )
+
+    if made:
+        record_event("attendance_qr_success")
+    else:
         record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method=existing.get("method") or "qr")
-    record_event("attendance_qr_success")
-    return _attendance_response(created, method="qr")
+
+    return _attendance_response(record, method=record.get("method") or "qr")
 
 
 def _check_in_event(student_id: str, event: Dict[str, Any]) -> AttendanceResponse:
     """Check a student in for an event while its QR window is live, once per event."""
     event_id = event["id"]
     _starts, _ends, qr_opens_at, qr_closes_at = stored_event_times(event)
+
     if not qr_opens_at <= clock.now() < qr_closes_at:
         raise HTTPException(status_code=403, detail="event_qr_not_live")
-    existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
-    if existing:
-        record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method=existing.get("method") or "qr")
+
     row = {
         "student_id": student_id,
         "course_id": None,
         "course_offering_id": None,
         "week_id": None,
         "event_id": event_id,
-        "timestamp": clock.now().isoformat(),
-        "method": "qr",
         "recorded_by": None,
     }
-    try:
-        created = _insert_attendance(row)
-    except APIError as exc:
-        if getattr(exc, "code", None) != "23505":
-            raise
-        # A parallel scan counted this event first.
-        existing = _find_existing_attendance(student_id, course_id=None, event_id=event_id, course_offering_id=None)
-        if not existing:
-            raise
-        record_event("attendance_qr_duplicate")
-        return _attendance_response(existing, method=existing.get("method") or "qr")
-    record_event("attendance_qr_success")
-    return _attendance_response(created, method="qr")
 
+    record, made = _insert_once(
+        lambda: _find_existing_attendance(
+            student_id,
+            course_id=None,
+            event_id=event_id,
+            course_offering_id=None,
+        ),
+        row,
+        method="qr",
+    )
+
+    if made:
+        record_event("attendance_qr_success")
+    else:
+        record_event("attendance_qr_duplicate")
+
+    return _attendance_response(record, method=record.get("method") or "qr")
 
 def _load_run(run_id: str) -> Optional[Dict[str, Any]]:
     sb = get_supabase_client()
@@ -357,20 +351,33 @@ def _existing_event_record(student_id: str, event_id: str) -> Optional[Dict[str,
     return rows[0] if rows else None
 
 
-def _insert_once(find_existing, row: Dict[str, Any]) -> Tuple[Dict[str, Any], bool]:
-    """Insert a manual record unless one already counts; returns (record, made)."""
+
+def _insert_once(
+    find_existing,
+    row: Dict[str, Any],
+    method: str = "manual",
+) -> Tuple[Dict[str, Any], bool]:
+    """Insert an attendance record unless one already counts; returns (record, made)."""
     existing = find_existing()
     if existing:
         return existing, False
+
     try:
-        return _insert_attendance({**row, "timestamp": clock.now().isoformat(), "method": "manual"}), True
+        return _insert_attendance({
+            **row,
+            "timestamp": clock.now().isoformat(),
+            "method": method,
+        }), True
     except APIError as exc:
         if getattr(exc, "code", None) != "23505":
             raise
-        again = find_existing()  # a parallel mark or scan counted it first
+
+        again = find_existing()  # A parallel mark or scan counted it first.
         if not again:
             raise
+
         return again, False
+
 
 
 def delete_attendance(user: UserContext, record_id: str) -> None:

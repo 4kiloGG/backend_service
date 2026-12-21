@@ -9,7 +9,7 @@ work too.
 from __future__ import annotations
 
 import time
-
+import threading
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -161,3 +161,59 @@ def test_the_token_cache_is_bounded(network, monkeypatch):
     for i in range(6):
         jwt_module.extract_user_id(token(f"u-{i}"))
     assert len(jwt_module._USER_ID_CACHE) <= 3
+
+def test_jwks_fetch_does_not_hold_shared_lock(network, monkeypatch):
+    fetch_started = threading.Event()
+    allow_fetch_to_finish = threading.Event()
+    results = []
+    errors = []
+
+    class BlockingClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url, headers=None):
+            fetch_started.set()
+
+            if not allow_fetch_to_finish.wait(timeout=5):
+                raise TimeoutError("Test did not release the JWKS fetch")
+
+            return _Response(200, JWKS)
+
+    monkeypatch.setattr(
+        jwt_module.httpx,
+        "Client",
+        lambda *args, **kwargs: BlockingClient(),
+    )
+
+    def fetch_key():
+        try:
+            results.append(jwt_module._key_for("ec-1"))
+        except Exception as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=fetch_key)
+    worker.start()
+
+    try:
+        assert fetch_started.wait(timeout=2), "JWKS fetch did not start"
+
+        # Another thread must be able to acquire the shared lock
+        # while the HTTP request is still waiting.
+        acquired = jwt_module._lock.acquire(timeout=1)
+        assert acquired, "JWKS fetch is holding the shared lock"
+
+        if acquired:
+            jwt_module._lock.release()
+
+    finally:
+        allow_fetch_to_finish.set()
+        worker.join(timeout=5)
+
+    assert not worker.is_alive(), "JWKS fetch thread did not finish"
+    assert not errors
+    assert len(results) == 1
+    assert results[0].algorithm_name == "ES256"
