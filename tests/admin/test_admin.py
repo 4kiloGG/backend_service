@@ -1,12 +1,10 @@
-from fastapi.testclient import TestClient
-from main import app
-import routers.admin.router as admin_router_module
+"""Admin user approval routes, with the admin service stood in by a dummy.
+
+Seam 1: HTTP routes and a signed-in admin.
+"""
 import pytest
 
-# Needs a live Supabase: CI skips it with -m "not live_supabase".
-pytestmark = pytest.mark.live_supabase
-
-original_service = admin_router_module.service
+import routers.admin.router as admin_router_module
 
 class DummyAdminService:
     def get_pending_users(self):
@@ -30,38 +28,29 @@ class DummyAdminService:
     def reject_user(self, user_id, admin_id, reason=None):
         return {"message": "User rejected successfully"}
 
-client = TestClient(app)
 
-def test_get_pending_users():
-    admin_router_module.service = DummyAdminService()
-    try:
-        # Mock admin auth
-        resp = client.get("/admin/users/pending", headers={"Authorization": "Bearer admin-token"})
-        # Note: In real test, you'd mock the authz dependency
-        # For now, assume it passes
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert len(data) == 1
-        assert data[0]["email"] == "john@example.com"
-    finally:
-        admin_router_module.service = original_service
+@pytest.fixture
+def client(login, monkeypatch):
+    monkeypatch.setattr(admin_router_module, "service", DummyAdminService())
+    return login("admin")
 
-def test_approve_user():
-    admin_router_module.service = DummyAdminService()
-    try:
-        resp = client.post("/admin/users/user-123/approve", headers={"Authorization": "Bearer admin-token"})
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert "approved successfully" in data["message"]
-    finally:
-        admin_router_module.service = original_service
+def test_get_pending_users(client):
+    resp = client.get("/admin/users/pending")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["email"] == "john@example.com"
 
-def test_reject_user():
-    admin_router_module.service = DummyAdminService()
-    try:
-        resp = client.post("/admin/users/user-123/reject", json={"reason": "Invalid info"}, headers={"Authorization": "Bearer admin-token"})
-        assert resp.status_code == 200, resp.text
-        data = resp.json()
-        assert "rejected successfully" in data["message"]
-    finally:
-        admin_router_module.service = original_service
+
+def test_approve_user(client):
+    resp = client.post("/admin/users/user-123/approve")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert "approved successfully" in data["message"]
+
+
+def test_reject_user(client):
+    resp = client.post("/admin/users/user-123/reject", json={"reason": "Invalid info"})
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert "rejected successfully" in data["message"]
