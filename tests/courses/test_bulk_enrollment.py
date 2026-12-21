@@ -56,6 +56,21 @@ def test_thirty_students_enroll_preserving_existing(db, admin):
     assert enrolled == set(students)
 
 
+def test_more_than_one_hundred_students_enroll(db, admin):
+    students = [f"b-{i}" for i in range(130)]
+
+    resp = admin.post(
+        f"/courses/{COURSE}/enrollments",
+        json={"student_ids": students, "run_id": RUN},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"added": 130, "already": 0, "marked_completed": 0}
+    assert len(db.tables["course_enrollments"]) == 135
+    enrolled = {row["student_id"] for row in db.tables["course_enrollments"]}
+    assert set(students) <= enrolled
+
+
 def test_completed_marks_new_and_existing_rows(db, admin):
     resp = admin.post(
         f"/courses/{COURSE}/enrollments",
