@@ -229,26 +229,46 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
 
     sb = get_supabase_client()
     run_id = resolve_run_for_course(sb, course_id, payload.run_id)["id"]
-    added = 0
-    already = 0
-    completed = 0
-    for sid in payload.student_ids:
-        # Check existing registration in this run (staff can add any year group)
-        existing = sb.table("course_enrollments").select("id,completed_at").eq("run_id", run_id).eq("student_id", sid).execute().data
-        if not existing:
+
+    # One read for every requested student, then one insert for the new ones.
+    # Duplicate ids in the request count as "already", as they did before.
+    student_ids = list(dict.fromkeys(payload.student_ids))
+    existing_rows = []
+    if student_ids:
+        existing_rows = (
+            sb.table("course_enrollments")
+            .select("id,student_id,completed_at")
+            .eq("run_id", run_id)
+            .in_("student_id", student_ids)
+            .execute()
+            .data or []
+        )
+    existing_by_student = {row["student_id"]: row for row in existing_rows}
+    new_ids = [sid for sid in student_ids if sid not in existing_by_student]
+
+    if new_ids:
+        rows = []
+        for sid in new_ids:
             row = {"course_id": course_id, "run_id": run_id, "student_id": sid}
             if payload.completed:
                 row["completed_at"] = "now()"
-            sb.table("course_enrollments").insert(row).execute()
-            added += 1
-            if payload.completed:
-                completed += 1
-        else:
-            already += 1
-            if payload.completed and not existing[0].get("completed_at"):
-                sb.table("course_enrollments").update({"completed_at": "now()"}).eq("id", existing[0]["id"]).execute()
-                completed += 1
-    return EnrollmentUpsertResponse(added=added, already=already, marked_completed=completed)
+            rows.append(row)
+        sb.table("course_enrollments").insert(rows).execute()
+
+    completed = len(new_ids) if payload.completed else 0
+    if payload.completed:
+        ids_to_mark = [
+            row["id"] for row in existing_rows if not row.get("completed_at")
+        ]
+        if ids_to_mark:
+            sb.table("course_enrollments").update({"completed_at": "now()"}).in_("id", ids_to_mark).execute()
+            completed += len(ids_to_mark)
+
+    return EnrollmentUpsertResponse(
+        added=len(new_ids),
+        already=len(payload.student_ids) - len(new_ids),
+        marked_completed=completed,
+    )
 
 
 def get_recording(recording_id: str) -> RecordingDetailResponse:

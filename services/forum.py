@@ -117,6 +117,8 @@ def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: st
     if not rows:
         raise HTTPException(status_code=404, detail="forum_post_not_found")
     current = rows[0]
+    if payload.locked is not None and not is_admin:
+        raise HTTPException(status_code=403, detail="lock_admin_only")
     if current.get("locked") and not is_admin:
         raise HTTPException(status_code=423, detail="post_locked")
     if (current.get("author_user_id") != author_user_id) and not is_admin:
