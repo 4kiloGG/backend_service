@@ -98,3 +98,14 @@ def clock(monkeypatch):
     fake = FakeClock(datetime(2026, 12, 20, 9, 0, tzinfo=timezone.utc))
     monkeypatch.setattr(clock_module, "now", fake.now)
     return fake
+
+
+@pytest.fixture
+def announcements_db(fake_db, monkeypatch):
+    """In-memory announcements table (``updated_at`` defaults to now, as in the database), notifications off."""
+    import services.announcements as announcements_module
+
+    db = fake_db(announcements_module, tables={"announcements": [], "students": []})
+    db.defaults("announcements", updated_at=lambda: datetime.now(timezone.utc).isoformat())
+    monkeypatch.setattr(announcements_module.notification_orchestrator, "notify_new_announcement", lambda **_k: None)
+    return db

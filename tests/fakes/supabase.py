@@ -1,8 +1,9 @@
 """In-memory stand-in for the Supabase client's table API, for tests at the HTTP seam.
 
 Supports the query calls the services use: select (with ``count="exact"``), insert,
-update, delete, eq, neq, gt, gte, lt, lte, in_, is_, or_ (PostgREST syntax, including
-nested ``and(...)``), order, limit, single, maybe_single and execute. Rows are plain
+update, delete, eq, neq, gt, gte, lt, lte, in_, is_, contains (array columns), or_
+(PostgREST syntax, including nested ``and(...)`` and ``like``/``ilike`` patterns), order,
+limit, single, maybe_single and execute. Rows are plain
 dicts; inserted rows get an ``id`` and ``created_at`` when missing, plus any column
 defaults declared with ``defaults(table, column=value)``.
 
@@ -14,7 +15,6 @@ postgrest's APIError with code 23505, like the real client.
 from __future__ import annotations
 
 import re
-
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace

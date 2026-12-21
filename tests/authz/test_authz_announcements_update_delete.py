@@ -5,19 +5,12 @@ Seam 1: HTTP routes, the in-memory database and a signed-in user.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
-
-import services.announcements as announcements_module
 
 
 @pytest.fixture(autouse=True)
-def db(fake_db, monkeypatch):
-    db = fake_db(announcements_module, tables={"announcements": [], "students": []})
-    db.defaults("announcements", updated_at=lambda: datetime.now(timezone.utc).isoformat())  # column default now()
-    monkeypatch.setattr(announcements_module.notification_orchestrator, "notify_new_announcement", lambda **_k: None)
-    return db
+def db(announcements_db):
+    return announcements_db
 
 
 def _create(login, **extra):
