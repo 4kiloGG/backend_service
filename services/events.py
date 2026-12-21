@@ -1,5 +1,5 @@
 from core import clock
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime, timedelta, timezone
 import logging
 from fastapi import BackgroundTasks, HTTPException
@@ -19,9 +19,12 @@ from services.media import build_media_url
 from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
-from utils.cursor import encode_cursor, decode_cursor, apply_cursor
+from utils.cursor import (
+    apply_cursor,
+    decode_timestamp_cursor,
+    encode_timestamp_cursor,
+)
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year
-from services.attendance import _parse_list_cursor
 from services.notifications.orchestrator import notification_orchestrator
 
 logger = logging.getLogger("events")
@@ -122,7 +125,7 @@ def _apply_attended(sb, rows: List[Dict[str, Any]], user_id: Optional[str]) -> N
     attended_ids: set[str] = set()
     if student_id and rows:
         event_ids = [row["id"] for row in rows]
-        count_rows = (
+        attendance_rows = (
             sb.table("attendance")
             .select("event_id")
             .eq("student_id", student_id)
@@ -132,7 +135,7 @@ def _apply_attended(sb, rows: List[Dict[str, Any]], user_id: Optional[str]) -> N
             .data
             or []
         )
-        attended_ids = {row["event_id"] for row in count_rows if row.get("event_id")}
+        attended_ids = {row["event_id"] for row in attendance_rows if row.get("event_id")}
     for row in rows:
         row["attended"] = row["id"] in attended_ids
 
@@ -148,57 +151,38 @@ def list_upcoming_events(
     cursor: Optional[str] = None,
     user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Compatibility route response for ``GET /events/upcoming``."""
     days = max(1, min(days, 90))
-    limit = max(1, min(limit, 100))
-    now = clock.now().isoformat()
-    upper = (clock.now() + timedelta(days=days)).isoformat()
-    sb = get_supabase_client()
-    query = (
-        sb.table("events")
-        .select("*")
-        .gte("starts_at", now)
-        .lt("starts_at", upper)
-        .order("starts_at", desc=False)
-        .order("id", desc=False)
-        .limit(limit + 1)
+    response = list_events(
+        when="upcoming",
+        days=days,
+        limit=limit,
+        cursor=cursor,
+        user_id=user_id,
     )
-    if cursor:
-        starts_at_val, id_val = decode_cursor(cursor)
-        # Tiebreak on id so rows with the same starts_at are not skipped or repeated
-        query = apply_cursor(query, "starts_at", "id", starts_at_val, id_val, descending=False)
-    resp = query.execute()
-    rows = resp.data or []
-    items_rows = rows[:limit]
-    next_cursor = None
-    if len(rows) > limit:
-        last = items_rows[-1]
-        next_cursor = encode_cursor(last["starts_at"], last["id"])
-    # Enrich with image_url if image_path present
-    for row in items_rows:
-        _enrich_event_row(row)
-    _apply_attended(sb, items_rows, user_id)
-    events = [Event(**r) for r in items_rows]
     record_event("events_upcoming_requests_total")
-    record_event("events_upcoming_items_total", len(events))
-    return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
+    record_event("events_upcoming_items_total", len(response.items))
+    return {
+        "items": [event.model_dump() for event in response.items],
+        "next_cursor": response.next_cursor,
+    }
 
 
 def list_events(
     *,
-    when: str = "upcoming",
+    when: Literal["upcoming", "past"] = "upcoming",
     days: Optional[int] = None,
     limit: int = 50,
     cursor: Optional[str] = None,
     user_id: Optional[str] = None,
 ) -> EventListResponse:
     """Upcoming (soonest first) or past (newest first) events, paged by ``timestamp|id`` cursor."""
-    if when not in ("upcoming", "past"):
-        raise HTTPException(status_code=400, detail="invalid_when")
     limit = max(1, min(limit, 100))
     sb = get_supabase_client()
     now = clock.now()
+    past = when == "past"
     query = sb.table("events").select("*")
-    if when == "past":
+    if past:
         query = query.lt("starts_at", now.isoformat())
     else:
         query = query.gte("starts_at", now.isoformat())
@@ -207,31 +191,33 @@ def list_events(
             query = query.lt("starts_at", upper)
 
     if cursor:
-        before, before_id = _parse_list_cursor(cursor)
-        if when == "past":
-            if before_id is None:
-                query = query.lt("starts_at", before)
-            else:
-                stamp = f'"{before}"'
-                query = query.or_(f"starts_at.lt.{stamp},and(starts_at.eq.{stamp},id.lt.{before_id})")
+        before, before_id = decode_timestamp_cursor(cursor)
+        if before_id is None:
+            query = (
+                query.lt("starts_at", before)
+                if past
+                else query.gt("starts_at", before)
+            )
         else:
-            if before_id is None:
-                query = query.gt("starts_at", before)
-            else:
-                stamp = f'"{before}"'
-                query = query.or_(f"starts_at.gt.{stamp},and(starts_at.eq.{stamp},id.gt.{before_id})")
+            query = apply_cursor(
+                query,
+                "starts_at",
+                "id",
+                before,
+                before_id,
+                descending=past,
+            )
 
-    if when == "past":
+    if past:
         query = query.order("starts_at", desc=True).order("id", desc=True)
     else:
         query = query.order("starts_at", desc=False).order("id", desc=False)
     rows = query.limit(limit + 1).execute().data or []
-    has_more = len(rows) > limit
     items_rows = rows[:limit]
     next_cursor = None
-    if has_more and items_rows:
+    if len(rows) > limit and items_rows:
         last = items_rows[-1]
-        next_cursor = f"{last['starts_at']}|{last['id']}"
+        next_cursor = encode_timestamp_cursor(last["starts_at"], last["id"])
 
     for row in items_rows:
         _enrich_event_row(row)
@@ -288,7 +274,6 @@ def list_event_attendees(event_id: str) -> EventAttendeesResponse:
         name = " ".join(part for part in (first, last) if part)
         items.append(
             EventAttendee(
-                student_id=row["student_id"],
                 name=name,
                 batch_year=student_batch_year(student, current_ec_year) if student else None,
                 timestamp=row["timestamp"],

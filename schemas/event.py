@@ -57,7 +57,6 @@ class EventListResponse(BaseModel):
 
 
 class EventAttendee(BaseModel):
-    student_id: str
     name: str
     batch_year: Optional[int] = Field(None, description="The student's batch (E.C. year joined) when known")
     timestamp: datetime

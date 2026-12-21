@@ -14,7 +14,7 @@ from security.authz import get_optional_user, require_role, UserContext
 
 router = APIRouter(prefix="/events", tags=["Events"])
 
-@router.get("", response_model=EventListResponse)
+@router.get("", response_model=EventListResponse, summary="List upcoming or past events")
 def list_events_route(
     when: Literal["past", "upcoming"] = Query("upcoming"),
     days: Optional[int] = Query(None, ge=1, le=90),
@@ -22,6 +22,7 @@ def list_events_route(
     cursor: Optional[str] = Query(None),
     user: Optional[UserContext] = Depends(get_optional_user),
 ):
+    """Upcoming events are soonest first; past events are newest first."""
     return list_events(
         when=when,
         days=days,
@@ -47,8 +48,10 @@ def upcoming_route(
     "/{event_id}/attendees",
     response_model=EventAttendeesResponse,
     dependencies=[Depends(require_role("admin", "qr-moderator"))],
+    summary="List event attendees",
 )
 def list_event_attendees_route(event_id: str):
+    """Counted check-ins for an event, newest first, with repeat check-ins skipped."""
     return list_event_attendees(event_id)
 
 

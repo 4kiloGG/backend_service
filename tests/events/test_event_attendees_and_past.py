@@ -92,14 +92,13 @@ def test_attendees_lists_each_counted_student_with_name_batch_time_and_method(db
     assert resp.status_code == 200, resp.text
     items = resp.json()["items"]
     assert len(items) == 2  # the repeat check-in with duplicate_of is skipped
-    by_student = {item["student_id"]: item for item in items}
-    assert by_student["s-1"]["name"] == "Ada Lovelace"
-    assert by_student["s-1"]["batch_year"] == 2016
-    assert by_student["s-1"]["method"] == "qr"
-    assert by_student["s-1"]["timestamp"].startswith("2026-12-10T10:10")
-    assert by_student["s-2"]["name"] == "Bekele"
-    assert by_student["s-2"]["batch_year"] is None
-    assert by_student["s-2"]["method"] == "manual"
+    by_name = {item["name"]: item for item in items}
+    assert by_name["Ada Lovelace"]["batch_year"] == 2016
+    assert by_name["Ada Lovelace"]["method"] == "qr"
+    assert by_name["Ada Lovelace"]["timestamp"].startswith("2026-12-10T10:10")
+    assert by_name["Bekele"]["batch_year"] is None
+    assert by_name["Bekele"]["method"] == "manual"
+    assert set(items[0]) == {"name", "batch_year", "timestamp", "method"}
 
 
 @pytest.mark.parametrize("role, code", [("admin", 200), ("qr-moderator", 200), ("student", 403), ("course_manager", 403)])
@@ -186,6 +185,19 @@ def test_past_cursor_is_timestamp_pipe_id_and_bad_cursor_is_400(paged_db):
     assert bad.json()["error"]["message"] == "invalid_cursor"
 
 
+def test_events_and_events_upcoming_share_the_timestamp_id_cursor(paged_db):
+    client = TestClient(app)
+    first = client.get("/events", params={"when": "upcoming", "limit": 2}).json()
+
+    second = client.get(
+        "/events/upcoming",
+        params={"days": 30, "limit": 2, "cursor": first["next_cursor"]},
+    )
+
+    assert second.status_code == 200, second.text
+    assert [item["id"] for item in second.json()["items"]] == ["ev-up-later"]
+
+
 # attended flag (real optional-user dependency) ----------------------------------
 
 
@@ -195,10 +207,12 @@ def attended_db(fake_db, monkeypatch, clock):
     events = [
         event_row("ev-attended", now - timedelta(days=1)),
         event_row("ev-missed", now - timedelta(days=2)),
+        event_row("ev-upcoming", now + timedelta(days=1)),
     ]
     attendance = [
         attendance_row("a-1", "s-1", "ev-attended", now - timedelta(hours=20), "qr"),
         attendance_row("a-2", "s-1", "ev-attended", now - timedelta(hours=19), "qr", duplicate_of="a-1"),
+        attendance_row("a-3", "s-1", "ev-upcoming", now - timedelta(hours=1), "qr"),
     ]
     students = [
         {
@@ -231,6 +245,9 @@ def test_event_list_and_detail_carry_attended_true_and_false(attended_db):
     listing = _get("/events?when=past", "u-student").json()["items"]
     by_id = {item["id"]: item["attended"] for item in listing}
     assert by_id == {"ev-attended": True, "ev-missed": False}
+
+    upcoming = _get("/events/upcoming", "u-student").json()["items"]
+    assert {item["id"]: item["attended"] for item in upcoming} == {"ev-upcoming": True}
 
     assert _get("/events/ev-attended", "u-student").json()["attended"] is True
     assert _get("/events/ev-missed", "u-student").json()["attended"] is False
