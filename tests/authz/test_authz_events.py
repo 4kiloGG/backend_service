@@ -1,66 +1,45 @@
+"""Only admins create and update events; students get 403.
+
+Seam 1: HTTP routes, the in-memory database and a signed-in user.
+"""
+
+from __future__ import annotations
+
 import pytest
-from fastapi.testclient import TestClient
-from main import app
-from core.supabase.client import get_supabase_client
 
-client = TestClient(app)
+import services.events as events_module
 
-@pytest.fixture(scope="module", autouse=True)
-def seed_students_events():
-    sb = get_supabase_client()
-    for uid, user_id, role, fn, ln in [
-        ("00000000-0000-0000-0000-000000000011", "31111111-0000-0000-0000-000000000011", "student", "Stu", "Dent"),
-        ("00000000-0000-0000-0000-000000000012", "31111111-0000-0000-0000-000000000012", "admin", "Ad", "Min"),
-    ]:
-        sb.table("students").upsert({"id": uid, "user_id": user_id, "role": role, "first_name": fn, "last_name": ln}).execute()
+EVENT = {"title": "E1", "starts_at": "2030-01-01T10:00:00Z", "ends_at": "2030-01-01T12:00:00Z"}
+
 
 @pytest.fixture(autouse=True)
-def patch_jwt(monkeypatch):
-    from utils import jwt as jwt_module
-    def fake_extract(token: str):
-        mapping = {
-            "tok-student-ev": "00000000-0000-0000-0000-000000000011",
-            "tok-admin-ev": "00000000-0000-0000-0000-000000000012",
-        }
-        return mapping[token]
-    monkeypatch.setattr(jwt_module, "extract_user_id", fake_extract)
-    yield
+def db(fake_db, monkeypatch):
+    db = fake_db(events_module, tables={"events": []})
+    monkeypatch.setattr(events_module.notification_orchestrator, "notify_event_reminder", lambda **_k: None)
+    return db
 
-def test_event_create_student_forbidden():
-    res = client.post(
-        "/events/",
-        headers={"Authorization": "Bearer tok-student-ev"},
-        json={"title": "E1", "starts_at": "2030-01-01T10:00:00Z"}
-    )
+
+def test_event_create_student_forbidden(login):
+    res = login("student").post("/events/", json=EVENT)
+
     assert res.status_code == 403
 
-def test_event_create_admin_allowed():
-    res = client.post(
-        "/events/",
-        headers={"Authorization": "Bearer tok-admin-ev"},
-        json={"title": "E2", "starts_at": "2030-01-02T10:00:00Z"}
-    )
-    assert res.status_code in (200,201), res.text
-    data = res.json()
-    eid = data["id"]
-    up = client.put(
-        f"/events/{eid}",
-        headers={"Authorization": "Bearer tok-admin-ev"},
-        json={"location": "Auditorium"}
-    )
+
+def test_event_create_admin_allowed(login):
+    admin = login("admin")
+
+    res = admin.post("/events/", json=EVENT)
+    assert res.status_code == 200, res.text
+    up = admin.put(f"/events/{res.json()['id']}", json={"location": "Auditorium"})
+
     assert up.status_code == 200, up.text
     assert up.json()["location"] == "Auditorium"
 
-def test_event_update_student_forbidden():
-    res = client.post(
-        "/events/",
-        headers={"Authorization": "Bearer tok-admin-ev"},
-        json={"title": "E3", "starts_at": "2030-01-03T10:00:00Z"}
-    )
-    eid = res.json()["id"]
-    up = client.put(
-        f"/events/{eid}",
-        headers={"Authorization": "Bearer tok-student-ev"},
-        json={"title": "Nope"}
-    )
+
+def test_event_update_student_forbidden(login, db):
+    eid = login("admin").post("/events/", json=EVENT).json()["id"]
+
+    up = login("student").put(f"/events/{eid}", json={"title": "Nope"})
+
     assert up.status_code == 403
+    assert db.tables["events"][0]["title"] == "E1"

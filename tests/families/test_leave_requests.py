@@ -1,58 +1,53 @@
-from fastapi.testclient import TestClient
-from main import app
-from core.supabase.client import get_supabase_client
-import uuid
+"""A member asks to leave their family; an admin approves it, or the member cancels it.
 
-client = TestClient(app)
+Seam 1: HTTP routes, the in-memory database and a signed-in user. The student
+signs in as u-kid; their student id is s-kid.
+"""
 
-ADMIN_USER_ID = "aaaaaaaa-0000-0000-0000-00000000admn"
-STUDENT_USER_ID = "bbbbbbbb-0000-0000-0000-00000000stud"
+from __future__ import annotations
 
-def _admin():
-    return {"Authorization": "Bearer tok-admin"}
+import pytest
 
-def _student():
-    return {"Authorization": "Bearer tok-student"}
+STAMP = "2026-09-11T00:00:00+00:00"
 
-def test_leave_request_flow_admin_override():
-    sb = get_supabase_client()
-    # Ensure a student exists and is assigned to a family
-    sid = str(uuid.uuid4())
-    sb.table("students").upsert({"id": sid, "user_id": STUDENT_USER_ID, "role": "student", "department": "cs", "academic_year": "Y1"}).execute()
-    run = sb.table("family_shuffle_runs").insert({"executed_by": ADMIN_USER_ID, "seed": "seed-lv", "total_families": 1, "total_students_assigned": 0, "config": {}, "run_type": "allocation"}).execute().data[0]
-    fam = sb.table("families").insert({"code": "LV01", "shuffle_run_id": run["id"], "active": True}).execute().data[0]
-    mem = sb.table("family_members").insert({"family_id": fam["id"], "student_id": sid, "role": "member", "assignment_source": "post_shuffle"}).execute().data[0]
 
-    # Student creates a leave request
-    r = client.post("/families/leave_requests", json={"description": "Need to pause"}, headers=_student())
+@pytest.fixture
+def db(fake_db):
+    db = fake_db("services.families.leave", tables={
+        "students": [{"id": "s-kid", "user_id": "u-kid", "department": "cs"}],
+        "families": [{"id": "f-1", "code": "LV01", "active": True}],
+        "family_members": [{"id": "m-kid", "family_id": "f-1", "student_id": "s-kid", "role": "member",
+                            "joined_at": STAMP, "left_at": None, "assignment_source": "post_shuffle"}],
+        "family_leave_requests": [],
+    })
+    db.defaults("family_leave_requests", requested_at=STAMP, description=None, father_approved=False,
+                mother_approved=False, admin_approved=False, resolved_at=None, cancelled_at=None)
+    return db
+
+
+def ask_to_leave(login, description):
+    r = login("student", "u-kid").post("/families/leave_requests", json={"description": description})
     assert r.status_code == 200, r.text
-    req = r.json()["request"]
+    return r.json()["request"]["id"]
 
-    # Admin approves (override)
-    d = client.post(f"/families/leave_requests/{req['id']}/admin_decide", json={"admin_approved": True}, headers=_admin())
+
+def test_leave_request_flow_admin_override(db, login):
+    req_id = ask_to_leave(login, "Need to pause")
+
+    d = login("admin").post(f"/families/leave_requests/{req_id}/admin_decide", json={"admin_approved": True})
+
     assert d.status_code == 200, d.text
     decided = d.json()["request"]
     assert decided["admin_approved"] is True
     assert decided["resolved_at"] is not None
+    assert db.tables["family_members"][0]["left_at"] is not None
 
-    # Member should now have left_at set
-    m = sb.table("family_members").select("left_at").eq("id", mem["id"]).single().execute().data
-    assert m["left_at"] is not None
 
-def test_leave_request_cancel():
-    sb = get_supabase_client()
-    sid = str(uuid.uuid4())
-    sb.table("students").upsert({"id": sid, "user_id": STUDENT_USER_ID, "role": "student", "department": "cs", "academic_year": "Y1"}).execute()
-    run = sb.table("family_shuffle_runs").insert({"executed_by": ADMIN_USER_ID, "seed": "seed-lv2", "total_families": 1, "total_students_assigned": 0, "config": {}, "run_type": "allocation"}).execute().data[0]
-    fam = sb.table("families").insert({"code": "LV02", "shuffle_run_id": run["id"], "active": True}).execute().data[0]
-    sb.table("family_members").insert({"family_id": fam["id"], "student_id": sid, "role": "member", "assignment_source": "post_shuffle"}).execute()
+def test_leave_request_cancel(db, login):
+    req_id = ask_to_leave(login, "Testing cancel")
 
-    r = client.post("/families/leave_requests", json={"description": "Testing cancel"}, headers=_student())
-    assert r.status_code == 200, r.text
-    req_id = r.json()["request"]["id"]
+    c = login("student", "u-kid").post(f"/families/leave_requests/{req_id}/cancel")
 
-    c = client.post(f"/families/leave_requests/{req_id}/cancel", headers=_student())
     assert c.status_code == 200, c.text
-    # Ensure cancelled_at set in DB
-    dbrec = sb.table("family_leave_requests").select("cancelled_at").eq("id", req_id).single().execute().data
-    assert dbrec["cancelled_at"] is not None
+    assert db.tables["family_leave_requests"][0]["cancelled_at"] is not None
+    assert db.tables["family_members"][0]["left_at"] is None
