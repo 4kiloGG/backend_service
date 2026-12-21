@@ -4,12 +4,24 @@ from datetime import datetime, timedelta, timezone
 import logging
 from fastapi import BackgroundTasks, HTTPException
 from core.supabase.client import get_supabase_client
-from schemas.event import Event, EventCreate, EventUpdate, QR_OPENS_BEFORE_START, event_times_error, stored_event_times
+from schemas.event import (
+    Event,
+    EventAttendee,
+    EventAttendeesResponse,
+    EventCreate,
+    EventListResponse,
+    EventUpdate,
+    QR_OPENS_BEFORE_START,
+    event_times_error,
+    stored_event_times,
+)
 from services.media import build_media_url
 from core.metrics import record_event
 import uuid
 from utils.uuid_utils import ensure_uuid
 from utils.cursor import encode_cursor, decode_cursor, apply_cursor
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year
+from services.attendance import _parse_list_cursor
 from services.notifications.orchestrator import notification_orchestrator
 
 logger = logging.getLogger("events")
@@ -89,7 +101,53 @@ def _queue_event_notifications(
     )
 
 
-def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] = None) -> Dict[str, Any]:
+def _student_id_for_user(sb, user_id: Optional[str]) -> Optional[str]:
+    if not user_id:
+        return None
+    rows = (
+        sb.table("students")
+        .select("id")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0].get("id") if rows else None
+
+
+def _apply_attended(sb, rows: List[Dict[str, Any]], user_id: Optional[str]) -> None:
+    """Set ``attended`` on event rows for the signed-in student, one query for the page."""
+    student_id = _student_id_for_user(sb, user_id)
+    attended_ids: set[str] = set()
+    if student_id and rows:
+        event_ids = [row["id"] for row in rows]
+        count_rows = (
+            sb.table("attendance")
+            .select("event_id")
+            .eq("student_id", student_id)
+            .in_("event_id", event_ids)
+            .is_("duplicate_of", None)
+            .execute()
+            .data
+            or []
+        )
+        attended_ids = {row["event_id"] for row in count_rows if row.get("event_id")}
+    for row in rows:
+        row["attended"] = row["id"] in attended_ids
+
+
+def _enrich_event_row(row: Dict[str, Any]) -> None:
+    if row.get("image_path") and not row.get("image_url"):
+        row["image_url"] = build_media_url(row.get("image_path"))
+
+
+def list_upcoming_events(
+    days: int = 30,
+    limit: int = 50,
+    cursor: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> Dict[str, Any]:
     days = max(1, min(days, 90))
     limit = max(1, min(limit, 100))
     now = clock.now().isoformat()
@@ -117,15 +175,130 @@ def list_upcoming_events(days: int = 30, limit: int = 50, cursor: Optional[str] 
         next_cursor = encode_cursor(last["starts_at"], last["id"])
     # Enrich with image_url if image_path present
     for row in items_rows:
-        if row.get("image_path") and not row.get("image_url"):
-            row["image_url"] = build_media_url(row.get("image_path"))
+        _enrich_event_row(row)
+    _apply_attended(sb, items_rows, user_id)
     events = [Event(**r) for r in items_rows]
     record_event("events_upcoming_requests_total")
     record_event("events_upcoming_items_total", len(events))
     return {"items": [e.model_dump() for e in events], "next_cursor": next_cursor}
 
 
-def get_event(event_id: str) -> Event:
+def list_events(
+    *,
+    when: str = "upcoming",
+    days: Optional[int] = None,
+    limit: int = 50,
+    cursor: Optional[str] = None,
+    user_id: Optional[str] = None,
+) -> EventListResponse:
+    """Upcoming (soonest first) or past (newest first) events, paged by ``timestamp|id`` cursor."""
+    if when not in ("upcoming", "past"):
+        raise HTTPException(status_code=400, detail="invalid_when")
+    limit = max(1, min(limit, 100))
+    sb = get_supabase_client()
+    now = clock.now()
+    query = sb.table("events").select("*")
+    if when == "past":
+        query = query.lt("starts_at", now.isoformat())
+    else:
+        query = query.gte("starts_at", now.isoformat())
+        if days is not None:
+            upper = (now + timedelta(days=days)).isoformat()
+            query = query.lt("starts_at", upper)
+
+    if cursor:
+        before, before_id = _parse_list_cursor(cursor)
+        if when == "past":
+            if before_id is None:
+                query = query.lt("starts_at", before)
+            else:
+                stamp = f'"{before}"'
+                query = query.or_(f"starts_at.lt.{stamp},and(starts_at.eq.{stamp},id.lt.{before_id})")
+        else:
+            if before_id is None:
+                query = query.gt("starts_at", before)
+            else:
+                stamp = f'"{before}"'
+                query = query.or_(f"starts_at.gt.{stamp},and(starts_at.eq.{stamp},id.gt.{before_id})")
+
+    if when == "past":
+        query = query.order("starts_at", desc=True).order("id", desc=True)
+    else:
+        query = query.order("starts_at", desc=False).order("id", desc=False)
+    rows = query.limit(limit + 1).execute().data or []
+    has_more = len(rows) > limit
+    items_rows = rows[:limit]
+    next_cursor = None
+    if has_more and items_rows:
+        last = items_rows[-1]
+        next_cursor = f"{last['starts_at']}|{last['id']}"
+
+    for row in items_rows:
+        _enrich_event_row(row)
+    _apply_attended(sb, items_rows, user_id)
+    events = [Event(**row) for row in items_rows]
+    return EventListResponse(items=events, next_cursor=next_cursor)
+
+
+def list_event_attendees(event_id: str) -> EventAttendeesResponse:
+    """Staff list of who checked in to an event, one counted row per student."""
+    sb = get_supabase_client()
+    event_rows = (
+        sb.table("events")
+        .select("id")
+        .eq("id", event_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not event_rows:
+        raise HTTPException(status_code=404, detail="event_not_found")
+
+    rows = (
+        sb.table("attendance")
+        .select("id,student_id,timestamp,method,duplicate_of")
+        .eq("event_id", event_id)
+        .is_("duplicate_of", None)
+        .order("timestamp", desc=True)
+        .order("id", desc=True)
+        .execute()
+        .data
+        or []
+    )
+    student_ids = sorted({row["student_id"] for row in rows if row.get("student_id")})
+    students: Dict[str, Dict[str, Any]] = {}
+    if student_ids:
+        student_rows = (
+            sb.table("students")
+            .select("id,first_name,last_name,batch_year,academic_year")
+            .in_("id", student_ids)
+            .execute()
+            .data
+            or []
+        )
+        students = {student["id"]: student for student in student_rows}
+
+    current_ec_year = ethiopian_year(clock.now().date())
+    items = []
+    for row in rows:
+        student = students.get(row.get("student_id"), {})
+        first = (student.get("first_name") or "").strip()
+        last = (student.get("last_name") or "").strip()
+        name = " ".join(part for part in (first, last) if part)
+        items.append(
+            EventAttendee(
+                student_id=row["student_id"],
+                name=name,
+                batch_year=student_batch_year(student, current_ec_year) if student else None,
+                timestamp=row["timestamp"],
+                method=row.get("method") or "manual",
+            )
+        )
+    return EventAttendeesResponse(items=items)
+
+
+def get_event(event_id: str, user_id: Optional[str] = None) -> Event:
     sb = get_supabase_client()
     # Use limit(1) instead of single(): single() raises PGRST116 on an unknown id
     # before we can return a 404.
@@ -140,8 +313,8 @@ def get_event(event_id: str) -> Event:
     if not rows:
         raise HTTPException(status_code=404, detail="event_not_found")
     row = rows[0]
-    if row.get("image_path") and not row.get("image_url"):
-        row["image_url"] = build_media_url(row.get("image_path"))
+    _enrich_event_row(row)
+    _apply_attended(sb, [row], user_id)
     return Event(**row)
 
 def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:

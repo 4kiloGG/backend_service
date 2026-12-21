@@ -1,5 +1,5 @@
 from pydantic import BaseModel, field_validator, model_validator, Field
-from typing import Optional
+from typing import List, Literal, Optional
 from datetime import datetime, timedelta
 
 # The event QR opens this long before the start unless the admin picks a time.
@@ -48,6 +48,25 @@ class Event(BaseModel):
     image_url: Optional[str] = Field(default=None, description="Publicly accessible URL for the image (server-computed)")
     created_at: datetime
     updated_at: Optional[datetime] = None
+    attended: bool = Field(False, description="Whether the calling student attended this event")
+
+
+class EventListResponse(BaseModel):
+    items: List[Event]
+    next_cursor: Optional[str] = None
+
+
+class EventAttendee(BaseModel):
+    student_id: str
+    name: str
+    batch_year: Optional[int] = Field(None, description="The student's batch (E.C. year joined) when known")
+    timestamp: datetime
+    method: Literal["qr", "manual"]
+
+
+class EventAttendeesResponse(BaseModel):
+    items: List[EventAttendee]
+
 
 class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
