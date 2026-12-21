@@ -1,6 +1,10 @@
 from fastapi.testclient import TestClient
 from main import app
 import routers.admin.router as admin_router_module
+import pytest
+
+# Needs a live Supabase: CI skips it with -m "not live_supabase".
+pytestmark = pytest.mark.live_supabase
 
 original_service = admin_router_module.service
 

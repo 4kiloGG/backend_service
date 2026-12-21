@@ -1,6 +1,10 @@
 from services.students import list_students_service
 from core.supabase.client import get_supabase_client
 import uuid
+import pytest
+
+# Needs a live Supabase: CI skips it with -m "not live_supabase".
+pytestmark = pytest.mark.live_supabase
 
 def test_unassigned_only_filters_assigned_students():
     sb = get_supabase_client()

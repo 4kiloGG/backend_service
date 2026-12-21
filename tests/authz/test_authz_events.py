@@ -3,6 +3,9 @@ from fastapi.testclient import TestClient
 from main import app
 from core.supabase.client import get_supabase_client
 
+# Needs a live Supabase: CI skips it with -m "not live_supabase".
+pytestmark = pytest.mark.live_supabase
+
 client = TestClient(app)
 
 @pytest.fixture(scope="module", autouse=True)

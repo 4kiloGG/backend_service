@@ -3,6 +3,10 @@ from schemas.family import AllocationPreviewRequest, AllocationCommitRequest
 from core.supabase.client import get_supabase_client
 from fastapi import HTTPException
 import uuid
+import pytest
+
+# Needs a live Supabase: CI skips it with -m "not live_supabase".
+pytestmark = pytest.mark.live_supabase
 
 ADMIN_USER_ID = "aaaaaaaa-0000-0000-0000-00000000admn"
 

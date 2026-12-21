@@ -5,6 +5,9 @@ from datetime import datetime, timedelta
 from core.supabase.client import get_supabase_client
 import pytest
 
+# Needs a live Supabase: CI skips it with -m "not live_supabase".
+pytestmark = pytest.mark.live_supabase
+
 @pytest.fixture(scope="module", autouse=True)
 def seed_admin_for_events():
     sb = get_supabase_client()
