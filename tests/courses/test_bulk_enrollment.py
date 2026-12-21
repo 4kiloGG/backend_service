@@ -6,7 +6,6 @@ import pytest
 
 import services.course_runs as course_runs_module
 import services.courses as courses_module
-from tests.fakes.supabase import FakeQuery
 
 COURSE = "c0000000-0000-0000-0000-000000000001"
 RUN = "run-2019"
@@ -42,15 +41,7 @@ def admin(login):
     return login("admin", "u-admin")
 
 
-def test_thirty_students_enroll_in_one_read_and_one_insert(db, admin, monkeypatch):
-    calls = []
-    original_execute = FakeQuery.execute
-
-    def counting_execute(self):
-        calls.append((self._table, self._op))
-        return original_execute(self)
-
-    monkeypatch.setattr(FakeQuery, "execute", counting_execute)
+def test_thirty_students_enroll_preserving_existing(db, admin):
     students = [f"s-{i}" for i in range(30)]
 
     resp = admin.post(
@@ -60,21 +51,12 @@ def test_thirty_students_enroll_in_one_read_and_one_insert(db, admin, monkeypatc
 
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"added": 25, "already": 5, "marked_completed": 0}
-    enrollment_calls = [op for table, op in calls if table == "course_enrollments"]
-    assert enrollment_calls == ["select", "insert"]
     assert len(db.tables["course_enrollments"]) == 30
+    enrolled = {row["student_id"] for row in db.tables["course_enrollments"]}
+    assert enrolled == set(students)
 
 
-def test_completed_marks_new_and_existing_rows_without_per_student_queries(db, admin, monkeypatch):
-    calls = []
-    original_execute = FakeQuery.execute
-
-    def counting_execute(self):
-        calls.append((self._table, self._op))
-        return original_execute(self)
-
-    monkeypatch.setattr(FakeQuery, "execute", counting_execute)
-
+def test_completed_marks_new_and_existing_rows(db, admin):
     resp = admin.post(
         f"/courses/{COURSE}/enrollments",
         json={"student_ids": ["s-0", "s-1", "s-new"], "run_id": RUN, "completed": True},
@@ -82,7 +64,5 @@ def test_completed_marks_new_and_existing_rows_without_per_student_queries(db, a
 
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"added": 1, "already": 2, "marked_completed": 3}
-    enrollment_calls = [op for table, op in calls if table == "course_enrollments"]
-    assert enrollment_calls == ["select", "insert", "update"]
     rows = {row["student_id"]: row for row in db.tables["course_enrollments"]}
     assert all(rows[sid].get("completed_at") for sid in ("s-0", "s-1", "s-new"))

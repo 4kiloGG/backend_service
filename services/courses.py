@@ -230,18 +230,22 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
     sb = get_supabase_client()
     run_id = resolve_run_for_course(sb, course_id, payload.run_id)["id"]
 
-    # One read for every requested student, then one insert for the new ones.
     # Duplicate ids in the request count as "already", as they did before.
+    # Some batches can be large, so read existing rows in chunks the same way
+    # other enrollment queries do. Duplicate ids in one chunk are collapsed by
+    # the dict.fromkeys above.
     student_ids = list(dict.fromkeys(payload.student_ids))
     existing_rows = []
-    if student_ids:
-        existing_rows = (
+    for start in range(0, len(student_ids), 100):
+        chunk = student_ids[start:start + 100]
+        existing_rows.extend(
             sb.table("course_enrollments")
             .select("id,student_id,completed_at")
             .eq("run_id", run_id)
-            .in_("student_id", student_ids)
+            .in_("student_id", chunk)
             .execute()
-            .data or []
+            .data
+            or []
         )
     existing_by_student = {row["student_id"]: row for row in existing_rows}
     new_ids = [sid for sid in student_ids if sid not in existing_by_student]
@@ -255,14 +259,14 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
             rows.append(row)
         sb.table("course_enrollments").insert(rows).execute()
 
-    completed = len(new_ids) if payload.completed else 0
+    completed = 0
     if payload.completed:
         ids_to_mark = [
             row["id"] for row in existing_rows if not row.get("completed_at")
         ]
         if ids_to_mark:
             sb.table("course_enrollments").update({"completed_at": "now()"}).in_("id", ids_to_mark).execute()
-            completed += len(ids_to_mark)
+        completed = len(new_ids) + len(ids_to_mark)
 
     return EnrollmentUpsertResponse(
         added=len(new_ids),
