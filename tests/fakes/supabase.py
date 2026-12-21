@@ -13,6 +13,8 @@ postgrest's APIError with code 23505, like the real client.
 
 from __future__ import annotations
 
+import re
+
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -51,7 +53,25 @@ def _comparable(a: Any, b: Any) -> Tuple[Any, Any]:
     return str(a), str(b)
 
 
+def _like(current: Any, pattern: str, ignore_case: bool) -> bool:
+    """SQL LIKE: % is any run, _ is one character, a backslash makes the next one literal."""
+    out, chars = [], iter(pattern)
+    for ch in chars:
+        if ch == "\\":
+            out.append(re.escape(next(chars, "")))
+        elif ch == "%":
+            out.append(".*")
+        elif ch == "_":
+            out.append(".")
+        else:
+            out.append(re.escape(ch))
+    flags = re.S | (re.I if ignore_case else 0)
+    return re.fullmatch("".join(out), str(current), flags) is not None
+
+
 def _compare(op: str, current: Any, value: Any) -> bool:
+    if op in ("like", "ilike"):
+        return current is not None and _like(current, str(value), op == "ilike")
     if op == "eq":
         if current is None:
             return False
@@ -94,7 +114,7 @@ def _parse_condition(text: str) -> Predicate:
     if len(value) >= 2 and value[0] == value[-1] == '"':
         # PostgREST's quoting inside a filter list: \" and \\ are escapes.
         value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-    if op not in {"eq", "neq", "gt", "gte", "lt", "lte", "is"}:
+    if op not in {"eq", "neq", "gt", "gte", "lt", "lte", "is", "like", "ilike"}:
         raise ValueError(f"fake supabase: unsupported or_ operator {op!r}")
     if op == "is" and value == "null":
         value = None
