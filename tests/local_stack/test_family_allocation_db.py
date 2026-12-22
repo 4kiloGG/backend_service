@@ -1,5 +1,6 @@
 """Real Postgres rollback and HTTP allocation against a disposable local stack."""
 
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
@@ -8,13 +9,26 @@ from postgrest.exceptions import APIError
 from services.families import allocation, core
 
 
-def rows(db, table):
-    return sorted(db.table(table).select('*').execute().data, key=lambda row: row['id'])
+def read_rows(query):
+    result = []
+    page_size = 100
+    query = query.order('id')
+    while True:
+        page = query.range(len(result), len(result) + page_size - 1).execute().data
+        result.extend(page)
+        if len(page) < page_size:
+            return result
 
 
 @pytest.fixture
 def allocation_data(local_db, monkeypatch):
-    db = local_db
+    with allocation_case(local_db, monkeypatch) as data:
+        yield data
+
+
+@contextmanager
+def allocation_case(db, monkeypatch):
+    previous_assignments = read_rows(db.table('families').select('id,apostle_id').eq('active', True))
     token = uuid4().hex
     students = db.table('students').insert([
         {'user_id': str(uuid4()), 'role': role, 'department': 'Allocation test'}
@@ -32,25 +46,41 @@ def allocation_data(local_db, monkeypatch):
         yield db, students, family, token
     finally:
         owned = allocation_snapshot(db, students, family, token)
+        restore_apostle_assignments(db, previous_assignments, owned['apostles'])
         for table in ('families', 'apostles', 'family_shuffle_runs'):
             for row in owned[table]:
                 db.table(table).delete().eq('id', row['id']).execute()
         db.table('students').delete().in_('id', [s['id'] for s in students]).execute()
 
 
+def restore_apostle_assignments(db, previous_assignments, test_apostles):
+    test_apostle_ids = [apostle['id'] for apostle in test_apostles]
+    if not test_apostle_ids:
+        return
+    for family in previous_assignments:
+        # Restore only assignments still owned by this test, preserving later edits.
+        db.table('families').update({'apostle_id': family['apostle_id']}).eq(
+            'id', family['id'],
+        ).in_('apostle_id', test_apostle_ids).execute()
+
+
 def allocation_snapshot(db, students, family, token):
-    student_ids = {student['id'] for student in students}
-    runs = [row for row in rows(db, 'family_shuffle_runs') if row['seed'] == token]
-    run_ids = {row['id'] for row in runs}
-    families = [row for row in rows(db, 'families')
-                if row['id'] == family['id'] or row['shuffle_run_id'] in run_ids]
-    family_ids = {row['id'] for row in families}
+    student_ids = [student['id'] for student in students]
+    runs = read_rows(db.table('family_shuffle_runs').select('*').eq('seed', token))
+    run_ids = [row['id'] for row in runs]
+    families = read_rows(db.table('families').select('*').eq('id', family['id']))
+    if run_ids:
+        families.extend(read_rows(db.table('families').select('*').in_('shuffle_run_id', run_ids)))
+    family_ids = [row['id'] for row in families]
+    members = read_rows(db.table('family_members').select('*').in_('student_id', student_ids))
+    if family_ids:
+        members.extend(read_rows(db.table('family_members').select('*').in_('family_id', family_ids)))
+    members_by_id = {row['id']: row for row in members}
     return {
         'family_shuffle_runs': runs,
-        'apostles': [row for row in rows(db, 'apostles') if row['student_id'] in student_ids],
-        'families': families,
-        'family_members': [row for row in rows(db, 'family_members')
-                           if row['family_id'] in family_ids or row['student_id'] in student_ids],
+        'apostles': read_rows(db.table('apostles').select('*').in_('student_id', student_ids)),
+        'families': sorted(families, key=lambda row: row['id']),
+        'family_members': sorted(members_by_id.values(), key=lambda row: row['id']),
     }
 
 
@@ -158,3 +188,56 @@ def test_http_late_failure_leaves_no_partial_allocation(allocation_data, login, 
     assert response.status_code == 500
     assert allocation_snapshot(db, students, family, token) == before
     assert response.json()['error']['message'] == 'allocation_commit_failed'
+
+
+@contextmanager
+def unrelated_family(db, has_apostle=True):
+    student = db.table('students').insert({
+        'user_id': str(uuid4()), 'role': 'student', 'department': 'Isolation sentinel',
+    }).execute().data[0]
+    apostle = db.table('apostles').insert({
+        'student_id': student['id'], 'label': 'Unrelated apostle',
+    }).execute().data[0]
+    family = db.table('families').insert({
+        'code': f'SENTINEL-{uuid4().hex}',
+        'apostle_id': apostle['id'] if has_apostle else None,
+    }).execute().data[0]
+    db.table('family_members').insert({
+        'family_id': family['id'], 'student_id': student['id'],
+        'role': 'member', 'assignment_source': 'post_shuffle',
+    }).execute()
+    try:
+        yield student, apostle, family
+    finally:
+        db.table('families').delete().eq('id', family['id']).execute()
+        db.table('apostles').delete().eq('id', apostle['id']).execute()
+        db.table('students').delete().eq('id', student['id']).execute()
+
+
+def unrelated_snapshot(db, student, apostle, family):
+    return {
+        'students': db.table('students').select('*').eq('id', student['id']).execute().data,
+        'apostles': db.table('apostles').select('*').eq('id', apostle['id']).execute().data,
+        'families': db.table('families').select('*').eq('id', family['id']).execute().data,
+        'members': db.table('family_members').select('*').eq('family_id', family['id']).execute().data,
+    }
+
+
+@pytest.mark.parametrize('replace_apostles, has_apostle', [(True, True), (False, True), (True, False)])
+def test_http_allocation_preserves_unrelated_records_after_teardown(
+    local_db, monkeypatch, login, clock, replace_apostles, has_apostle,
+):
+    with unrelated_family(local_db, has_apostle) as sentinel:
+        before = unrelated_snapshot(local_db, *sentinel)
+        with allocation_case(local_db, monkeypatch) as (db, students, family, token):
+            body = dict(freshmen_ids=[students[3]['id']], mother_ids=[students[4]['id']],
+                        father_ids=[students[5]['id']], apostle_ids=[students[2]['id']],
+                        seed=token, replace_apostles=replace_apostles)
+            client = login('admin', students[0]['user_id'])
+            preview = client.post('/families/allocation/preview', json=body)
+            assert preview.status_code == 200, preview.text
+            committed = client.post('/families/allocation/commit', json=dict(
+                body, accepted_preview_hash=preview.json()['hash'],
+            ))
+            assert committed.status_code == 200, committed.text
+        assert unrelated_snapshot(local_db, *sentinel) == before
