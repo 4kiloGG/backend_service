@@ -9,6 +9,7 @@ from core import clock
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
 from services.batch import record_batch_change
+from services.member_id import ensure_member_id
 from services.media import (
     build_profile_url,
     ensure_profile_bucket,
@@ -179,6 +180,9 @@ class ProfileService:
                 reason="self_selected",
                 changed_by=user_id,
             )
+            if row.get("account_verified") in ("active", "graduated"):
+                ensure_member_id(self.supabase, str(row["id"]), self_selected_batch)
+                row = self._fetch_row(user_id)
         return row, self.is_complete(row) if row else False
 
     @staticmethod

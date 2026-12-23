@@ -18,6 +18,7 @@ class GraduationSettingsUpdateRequest(BaseModel):
 
 class GraduationCandidate(BaseModel):
     student_id: str
+    member_id: Optional[str] = None
     user_id: Optional[str] = None
     full_name: Optional[str] = None
     email: Optional[str] = None
@@ -100,6 +101,7 @@ class YearlyWrapTotals(BaseModel):
 
 class YearlyWrapResponse(BaseModel):
     student_id: str
+    member_id: Optional[str] = None
     full_name: Optional[str] = None
     batch_year: Optional[int] = None
     joined_on: Optional[date] = None

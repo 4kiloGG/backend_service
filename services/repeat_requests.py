@@ -41,7 +41,7 @@ def _student_name(student: Optional[Dict[str, Any]]) -> Optional[str]:
 def _get_student_by_user_id(sb, user_id: str) -> Dict[str, Any]:
     rows = (
         sb.table("students")
-        .select("id,user_id,first_name,last_name,batch_year,joined_on,account_verified")
+        .select("id,member_id,user_id,first_name,last_name,batch_year,joined_on,account_verified")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
@@ -53,10 +53,15 @@ def _get_student_by_user_id(sb, user_id: str) -> Dict[str, Any]:
     return rows[0]
 
 
-def _to_item(row: Dict[str, Any], student_name: Optional[str] = None) -> RepeatRequestItem:
+def _to_item(
+    row: Dict[str, Any],
+    student_name: Optional[str] = None,
+    member_id: Optional[str] = None,
+) -> RepeatRequestItem:
     return RepeatRequestItem(
         id=str(row["id"]),
         student_id=str(row["student_id"]),
+        member_id=member_id,
         student_name=student_name,
         from_batch_year=int(row["from_batch_year"]),
         to_batch_year=int(row["to_batch_year"]),
@@ -116,7 +121,7 @@ def create_repeat_request(user_id: str, payload: CreateRepeatRequestPayload) -> 
             raise HTTPException(status_code=409, detail="repeat_request_already_pending") from exc
         raise
     created = inserted[0] if inserted else row
-    return _to_item(created, student_name=_student_name(student))
+    return _to_item(created, student_name=_student_name(student), member_id=student.get("member_id"))
 
 
 def list_my_repeat_requests(user_id: str) -> RepeatRequestListResponse:
@@ -132,7 +137,8 @@ def list_my_repeat_requests(user_id: str) -> RepeatRequestListResponse:
         or []
     )
     name = _student_name(student)
-    return RepeatRequestListResponse(items=[_to_item(r, student_name=name) for r in rows])
+    mid = student.get("member_id")
+    return RepeatRequestListResponse(items=[_to_item(r, student_name=name, member_id=mid) for r in rows])
 
 
 def cancel_repeat_request(user_id: str, request_id: str) -> RepeatRequestItem:
@@ -165,7 +171,7 @@ def cancel_repeat_request(user_id: str, request_id: str) -> RepeatRequestItem:
         or []
     )
     updated = updated_rows[0] if updated_rows else {**req, "status": "cancelled", "updated_at": now_iso}
-    return _to_item(updated, student_name=_student_name(student))
+    return _to_item(updated, student_name=_student_name(student), member_id=student.get("member_id"))
 
 
 def list_repeat_requests_admin(status: Optional[str] = None) -> RepeatRequestListResponse:
@@ -177,14 +183,23 @@ def list_repeat_requests_admin(status: Optional[str] = None) -> RepeatRequestLis
 
     student_ids = list({str(r["student_id"]) for r in rows if r.get("student_id")})
     name_map: Dict[str, Optional[str]] = {}
+    member_id_map: Dict[str, Optional[str]] = {}
     for start in range(0, len(student_ids), 100):
         chunk = student_ids[start : start + 100]
-        students = sb.table("students").select("id,first_name,last_name").in_("id", chunk).execute().data or []
+        students = sb.table("students").select("id,member_id,first_name,last_name").in_("id", chunk).execute().data or []
         for s in students:
             name_map[str(s["id"])] = _student_name(s)
+            member_id_map[str(s["id"])] = s.get("member_id")
 
     return RepeatRequestListResponse(
-        items=[_to_item(r, student_name=name_map.get(str(r["student_id"]))) for r in rows]
+        items=[
+            _to_item(
+                r,
+                student_name=name_map.get(str(r["student_id"])),
+                member_id=member_id_map.get(str(r["student_id"])),
+            )
+            for r in rows
+        ]
     )
 
 
@@ -211,7 +226,7 @@ def decide_repeat_request(
 
     student_rows = (
         sb.table("students")
-        .select("id,first_name,last_name,batch_year,joined_on")
+        .select("id,member_id,first_name,last_name,batch_year,joined_on")
         .eq("id", req["student_id"])
         .limit(1)
         .execute()
@@ -245,7 +260,7 @@ def decide_repeat_request(
         current_ec = ethiopian_year(now.date())
         cur_batch = student.get("batch_year")
         return DecideRepeatRequestResponse(
-            request=_to_item(updated, student_name=_student_name(student)),
+            request=_to_item(updated, student_name=_student_name(student), member_id=student.get("member_id")),
             batch_year=cur_batch,
             joined_on=date.fromisoformat(str(student["joined_on"])[:10]) if student.get("joined_on") else None,
             year_of_study=year_of_study(cur_batch, current_ec) if cur_batch is not None else None,
@@ -289,7 +304,7 @@ def decide_repeat_request(
     updated = updated_rows[0] if updated_rows else {**req, "status": "approved", "decision_note": note}
     current_ec = ethiopian_year(now.date())
     return DecideRepeatRequestResponse(
-        request=_to_item(updated, student_name=_student_name(student)),
+        request=_to_item(updated, student_name=_student_name(student), member_id=student.get("member_id")),
         batch_year=to_batch,
         joined_on=date.fromisoformat(new_joined),
         year_of_study=year_of_study(to_batch, current_ec),

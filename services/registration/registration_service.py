@@ -6,6 +6,7 @@ from core import clock
 from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
+from services.member_id import ensure_member_id
 from utils.ethiopian_calendar import ethiopian_year, normalize_year_of_study
 
 logger = logging.getLogger("api")
@@ -79,7 +80,7 @@ class RegistrationService:
             profile.setdefault(k, None)
 
         try:
-            self.supabase.table("students").insert(profile).execute()
+            ins = self.supabase.table("students").insert(profile).execute()
         except Exception:
             # Don't leave an auth user without a profile: a retry would fail with "User already registered".
             try:
@@ -87,6 +88,12 @@ class RegistrationService:
             except Exception:
                 logger.warning("registration_rollback_failed", exc_info=True)
             raise
+
+        if status == AccountStatus.ACTIVE and profile.get("batch_year") is not None:
+            ins_data = _get(ins, "data")
+            created_id = ins_data[0].get("id") if isinstance(ins_data, list) and ins_data else None
+            if created_id:
+                ensure_member_id(self.supabase, str(created_id), int(profile["batch_year"]))
 
         session = _get(resp, "session")
         message = (

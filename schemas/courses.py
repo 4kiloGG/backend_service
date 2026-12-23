@@ -158,6 +158,7 @@ class RecordingDetailResponse(BaseModel):
 class EnrollmentListItem(BaseModel):
     id: str | None = None
     student_id: str
+    member_id: str | None = None
     student_name: str | None = None
     department: str | None = None
     academic_year: str | None = None
@@ -174,6 +175,7 @@ class EnrollmentListResponse(BaseModel):
 
 class EnrollmentCandidate(BaseModel):
     student_id: str
+    member_id: str | None = None
     student_name: str | None = None
     department: str | None = None
     academic_year: str | None = None

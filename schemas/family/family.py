@@ -141,6 +141,7 @@ class LeaderCandidatesResponse(BaseModel):
 
 class StudentSummary(BaseModel):
     id: str
+    member_id: Optional[str] = None
     full_name: Optional[str] = None
     department: Optional[str] = None
     academic_year: Optional[str] = None

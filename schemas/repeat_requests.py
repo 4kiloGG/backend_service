@@ -21,6 +21,7 @@ class DecideRepeatRequestPayload(BaseModel):
 class RepeatRequestItem(BaseModel):
     id: str
     student_id: str
+    member_id: Optional[str] = None
     student_name: Optional[str] = None
     from_batch_year: int
     to_batch_year: int

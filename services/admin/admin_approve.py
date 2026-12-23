@@ -12,6 +12,7 @@ from core.metrics import record_event
 from utils.email import email_service
 from utils.ethiopian_calendar import ethiopian_year, student_year_of_study
 from services.batch import record_batch_change, validate_batch_year
+from services.member_id import ensure_member_id
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
 from fastapi import HTTPException
@@ -91,6 +92,7 @@ class AdminApprove:
             raise HTTPException(status_code=404, detail="user_not_found")
         invalidate_user_cache(user_id)
 
+        member_id: Optional[str] = None
         if confirmed_batch is not None and existing.get("id"):
             previous_batch = existing.get("batch_year")
             record_batch_change(
@@ -102,6 +104,7 @@ class AdminApprove:
                 reason="initial",
                 changed_by=admin_id,
             )
+            member_id = ensure_member_id(self.supabase, str(existing["id"]), int(confirmed_batch))
 
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
@@ -144,7 +147,7 @@ class AdminApprove:
             logger.warning("approval push failed", exc_info=e)
 
         record_event("admin_user_approved")
-        return {"message": "User approved successfully"}
+        return {"message": "User approved successfully", "member_id": member_id}
 
     def reject_user(self, user_id: str, admin_id: str, reason: str = None) -> Dict[str, Any]:
         """Reject a user account and send notification email."""

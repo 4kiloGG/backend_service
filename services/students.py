@@ -18,7 +18,7 @@ def list_students_service(
     cursor: Optional[str] = None,
 ) -> StudentsListResponse:
     sb = get_supabase_client()
-    query = sb.table("students").select("id,first_name,last_name,department,academic_year,batch_year,joined_on,account_verified,graduated_ec_year").order("id")
+    query = sb.table("students").select("id,member_id,first_name,last_name,department,academic_year,batch_year,joined_on,account_verified,graduated_ec_year").order("id")
     if cursor:
         query = query.gt("id", ensure_uuid(cursor, "cursor"))  # type: ignore
     if department:
@@ -45,13 +45,14 @@ def list_students_service(
         last = r.get("last_name") or ""
         full_name = (first + " " + last).strip()
         if search_lc:
-            haystack = " ".join([first, last, full_name]).lower()
+            haystack = " ".join([first, last, full_name, str(r.get("member_id") or "")]).lower()
             if search_lc not in haystack:
                 continue
         if unassigned_only and r.get("id") in assigned_ids:
             continue
         rows.append({
             "id": r.get("id"),
+            "member_id": r.get("member_id"),
             "full_name": full_name or None,
             "department": r.get("department"),
             "academic_year": r.get("academic_year"),

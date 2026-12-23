@@ -124,7 +124,7 @@ def list_eligible_for_graduation(
     program_length = get_program_length_years(sb)
     rows = (
         sb.table("students")
-        .select("id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
+        .select("id,member_id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
         .eq("role", "student")
         .eq("account_verified", "active")
         .execute()
@@ -145,6 +145,7 @@ def list_eligible_for_graduation(
         items.append(
             GraduationCandidate(
                 student_id=str(row["id"]),
+                member_id=row.get("member_id"),
                 user_id=row.get("user_id"),
                 full_name=_full_name(row),
                 email=row.get("email"),
@@ -295,7 +296,7 @@ def get_my_yearly_wrap(user_id: str, ec_year: Optional[int] = None) -> YearlyWra
     sb = get_supabase_client()
     student_rows = (
         sb.table("students")
-        .select("id,user_id,first_name,last_name,academic_year,batch_year,joined_on,account_verified,graduated_at,graduated_ec_year")
+        .select("id,member_id,user_id,first_name,last_name,academic_year,batch_year,joined_on,account_verified,graduated_at,graduated_ec_year")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
@@ -418,6 +419,7 @@ def get_my_yearly_wrap(user_id: str, ec_year: Optional[int] = None) -> YearlyWra
 
     return YearlyWrapResponse(
         student_id=student_id,
+        member_id=student.get("member_id"),
         full_name=_full_name(student),
         batch_year=student_batch_year(student, current_ec),
         joined_on=_parse_date(student.get("joined_on")),

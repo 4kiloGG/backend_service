@@ -338,7 +338,7 @@ def list_enrollments(
             chunk = student_ids[chunk_start: chunk_start + 100]
             resp = (
                 sb.table("students")
-                .select("id,first_name,last_name,academic_year,batch_year,department,gender")
+                .select("id,member_id,first_name,last_name,academic_year,batch_year,department,gender")
                 .in_("id", chunk)
                 .execute()
             )
@@ -347,6 +347,7 @@ def list_enrollments(
                 last = s.get("last_name") or ""
                 full = (first + " " + last).strip() or s.get("id")
                 student_meta[s.get("id")] = {
+                    "member_id": s.get("member_id"),
                     "student_name": full,
                     "academic_year": s.get("academic_year"),
                     "batch_year": student_batch_year(s, current_ec),
@@ -371,7 +372,9 @@ def list_enrollments(
     enriched = []
     for r in enroll_rows:
         meta = student_meta.get(r.get("student_id"), {})
-        haystack = " ".join(filter(None, [str(meta.get("student_name") or ""), r.get("student_id")])).strip().lower()
+        haystack = " ".join(
+            filter(None, [str(meta.get("student_name") or ""), str(meta.get("member_id") or ""), r.get("student_id")])
+        ).strip().lower()
         if search_lc and search_lc not in haystack:
             continue
         if department_filter:
@@ -393,6 +396,7 @@ def list_enrollments(
         enriched.append({
             "id": r.get("id") if include_ids else None,
             "student_id": r.get("student_id"),
+            "member_id": meta.get("member_id"),
             "student_name": meta.get("student_name"),
             "department": meta.get("department"),
             "academic_year": meta.get("academic_year"),
@@ -428,7 +432,7 @@ def list_enrollment_candidates(
 
     query = (
         sb.table("students")
-        .select("id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
+        .select("id,member_id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
         .order("first_name")
     )
     if department:
@@ -458,11 +462,12 @@ def list_enrollment_candidates(
         last = r.get("last_name") or ""
         full_name = (first + " " + last).strip() or student_id
         if search_lc:
-            haystack = " ".join([first, last, full_name, student_id]).lower()
+            haystack = " ".join([first, last, full_name, str(r.get("member_id") or ""), student_id]).lower()
             if search_lc not in haystack:
                 continue
         items.append({
             "student_id": student_id,
+            "member_id": r.get("member_id"),
             "student_name": full_name,
             "department": r.get("department"),
             "academic_year": r.get("academic_year"),

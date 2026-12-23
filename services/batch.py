@@ -16,6 +16,7 @@ from schemas.batch import (
     BatchHistoryListResponse,
     StudentBatchResponse,
 )
+from services.member_id import ensure_member_id
 from utils.ethiopian_calendar import MIN_EC_YEAR, ethiopian_year, year_of_study
 
 
@@ -91,6 +92,7 @@ def update_student_batch(
         changed_by=admin_user_id,
         note=payload.note,
     )
+    ensure_member_id(sb, student_id, payload.batch_year)
     current_ec = ethiopian_year(clock.now().date())
     return StudentBatchResponse(
         student_id=student_id,
