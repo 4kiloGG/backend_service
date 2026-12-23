@@ -1,74 +1,108 @@
-from services.families import preview_allocation, commit_allocation
-from schemas.family import AllocationPreviewRequest, AllocationCommitRequest
-from core.supabase.client import get_supabase_client
-import uuid
+"""Family allocation preview and commit routes (seam 1: in-memory DB).
+
+Real PostgreSQL atomicity for ``commit_family_allocation`` is covered in
+``tests/local_stack/test_family_allocation_db.py``.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
 import pytest
 
-# Needs a live Supabase: CI skips it with -m "not live_supabase".
-pytestmark = pytest.mark.live_supabase
+from services.families import allocation
 
 ADMIN_USER_ID = "aaaaaaaa-0000-0000-0000-00000000admn"
+FRESHMEN_IDS = ["f-1", "f-2", "f-3", "f-4"]
 
-def _seed_basic():
-    sb = get_supabase_client()
-    # create some existing families if absent? For simplicity ensure at least one active family
-    # Insert students (freshmen + leaders)
-    students = []
-    for i in range(4):
-        students.append({"id": str(uuid.uuid4()), "user_id": str(uuid.uuid4()), "role": "student", "department": "cs", "academic_year": "Y1"})
-    # leaders (year2)
+
+@pytest.fixture
+def allocation_db(fake_db, monkeypatch):
+    students = [
+        {"id": sid, "user_id": f"u-{sid}", "role": "student", "department": "cs", "academic_year": "Y1"}
+        for sid in FRESHMEN_IDS
+    ]
     for i in range(2):
-        students.append({"id": f"mother{i}", "user_id": str(uuid.uuid4()), "role": "student", "department": "math", "academic_year": "Y2"})
-        students.append({"id": f"father{i}", "user_id": str(uuid.uuid4()), "role": "student", "department": "math", "academic_year": "Y2"})
-    sb.table("students").upsert(students).execute()
-    # ensure one existing family with parents to test existing distribution
-    fam_resp = sb.table("families").select("id,code").limit(1).execute()
-    if not fam_resp.data:
-        run = sb.table("family_shuffle_runs").insert({"executed_by": ADMIN_USER_ID, "seed": "s", "total_families": 1, "total_students_assigned": 0, "config": {}, "run_type": "allocation"}).execute()
-        fam = sb.table("families").insert({"code": "F01", "shuffle_run_id": run.data[0]["id"]}).execute().data[0]
-        # add one existing parent
-        sb.table("family_members").insert({"family_id": fam["id"], "student_id": "mother0", "role": "mother", "assignment_source": "allocation"}).execute()
+        students.append({"id": f"mother{i}", "user_id": f"u-mother{i}", "role": "student", "department": "math", "academic_year": "Y2"})
+        students.append({"id": f"father{i}", "user_id": f"u-father{i}", "role": "student", "department": "math", "academic_year": "Y2"})
 
-def test_allocation_preview_and_commit(monkeypatch):
-    _seed_basic()
-    sb = get_supabase_client()
-    # Collect freshmen ids (academic_year Y1)
-    fres = sb.table("students").select("id,academic_year").eq("academic_year", "Y1").execute().data or []
-    freshmen_ids = [r["id"] for r in fres][:4]
-    req = AllocationPreviewRequest(
-        freshmen_ids=freshmen_ids,
-        mother_ids=["mother0","mother1"],
-        father_ids=["father0","father1"],
-        apostle_ids=[],
-        allow_new_families=True,
-        seed="seedx",
-        replace_apostles=False,
+    db = fake_db(
+        allocation,
+        "services.families.core",
+        tables={
+            "students": students,
+            "families": [{"id": "f-01", "code": "F01", "apostle_id": None, "active": True}],
+            "family_members": [
+                {"id": "m-0", "family_id": "f-01", "student_id": "mother0", "role": "mother", "left_at": None, "assignment_source": "allocation"}
+            ],
+        },
     )
-    preview = preview_allocation(req)
-    assert preview.families_preview, "should produce preview families"
-    commit_req = AllocationCommitRequest(**req.model_dump(), accepted_preview_hash=preview.hash)
-    result = commit_allocation(commit_req, executed_by_user_id=ADMIN_USER_ID)
-    assert result["freshmen_assigned"] >= len(freshmen_ids)
+    calls = []
 
-def test_allocation_hash_mismatch_raises():
-    _seed_basic()
-    sb = get_supabase_client()
-    fres = sb.table("students").select("id,academic_year").eq("academic_year", "Y1").execute().data or []
-    freshmen_ids = [r["id"] for r in fres][:2]
-    req = AllocationCommitRequest(
-        freshmen_ids=freshmen_ids,
-        mother_ids=["mother0"],
-        father_ids=["father0"],
-        apostle_ids=[],
-        allow_new_families=True,
-        seed="seedz",
-        replace_apostles=False,
-        accepted_preview_hash="bogus",
+    def fake_rpc(name, params):
+        calls.append((name, params))
+        families_created = sum(1 for f in params["p_families"] if f.get("new_family"))
+        freshmen_assigned = sum(len(f.get("added_freshmen_ids", [])) for f in params["p_families"])
+        return SimpleNamespace(
+            execute=lambda: SimpleNamespace(
+                data={
+                    "run_id": "run-1",
+                    "families_created": families_created,
+                    "freshmen_assigned": freshmen_assigned,
+                }
+            )
+        )
+
+    monkeypatch.setattr(db, "rpc", fake_rpc, raising=False)
+    return db, calls
+
+
+def test_allocation_preview_and_commit(allocation_db, login, clock):
+    _, calls = allocation_db
+    client = login("admin", ADMIN_USER_ID)
+    req_body = {
+        "freshmen_ids": FRESHMEN_IDS,
+        "mother_ids": ["mother0", "mother1"],
+        "father_ids": ["father0", "father1"],
+        "apostle_ids": [],
+        "allow_new_families": True,
+        "seed": "seedx",
+        "replace_apostles": False,
+    }
+
+    preview_resp = client.post("/families/allocation/preview", json=req_body)
+    assert preview_resp.status_code == 200, preview_resp.text
+    preview = preview_resp.json()
+    assert preview["families_preview"], "should produce preview families"
+
+    commit_resp = client.post(
+        "/families/allocation/commit",
+        json={**req_body, "accepted_preview_hash": preview["hash"]},
     )
-    from fastapi import HTTPException
-    try:
-        commit_allocation(req, executed_by_user_id=ADMIN_USER_ID)
-    except HTTPException as e:
-        assert e.status_code == 400
-    else:
-        assert False, "expected HTTPException for hash mismatch"
+    assert commit_resp.status_code == 200, commit_resp.text
+    result = commit_resp.json()
+    assert result["freshmen_assigned"] >= len(FRESHMEN_IDS)
+    assert len(calls) == 1
+    name, params = calls[0]
+    assert name == "commit_family_allocation"
+    assigned = [sid for f in params["p_families"] for sid in f.get("added_freshmen_ids", [])]
+    assert sorted(assigned) == sorted(FRESHMEN_IDS)
+
+
+def test_allocation_hash_mismatch_raises(allocation_db, login):
+    _, calls = allocation_db
+    client = login("admin", ADMIN_USER_ID)
+    req_body = {
+        "freshmen_ids": FRESHMEN_IDS[:2],
+        "mother_ids": ["mother0"],
+        "father_ids": ["father0"],
+        "apostle_ids": [],
+        "allow_new_families": True,
+        "seed": "seedz",
+        "replace_apostles": False,
+        "accepted_preview_hash": "bogus",
+    }
+
+    resp = client.post("/families/allocation/commit", json=req_body)
+    assert resp.status_code == 400
+    assert calls == []
