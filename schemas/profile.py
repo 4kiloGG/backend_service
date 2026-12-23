@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional, Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
@@ -13,6 +14,10 @@ class StudentProfile(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     academic_year: Optional[str] = None
+    batch_year: Optional[int] = None
+    joined_on: Optional[date] = None
+    year_of_study: Optional[int] = None
+    account_verified: Optional[str] = None
     department: Optional[str] = None
     role: Optional[str] = None
     gender: Optional[GenderLiteral] = None
@@ -33,6 +38,7 @@ class StudentProfileUpdate(BaseModel):
     last_name: Optional[str] = Field(None, min_length=1, max_length=100, description="Last name")
     phone: Optional[str] = Field(None, description="E.164 format recommended")
     academic_year: Optional[str] = None
+    batch_year: Optional[int] = Field(None, ge=1990, le=2200, description="Ethiopian-calendar batch year (set once if empty)")
     department: Optional[str] = None
     gender: Optional[GenderLiteral] = None
     language: Optional[LanguageLiteral] = None

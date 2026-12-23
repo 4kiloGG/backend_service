@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from schemas.batch import BatchHistoryListResponse
 from schemas.profile import StudentProfileUpdate, ProfileMeResponse, StudentProfile
+from services.batch import list_my_batch_history
 from services.profile.profile_service import ProfileService
 from utils.jwt import extract_user_id, JWTError
 
@@ -26,6 +28,12 @@ def get_me(user_id: str = Depends(get_current_user_id)):
     if not row:
         raise HTTPException(status_code=404, detail="Profile not found")
     return ProfileMeResponse(profile=StudentProfile(**row), profile_complete=complete)
+
+
+@router.get("/me/batch-history", response_model=BatchHistoryListResponse)
+def get_my_batch_history(user_id: str = Depends(get_current_user_id)):
+    """The calling student's batch change history, newest first."""
+    return list_my_batch_history(user_id)
 
 
 @router.patch("/me", response_model=ProfileMeResponse)

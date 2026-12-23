@@ -1,6 +1,8 @@
 from typing import Optional, List, Dict, Any
+from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.family import StudentsListResponse, StudentSummary
+from utils.ethiopian_calendar import ethiopian_year, student_year_of_study
 from utils.uuid_utils import ensure_uuid
 
 MAX_STUDENTS_PAGE_SIZE = 1000
@@ -9,18 +11,21 @@ def list_students_service(
     search: Optional[str] = None,
     department: Optional[str] = None,
     academic_year: Optional[str] = None,
+    batch_year: Optional[int] = None,
     limit: int = 50,
     unassigned_only: bool = False,
     cursor: Optional[str] = None,
 ) -> StudentsListResponse:
     sb = get_supabase_client()
-    query = sb.table("students").select("id,first_name,last_name,department,academic_year").order("id")
+    query = sb.table("students").select("id,first_name,last_name,department,academic_year,batch_year,joined_on").order("id")
     if cursor:
         query = query.gt("id", ensure_uuid(cursor, "cursor"))  # type: ignore
     if department:
         query = query.eq("department", department)
     if academic_year:
         query = query.eq("academic_year", academic_year)
+    if batch_year is not None:
+        query = query.eq("batch_year", batch_year)
     query = query.limit(limit + 1)
     resp = query.execute()
     raw_rows: List[Dict[str, Any]] = resp.data or []
@@ -29,6 +34,7 @@ def list_students_service(
         # Only current memberships: a student who left their family (left_at set) is unassigned again.
         mem_resp = sb.table("family_members").select("student_id").is_("left_at", None).execute()
         assigned_ids = {m["student_id"] for m in (mem_resp.data or [])}
+    current_ec = ethiopian_year(clock.now().date())
     rows: List[Dict[str, Any]] = []
     search_lc = (search or "").lower()
     for r in raw_rows:
@@ -46,6 +52,9 @@ def list_students_service(
             "full_name": full_name or None,
             "department": r.get("department"),
             "academic_year": r.get("academic_year"),
+            "batch_year": r.get("batch_year"),
+            "joined_on": r.get("joined_on"),
+            "year_of_study": student_year_of_study(r, current_ec),
         })
     next_cursor_val: Optional[str] = None
     if len(rows) > limit:

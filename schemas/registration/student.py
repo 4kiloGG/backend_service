@@ -1,3 +1,4 @@
+from datetime import date
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from typing import Optional, Union
 from schemas.registration.account import AccountStatus
@@ -23,7 +24,12 @@ class StudentRegistrationRequest(BaseModel):
     academic_year: Optional[Union[int, str]] = Field(
         None, alias="year", examples=["2"], description="Academic year (accepts int or str)"
     )
-    # Add more fields as needed
+    batch_year: Optional[int] = Field(
+        None, ge=1990, le=2200, description="Ethiopian-calendar year the student joined"
+    )
+    joined_on: Optional[date] = Field(
+        None, description="Date the student joined (defaults to today)"
+    )
 
 
 class StudentRegistrationResponse(BaseModel):

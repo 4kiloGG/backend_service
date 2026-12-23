@@ -2,9 +2,11 @@ import logging
 import os
 from typing import Any
 
+from core import clock
 from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
 from schemas.registration.student import StudentRegistrationRequest
+from utils.ethiopian_calendar import ethiopian_year, normalize_year_of_study
 
 logger = logging.getLogger("api")
 
@@ -52,6 +54,21 @@ class RegistrationService:
         # Coerce academic_year to string for consistency if provided as int.
         if profile.get("academic_year") is not None:
             profile["academic_year"] = str(profile["academic_year"]).strip()
+
+        current_ec = ethiopian_year(clock.now().date())
+        if student_data.batch_year is not None:
+            if student_data.batch_year > current_ec:
+                raise ValueError("batch_year_in_future")
+            profile["batch_year"] = student_data.batch_year
+        elif profile.get("academic_year") is not None:
+            derived_year = normalize_year_of_study(profile["academic_year"])
+            if derived_year is not None:
+                profile["batch_year"] = current_ec - derived_year + 1
+            else:
+                profile["batch_year"] = None
+        else:
+            profile["batch_year"] = None
+        profile["joined_on"] = (student_data.joined_on or clock.now().date()).isoformat()
 
         status = AccountStatus.ACTIVE if _auto_approve_enabled() else AccountStatus.PENDING
         profile["user_id"] = user_id

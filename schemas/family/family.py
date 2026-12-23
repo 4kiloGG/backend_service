@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import date, datetime
 import uuid
 
 FAMILY_CODE_PREFIX = "F"
@@ -144,6 +144,9 @@ class StudentSummary(BaseModel):
     full_name: Optional[str] = None
     department: Optional[str] = None
     academic_year: Optional[str] = None
+    batch_year: Optional[int] = None
+    joined_on: Optional[date] = None
+    year_of_study: Optional[int] = None
 
 class StudentsListResponse(BaseModel):
     items: List[StudentSummary]
