@@ -6,7 +6,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 
 | Thing | Where |
 | --- | --- |
-| Work branch | `core-architecture` (from `dev-main`, no upstream: push with `git push -u origin core-architecture`) |
+| Work branch | Branch each task from `origin/dev-main` (`fix/<issue>-<name>`), PR into `dev-main`. `core-architecture` is merged and behind; don't build on it. Merged branches are kept, never deleted. |
+| Task round (22 Dec) | GitHub milestone "Due 22 Dec"; guide issue #23; tasks #24–#30, mobile_app#14. Task doc PDF: `~/Downloads/Backend tasks due 22 Dec.pdf` |
 | Team's original change report | Google Doc "Shared Tasks Documentation" (task split by person + problems per feature area) |
 | Manager-facing proposal doc | Claude Doc "Gibi Gubae backend: what exists, what breaks, what we propose" — https://claude.ai/artifact/H6MK9sPdfh8zyP5Pe72Kf2 |
 | Decisions | `docs/adr/`, `docs/open-decisions.md` (Waiting / Decided tables) |
@@ -18,9 +19,10 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - **Bugs vs proposals**: bugs found in review get fixed as agreed in chat; they never go in the proposal doc. The proposal doc holds only new features and larger improvements the user brings: research the codebase for each, then write *how it works now / the problem / the proposal*, concise, for a manager.
 - **Decisions**: ask in rounds, numbered questions with a recommended answer each (the `grilling` skill format). Record answers in `docs/open-decisions.md` and terms in `GLOSSARY.md` as they settle.
 - **Scope**: backend only for now; check the mobile app to see whether a backend rule matches what the app does.
+- **Teammate PRs**: when they come in, review (both axes), test (full suite, `tests/local_stack/`, and a live check on the local API), then merge into `dev-main` and close the issue by hand. Update this file with every PR.
 - PRs to `dev-main` only. Their CLAUDE.md asks for agy agents in herdr instead of Claude subagents; if `HERDR_ENV` is unset, do the work in the main session and say so.
 
-## Built on `core-architecture` (pushed; PR #22 to `dev-main`)
+## Built (all merged into `dev-main`: PR #22 on 2026-12-20)
 
 - **Local environment**: `Dockerfile` (restored; deleted by accident in `18e1125`), `docker-compose.yml` (api, worker, redis), `.dockerignore`, `supabase/config.jsonc`, `scripts/seed_demo_users.py` (local-only demo accounts), README section, `.env.example` hint.
 - **Migration fixes**: the bootstrap migration (`supabase/migrations/20250819000001_bootstrap_dashboard_tables.sql`) (announcements, events, attendance were dashboard-made, never migrated); the attendance migration (`20251106000001_add_course_offering_to_attendance.sql`) restored (emptied by accident in `ada44e0`).
@@ -29,11 +31,25 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - **Spec and tickets**: `.scratch/backend-change-report/spec.md` and `issues/01`–`15`. Resolved: 01 (migrations in `supabase/migrations/`), 02 (test fixtures, `core/clock.py`), 03 (account status on every request), 04 (signed QR, `services/attendance_qr.py`), 05 (check-in rules, one record per run-week), 10 (blog drafts hidden). Each resolved ticket has an `## Answer` with what was built and what was left.
 - **API check (2026-12-20)**: every Swagger endpoint was run against the local stack (access rules for all routes, then the whole app flow with responses checked against the OpenAPI schemas). The bugs it found are tickets 16–24, all resolved except 22 (forum comments: waits on PR #20's migration). Decided and fixed after it: course managers and qr-moderators can list and open courses, and moderators can list and open offerings (ticket 25); family reads need sign-in (ticket 26); a Course Week counts if released before the attendance window closes. Validation errors (422) use the error envelope too (ticket 27). Still open: students who scan before staff publish the new week still get last week's record.
 
+## Merged since PR #22 (dev-main)
+
+| PR | Issue | What |
+| --- | --- | --- |
+| #31 | T7 #30 | CI (`.github/workflows/tests.yml`) runs `pytest -m "not live_supabase"` on every PR into `dev-main`; 33 old live tests moved to the in-memory fake |
+| #33 | #32 | Unassigned-students filter counts current members only |
+| #34 | T3 #26 | Forum lock admin-only (`lock_admin_only`); bulk enrollment reads in chunks of 100 |
+| #35 | T1 #24 | `GET /events?when=past`, `GET /events/{id}/attendees`, `attended` flag; `utils/cursor.py` timestamp cursors |
+| #36 | T6 #29 | JWKS fetch outside the lock, course-run create race (23505), QR check-in insert-once |
+| #37 | T4 #27 | Family allocation commits in one DB transaction (`commit_family_allocation` RPC) |
+| this PR | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
+
 ## Next
 
-1. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history. Year of study is calculated, never stored.
-2. The remaining tickets, in the user's priority order: 12, 09, 13, 14. Ticket 22 is done (PR #20 merged into dev-main on 2026-12-20). Done since: 08 (event QR window), 15 (family fixes), 07 (attendance history; held weeks come from `held_week_numbers`), 06 (manual marking and undo), 11 (comment counts; post `updated_at` triggers ignore count-only updates). The ticket 03 refresh item waits on PR #21. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R8, R11-R13 and four questions).
-3. Proposals waiting on the team lead (some answers are already recorded under Decided, marked "wait for proposal approval": don't build those until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics/yearly wrap (proposal doc §3–§6).
+1. **Open task issues**: T2 #25 (`GET /admin/stats`, own quiz attempts), T5 #28 (batched Expo pushes, remove Firebase code, logger in `admin_approve.py`), mobile_app#14 (T8, mobile repo, PR into `dev`). PR #21 (Abinet, refresh status codes) still conflicts with `dev-main`.
+2. **Live-only tests**: 5 family allocation tests still carry `@pytest.mark.live_supabase`; convert them to the fake or to `tests/local_stack/`, then drop the marker.
+3. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history.
+4. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R11–R13 and four questions). The ticket 03 refresh item waits on PR #21.
+5. Proposals waiting on the team lead (recorded under Decided as "wait for proposal approval": don't build until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics, reporting, family change requests.
 
 ## Traps
 
@@ -44,11 +60,16 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
 - Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
-- Open PRs: #20 (Josabah) is retargeted to `dev-main`, fixed all review points and was approved on 2026-12-20, but adds its forum migration under the old `migrations/` folder: move it into `supabase/migrations/` when it meets PR #22. #21 (Abinet) still conflicts with `dev-main` in the token refresh function and answers 401 where login answers 403.
+- `Closes #N` does not auto-close issues for PRs into `dev-main` (the default branch is `main`): close each issue by hand after merging.
+- The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).
+- CI uses placeholder settings (`SUPABASE_URL=http://127.0.0.1:9`); a test that needs a real Supabase must use `tests/local_stack/` or carry `live_supabase`.
+- `family_members` allows one *current* row per student and family (partial unique index on `left_at is null`); every "is this student in the family" check must filter `left_at is null`.
+- Teammates' PRs come from forks: fetch with `git fetch origin pull/<n>/head:pr<n>`.
 - The `login` test fixture overrides `get_current_user`; routes using `get_optional_user` (open to anonymous readers) need seam 2 instead, as in `tests/blog/test_blog_drafts_hidden.py`.
 
-## Deploying dev-main (read before merging PR #22)
+## Deploying dev-main
 
-- The dev server (`backend-service-dev.onrender.com`) is believed to deploy from `dev-main`. PR #22's code needs every migration in `supabase/migrations/` from `20251213000001` onwards on the hosted database first, or attendance, course, event and post routes answer 500. Running them needs someone with the database password (`supabase db push`); agents don't touch the hosted project.
-- `students.account_verified` was added as `NOT NULL DEFAULT 'pending'`. Every request now refuses non-active accounts, so check that existing users were set `active`.
-- The current mobile app breaks on: expiring QR codes, events without an end, manual marking without a week. See the mobile contract line in the spec.
+- The dev server (`backend-service-dev.onrender.com`) is believed to deploy from `dev-main`. Every migration in `supabase/migrations/` from `20251213000001` onwards must be on the hosted database (`supabase db push`, by someone with the database password; agents don't touch the hosted project), or attendance, course, event and post routes answer 500.
+- `students.account_verified` defaults to `pending` and every request refuses non-active accounts: check existing users were set `active`.
+- `ATTENDANCE_QR_SECRET` must be set on Render.
+- The current mobile app breaks on expiring QR codes, events without an end and manual marking without a week (mobile_app#14).
