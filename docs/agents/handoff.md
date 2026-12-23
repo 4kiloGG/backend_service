@@ -43,7 +43,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #37 | T4 #27 | Family allocation commits in one DB transaction (`commit_family_allocation` RPC) |
 | #39 | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
 | #40 | T2 #25 | `GET /admin/stats` (`services/admin/stats.py`, exact counts) and `GET /courses/quizzes/{id}/attempts/me` |
-| this PR | T5 #28 | Push goes to Expo 100 messages per request (`ExpoPushService.send_push_to_users`, used by the orchestrator and `/push/admin/broadcast`); Firebase code removed; `admin_approve.py` logs instead of printing |
+| #41 | T5 #28 | Push goes to Expo 100 messages per request (`ExpoPushService.send_push_to_users`, used by the orchestrator and `/push/admin/broadcast`); Firebase code removed; `admin_approve.py` logs instead of printing |
 
 ## Next
 
