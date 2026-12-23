@@ -10,6 +10,7 @@ from core.config import get_settings
 from core.supabase.client import get_supabase_client
 from services.batch import record_batch_change
 from services.member_id import ensure_member_id
+from services.notifications.channels.telegram import normalize_telegram_username
 from services.media import (
     build_profile_url,
     ensure_profile_bucket,
@@ -84,7 +85,18 @@ class ProfileService:
         allowed = {
             k: v
             for k, v in updates.items()
-            if k in {"first_name", "last_name", "phone", "academic_year", "batch_year", "department", "gender", "language", "profile_image_path"}
+            if k in {
+                "first_name",
+                "last_name",
+                "phone",
+                "academic_year",
+                "batch_year",
+                "department",
+                "gender",
+                "language",
+                "profile_image_path",
+                "telegram_username",
+            }
         }
         if not allowed:
             row = self._fetch_row(user_id)
@@ -115,6 +127,8 @@ class ProfileService:
             if not path_val:
                 raise ValueError("invalid_profile_image_path")
             allowed["profile_image_path"] = path_val
+        if "telegram_username" in allowed:
+            allowed["telegram_username"] = normalize_telegram_username(allowed["telegram_username"])
 
         # Ensure row exists; create if missing (defensive against race or legacy accounts)
         existing = self._fetch_row(user_id)

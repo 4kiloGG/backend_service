@@ -27,6 +27,7 @@ class StudentProfile(BaseModel):
     language: Optional[LanguageLiteral] = None
     profile_image_path: Optional[str] = None
     profile_image_url: Optional[str] = None
+    telegram_username: Optional[str] = None
 
     @field_validator("id", mode="before")
     @classmethod
@@ -46,6 +47,7 @@ class StudentProfileUpdate(BaseModel):
     gender: Optional[GenderLiteral] = None
     language: Optional[LanguageLiteral] = None
     profile_image_path: Optional[str] = None
+    telegram_username: Optional[str] = None
 
     def dict_non_null(self):
         return {k: v for k, v in self.model_dump().items() if v is not None}

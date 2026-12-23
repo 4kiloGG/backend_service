@@ -43,4 +43,13 @@ def dispatch_notification_batch(
     }
 
 
-__all__ = ["dispatch_notification_batch"]
+@shared_task(name="services.course_runs.complete_expired_course_runs")
+def complete_expired_course_runs() -> Dict[str, Any]:
+    """Auto-complete course runs whose effective end date has passed (Q32)."""
+    from services.course_runs import complete_expired_runs
+
+    res = complete_expired_runs()
+    return res.model_dump()
+
+
+__all__ = ["dispatch_notification_batch", "complete_expired_course_runs"]
