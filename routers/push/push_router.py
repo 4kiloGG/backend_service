@@ -145,31 +145,21 @@ def admin_broadcast_notification(
             return {"success": True, "message": "No active accounts", "total_users": 0,
                     "success_count": 0, "failure_count": 0, "results": []}
         
-        results = []
-        success_count = 0
-        failure_count = 0
-        
-        # Send to each user
-        for user in recipients:
-            result = expo_push_service.send_push_notification(
-                user_id=user["user_id"],
-                title=notification.title,
-                body=notification.body,
-                data=notification.data,
-                action_url=notification.click_action,
-                platforms=target_platforms
-            )
-            
-            results.append({
-                "user_id": user["user_id"],
-                "success": result["success"],
-                "message": result["message"]
-            })
-            
-            if result["success"]:
-                success_count += result.get("success_count", 0)
-                failure_count += result.get("failure_count", 0)
-        
+        per_user = expo_push_service.send_push_to_users(
+            [u["user_id"] for u in recipients],
+            title=notification.title,
+            body=notification.body,
+            data=notification.data,
+            action_url=notification.click_action,
+            platforms=target_platforms,
+        )
+        results = [
+            {"user_id": uid, "success": r["success"], "message": r["message"]}
+            for uid, r in per_user.items()
+        ]
+        success_count = sum(r.get("sent", 0) for r in per_user.values())
+        failure_count = sum(r.get("failed", 0) for r in per_user.values())
+
         return {
             "success": True,
             "message": f"Broadcast completed: {success_count} successful, {failure_count} failed",

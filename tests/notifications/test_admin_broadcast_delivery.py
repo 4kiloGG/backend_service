@@ -19,15 +19,15 @@ def delivered(fake_db, monkeypatch):
     monkeypatch.setattr(notification_preferences_service, "supabase", db)
     sent = {"push": [], "in_app": []}
 
-    def fake_push(**kwargs):
-        sent["push"].append(kwargs["user_id"])
-        return {"success": True, "message": "ok"}
+    def fake_push(user_ids, **_kwargs):
+        sent["push"].extend(user_ids)
+        return {uid: {"success": True, "message": "ok"} for uid in user_ids}
 
     def fake_in_app(**kwargs):
         sent["in_app"].append(kwargs["user_id"])
         return {"id": "n-1", **kwargs}
 
-    monkeypatch.setattr(orchestrator.expo_push_service, "send_push_notification", fake_push)
+    monkeypatch.setattr(orchestrator.expo_push_service, "send_push_to_users", fake_push)
     monkeypatch.setattr(in_app._service, "create_notification", fake_in_app)
     return sent
 

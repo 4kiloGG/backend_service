@@ -660,9 +660,9 @@ class NotificationOrchestrator:
         title = payload.get("title", "")
         message = payload.get("message", "")
         action_url = payload.get("action_url")
-        notification_type = payload.get("type")
         template_key = payload.get("template_key")
 
+        to_send: List[str] = []
         for uid in recipients:
             if (
                 not admin_override
@@ -674,27 +674,27 @@ class NotificationOrchestrator:
                     "skipped": True,
                     "reason": "preference_disabled",
                 }
-                continue
+            else:
+                to_send.append(uid)
 
+        if to_send:
             try:
-                response = expo_push_service.send_push_notification(
-                    user_id=uid,
-                    title=title,
-                    body=message,
-                    action_url=action_url,
-                    data={
-                        "template_key": template_key,
-                        "metadata": payload.get("metadata", {}),
-                    },
-                    notification_type=notification_type.value
-                    if isinstance(notification_type, NotificationType)
-                    else notification_type,
-                    admin_override=admin_override,
+                results.update(
+                    expo_push_service.send_push_to_users(
+                        to_send,
+                        title=title,
+                        body=message,
+                        action_url=action_url,
+                        data={
+                            "template_key": template_key,
+                            "metadata": payload.get("metadata", {}),
+                        },
+                    )
                 )
-                results[uid] = response
-            except Exception as exc:  # pragma: no cover - network failure path
-                logger.warning("broadcast delivery failed", exc_info=True)
-                results[uid] = {"success": False, "error": str(exc)}
+            except Exception as exc:
+                logger.warning("push delivery failed", exc_info=True)
+                for uid in to_send:
+                    results[uid] = {"success": False, "error": str(exc)}
 
         return results
 
@@ -891,16 +891,8 @@ class NotificationOrchestrator:
                         "missing_email": missing_email_count,
                     },
                 )
-                # print({
-                #         "template_key": template_key,
-                #         "attempted": len(recipients),
-                #         "sent": success_count,
-                #         "failed": failure_count,
-                #         "skipped_pref": skipped_pref_count,
-                #         "missing_email": missing_email_count,
-                #     })
             except Exception:
-                pass
+                logger.warning("could not log the email delivery summary", exc_info=True)
 
         return results
 
