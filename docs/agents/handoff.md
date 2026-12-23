@@ -41,11 +41,12 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #35 | T1 #24 | `GET /events?when=past`, `GET /events/{id}/attendees`, `attended` flag; `utils/cursor.py` timestamp cursors |
 | #36 | T6 #29 | JWKS fetch outside the lock, course-run create race (23505), QR check-in insert-once |
 | #37 | T4 #27 | Family allocation commits in one DB transaction (`commit_family_allocation` RPC) |
-| this PR | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
+| #39 | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
+| this PR | T2 #25 | `GET /admin/stats` (`services/admin/stats.py`, exact counts) and `GET /courses/quizzes/{id}/attempts/me` |
 
 ## Next
 
-1. **Open task issues**: T2 #25 (`GET /admin/stats`, own quiz attempts), T5 #28 (batched Expo pushes, remove Firebase code, logger in `admin_approve.py`), mobile_app#14 (T8, mobile repo, PR into `dev`). PR #21 (Abinet, refresh status codes) still conflicts with `dev-main`.
+1. **Open task issues**: T5 #28 (batched Expo pushes, remove Firebase code, logger in `admin_approve.py`), mobile_app#14 (T8, mobile repo, PR into `dev`). PR #21 (Abinet, refresh status codes) still conflicts with `dev-main`.
 2. **Live-only tests**: 5 family allocation tests still carry `@pytest.mark.live_supabase`; convert them to the fake or to `tests/local_stack/`, then drop the marker.
 3. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history.
 4. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3, R11–R13 and four questions). The ticket 03 refresh item waits on PR #21.
