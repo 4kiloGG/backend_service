@@ -36,12 +36,27 @@ class BroadcastService:
 
         try:
             if target_type == BroadcastTargetType.SPECIFIC_USERS:
-                return specific_user_ids or []
+                requested = specific_user_ids or []
+                if not requested:
+                    return []
+                response = (
+                    self.supabase.table("students")
+                    .select("user_id,account_verified")
+                    .in_("user_id", requested)
+                    .execute()
+                )
+                excluded = {
+                    str(row["user_id"])
+                    for row in (response.data or [])
+                    if row.get("account_verified") == "graduated"
+                }
+                return [uid for uid in requested if str(uid) not in excluded]
 
             if target_type == BroadcastTargetType.ALL_USERS:
                 response = (
                     self.supabase.table("students")
                     .select("user_id")
+                    .eq("account_verified", "active")
                     .not_.is_("user_id", "null")
                     .execute()
                 )
@@ -52,6 +67,7 @@ class BroadcastService:
                     self.supabase.table("students")
                     .select("user_id")
                     .eq("role", "student")
+                    .eq("account_verified", "active")
                     .not_.is_("user_id", "null")
                     .execute()
                 )
@@ -62,6 +78,7 @@ class BroadcastService:
                     self.supabase.table("students")
                     .select("user_id")
                     .in_("role", ["teacher", "staff", "instructor"])
+                    .eq("account_verified", "active")
                     .not_.is_("user_id", "null")
                     .execute()
                 )
@@ -72,6 +89,7 @@ class BroadcastService:
                     self.supabase.table("students")
                     .select("user_id")
                     .eq("role", "admin")
+                    .eq("account_verified", "active")
                     .not_.is_("user_id", "null")
                     .execute()
                 )
@@ -82,6 +100,7 @@ class BroadcastService:
                 response = (
                     self.supabase.table("students")
                     .select("user_id")
+                    .eq("account_verified", "active")
                     .gte("updated_at", thirty_days_ago)
                     .not_.is_("user_id", "null")
                     .execute()

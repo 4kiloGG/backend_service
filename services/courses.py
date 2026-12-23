@@ -428,7 +428,7 @@ def list_enrollment_candidates(
 
     query = (
         sb.table("students")
-        .select("id,first_name,last_name,department,academic_year,batch_year,gender")
+        .select("id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
         .order("first_name")
     )
     if department:
@@ -448,6 +448,8 @@ def list_enrollment_candidates(
     for r in rows:
         student_id = r.get("id")
         if not student_id or student_id in enrolled_ids:
+            continue
+        if r.get("account_verified") in {"graduated", "pending", "rejected", "disabled"}:
             continue
         derived_batch = student_batch_year(r, current_ec)
         if batch_year_filter is not None and derived_batch != batch_year_filter:

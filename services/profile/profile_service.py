@@ -117,6 +117,8 @@ class ProfileService:
 
         # Ensure row exists; create if missing (defensive against race or legacy accounts)
         existing = self._fetch_row(user_id)
+        if existing and existing.get("account_verified") == "graduated":
+            raise HTTPException(status_code=403, detail="account_graduated")
         self_selected_batch: Optional[int] = None
         self_selected_joined: Optional[str] = None
         if "batch_year" in allowed and allowed["batch_year"] is not None:

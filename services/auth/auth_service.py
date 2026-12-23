@@ -68,8 +68,8 @@ class AuthService:
         except Exception as exc:
             logger.warning("auth login students lookup failed for user %s: %s", user_id, exc)
 
-        # Check account status: only allow active users to login
-        if account_status != "active":
+        # Check account status: allow active and graduated (read-only) users to login
+        if account_status not in ("active", "graduated"):
             # Pending or rejected accounts are forbidden
             if account_status == "pending":
                 raise PermissionError("Account is pending approval. Please wait for admin approval.")

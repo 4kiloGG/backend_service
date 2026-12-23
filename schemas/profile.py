@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Optional, Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
@@ -18,6 +18,8 @@ class StudentProfile(BaseModel):
     joined_on: Optional[date] = None
     year_of_study: Optional[int] = None
     account_verified: Optional[str] = None
+    graduated_at: Optional[datetime] = None
+    graduated_ec_year: Optional[int] = None
     department: Optional[str] = None
     role: Optional[str] = None
     gender: Optional[GenderLiteral] = None

@@ -23,9 +23,10 @@ _CACHE_TTL_SECONDS = 300
 class UserContext:
     """Authenticated user. Supports attribute access (user.user_id) and legacy dict-style access (user["id"])."""
 
-    def __init__(self, user_id: str, role: str):
+    def __init__(self, user_id: str, role: str, account_status: str = "active"):
         self.user_id = user_id
         self.role = role
+        self.account_status = account_status
 
     @property
     def id(self) -> str:
@@ -36,6 +37,8 @@ class UserContext:
             return self.user_id
         if key == "role":
             return self.role
+        if key == "account_status":
+            return self.account_status
         raise KeyError(key)
 
     def get(self, key: str, default=None):
@@ -62,15 +65,31 @@ def _resolve_user_id(access_token: str) -> str:
 
 
 # Account status ------------------------------------------------------------
-# Only active accounts use the API. Pending, rejected and disabled accounts may
-# only read and update their own profile and use the auth routes (GLOSSARY.md:
-# Account Status). Kept in one place so the allow-list stays small and visible.
+# Only active accounts use the full API. Pending, rejected and disabled accounts
+# may only read and update their own profile and use the auth routes (GLOSSARY.md:
+# Account Status). Graduated accounts (Q28) have read-only access to their own
+# history, yearly wraps, and fellowship content, and cannot register, check in,
+# or post/write. Kept in one place so the rules stay visible.
 ACTIVE_STATUS = "active"
-_INACTIVE_ALLOWED_PATHS = ("/profile/me", "/auth")  # each path and everything under it
+GRADUATED_STATUS = "graduated"
+_INACTIVE_ALLOWED_EXACT = {"/profile/me", "/profile/me/photo", "/profile/me/photo/signed-url"}
+_INACTIVE_ALLOWED_PREFIXES = ("/auth",)
 
 
 def _allowed_while_inactive(path: str) -> bool:
-    return any(path == p or path.startswith(p + "/") for p in _INACTIVE_ALLOWED_PATHS)
+    if path in _INACTIVE_ALLOWED_EXACT:
+        return True
+    return any(path == p or path.startswith(p + "/") for p in _INACTIVE_ALLOWED_PREFIXES)
+
+
+def _allowed_while_graduated(method: str, path: str) -> bool:
+    if path == "/auth" or path.startswith("/auth/"):
+        return True
+    if method.upper() not in ("GET", "HEAD", "OPTIONS"):
+        return False
+    if path == "/course-runs/open" or path.startswith("/course-runs/open/"):
+        return False
+    return True
 
 
 def invalidate_user_cache(user_id: str) -> None:
@@ -118,10 +137,15 @@ def get_current_user(
         raise HTTPException(status_code=401, detail="missing_or_invalid_token")
     user_id = _resolve_user_id(credentials.credentials)
     role, status = _get_account_for_user(user_id)
+    if status == GRADUATED_STATUS:
+        if not _allowed_while_graduated(request.method, request.url.path):
+            record_event("authz_account_graduated_total")
+            raise HTTPException(status_code=403, detail="account_graduated")
+        return UserContext(user_id=user_id, role=role, account_status=status)
     if status != ACTIVE_STATUS and not _allowed_while_inactive(request.url.path):
         record_event("authz_account_not_active_total")
         raise HTTPException(status_code=403, detail="account_not_active")
-    return UserContext(user_id=user_id, role=role)
+    return UserContext(user_id=user_id, role=role, account_status=status or ACTIVE_STATUS)
 
 
 def get_optional_user(

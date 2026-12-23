@@ -12,12 +12,13 @@ def list_students_service(
     department: Optional[str] = None,
     academic_year: Optional[str] = None,
     batch_year: Optional[int] = None,
+    account_status: Optional[str] = None,
     limit: int = 50,
     unassigned_only: bool = False,
     cursor: Optional[str] = None,
 ) -> StudentsListResponse:
     sb = get_supabase_client()
-    query = sb.table("students").select("id,first_name,last_name,department,academic_year,batch_year,joined_on").order("id")
+    query = sb.table("students").select("id,first_name,last_name,department,academic_year,batch_year,joined_on,account_verified,graduated_ec_year").order("id")
     if cursor:
         query = query.gt("id", ensure_uuid(cursor, "cursor"))  # type: ignore
     if department:
@@ -26,6 +27,8 @@ def list_students_service(
         query = query.eq("academic_year", academic_year)
     if batch_year is not None:
         query = query.eq("batch_year", batch_year)
+    if account_status:
+        query = query.eq("account_verified", account_status)
     query = query.limit(limit + 1)
     resp = query.execute()
     raw_rows: List[Dict[str, Any]] = resp.data or []
@@ -55,6 +58,8 @@ def list_students_service(
             "batch_year": r.get("batch_year"),
             "joined_on": r.get("joined_on"),
             "year_of_study": student_year_of_study(r, current_ec),
+            "account_status": r.get("account_verified"),
+            "graduated_ec_year": r.get("graduated_ec_year"),
         })
     next_cursor_val: Optional[str] = None
     if len(rows) > limit:

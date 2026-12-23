@@ -41,7 +41,7 @@ def _student_name(student: Optional[Dict[str, Any]]) -> Optional[str]:
 def _get_student_by_user_id(sb, user_id: str) -> Dict[str, Any]:
     rows = (
         sb.table("students")
-        .select("id,user_id,first_name,last_name,batch_year,joined_on")
+        .select("id,user_id,first_name,last_name,batch_year,joined_on,account_verified")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
@@ -72,6 +72,8 @@ def _to_item(row: Dict[str, Any], student_name: Optional[str] = None) -> RepeatR
 def create_repeat_request(user_id: str, payload: CreateRepeatRequestPayload) -> RepeatRequestItem:
     sb = get_supabase_client()
     student = _get_student_by_user_id(sb, user_id)
+    if student.get("account_verified") == "graduated":
+        raise HTTPException(status_code=403, detail="account_graduated")
     from_batch = student.get("batch_year")
     if from_batch is None:
         raise HTTPException(status_code=400, detail="batch_required")

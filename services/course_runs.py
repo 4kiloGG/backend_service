@@ -49,7 +49,7 @@ def _first(rows: Any) -> Optional[Dict[str, Any]]:
 
 
 def _student_for_user(sb, user_id: str) -> Dict[str, Any]:
-    row = _first(sb.table("students").select("id,batch_year,academic_year").eq("user_id", user_id).limit(1).execute().data)
+    row = _first(sb.table("students").select("id,batch_year,academic_year,account_verified").eq("user_id", user_id).limit(1).execute().data)
     if not row:
         raise HTTPException(status_code=404, detail="student_profile_not_found")
     return row
@@ -231,6 +231,8 @@ def register(user_id: str, payload: RegistrationRequest) -> Tuple[RegistrationRe
     run_id = payload.run_id or _parse_registration_qr(payload.qr_code or "")
     run = _get_run(sb, run_id)
     student = _student_for_user(sb, user_id)
+    if student.get("account_verified") == "graduated":
+        raise HTTPException(status_code=403, detail="account_graduated")
 
     existing = _first(
         sb.table("course_enrollments")

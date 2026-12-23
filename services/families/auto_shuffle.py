@@ -14,12 +14,24 @@ from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student
 import uuid
 
 
+_INACTIVE_STATUSES = {"graduated", "pending", "rejected", "disabled"}
+
+
+def _is_eligible_student_status(row: Dict[str, Any]) -> bool:
+    return row.get("account_verified") not in _INACTIVE_STATUSES
+
+
 def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     sb = get_supabase_client()
     current_ec = ethiopian_year(clock.now().date())
-    # 1. Fetch all unassigned Year-1 students (by batch_year or legacy academic_year)
-    students_resp = sb.table("students").select("id,department,academic_year,batch_year,gender").execute()
-    all_freshmen = [s for s in (students_resp.data or []) if student_year_of_study(s, current_ec) == 1]
+    # 1. Fetch all unassigned eligible Year-1 students (by batch_year or legacy academic_year)
+    students_resp = sb.table("students").select("id,department,academic_year,batch_year,gender,account_verified").execute()
+    all_students = students_resp.data or []
+    student_by_id = {str(s["id"]): s for s in all_students if s.get("id")}
+    all_freshmen = [
+        s for s in all_students
+        if _is_eligible_student_status(s) and student_year_of_study(s, current_ec) == 1
+    ]
     assigned_resp = (
         sb.table("family_members")
         .select("student_id")
@@ -37,8 +49,14 @@ def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     # 2. Fetch all unassigned mothers and fathers from leader_candidate_submissions
     mother_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "mother").execute()
     father_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "father").execute()
-    all_mother_ids = [r["student_id"] for r in (mother_cand_resp.data or [])]
-    all_father_ids = [r["student_id"] for r in (father_cand_resp.data or [])]
+    all_mother_ids = [
+        r["student_id"] for r in (mother_cand_resp.data or [])
+        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+    ]
+    all_father_ids = [
+        r["student_id"] for r in (father_cand_resp.data or [])
+        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+    ]
     # Exclude those currently assigned as family leaders
     leader_resp = (
         sb.table("family_members")
