@@ -26,8 +26,6 @@ class Settings(BaseSettings):
 	smtp_use_ssl: bool = Field(False, alias="SMTP_USE_SSL")
 	sender_email: str | None = Field(None, alias="SENDER_EMAIL")
 	sender_password: str | None = Field(None, alias="SENDER_PASSWORD")
-	firebase_credentials_path: str | None = Field(None, alias="FIREBASE_CREDENTIALS_PATH")
-	firebase_project_id: str | None = Field(None, alias="FIREBASE_PROJECT_ID")
 	# Upstash / Redis settings
 	upstash_redis_url: str | None = Field(None, alias="UPSTASH_REDIS_URL")
 	upstash_redis_rest_url: str | None = Field(None, alias="UPSTASH_REDIS_REST_URL")

@@ -1,5 +1,7 @@
 """Admin services for user management."""
 
+import logging
+
 from core.supabase.client import get_supabase_client
 from schemas.registration.account import AccountStatus
 from typing import List, Dict, Any, Optional
@@ -10,6 +12,8 @@ from services.notifications.channels.push_expo import expo_push_service
 from fastapi import HTTPException
 
 from security.authz import invalidate_user_cache
+
+logger = logging.getLogger("admin.approve")
 
 
 class AdminApprove:
@@ -55,7 +59,7 @@ class AdminApprove:
             try:
                 email_service.send_approval_email(user_data["email"], user_data["first_name"])
             except Exception as e:
-                print(f"[WARN] Failed to send approval email: {e}")
+                logger.warning("approval email failed", exc_info=e)
         # Create in-app notification
         try:
             template_vars = {
@@ -67,7 +71,7 @@ class AdminApprove:
                 template_vars=template_vars
             )
         except Exception as e:
-            print(f"[WARN] Failed to create approval notification: {e}")
+            logger.warning("approval notification failed", exc_info=e)
 
         # Send push notification (Triple Delivery Strategy)
         try:
@@ -80,10 +84,9 @@ class AdminApprove:
                 action_url="/dashboard",
                 notification_type="account"
             )
-            print(f"[INFO] Push notification result: {push_result['message']}")
+            logger.info("push result: %s", push_result.get("message"))
         except Exception as e:
-            print(f"[WARN] Failed to send push notification: {e}")
-            print(f"[WARN] Failed to create approval notification: {e}")
+            logger.warning("approval push failed", exc_info=e)
 
         record_event("admin_user_approved")
         return {"message": "User approved successfully"}
@@ -113,7 +116,7 @@ class AdminApprove:
             try:
                 email_service.send_rejection_email(user_data["email"], user_data["first_name"], reason)
             except Exception as e:
-                print(f"[WARN] Failed to send rejection email: {e}")
+                logger.warning("rejection email failed", exc_info=e)
 
         # Create in-app notification
         try:
@@ -126,7 +129,7 @@ class AdminApprove:
                 template_vars=template_vars
             )
         except Exception as e:
-            print(f"[WARN] Failed to create rejection notification: {e}")
+            logger.warning("rejection notification failed", exc_info=e)
 
         # Send push notification (Triple Delivery Strategy)
         try:
@@ -139,9 +142,9 @@ class AdminApprove:
                 action_url="/support",
                 notification_type="account"
             )
-            print(f"[INFO] Push notification result: {push_result['message']}")
+            logger.info("push result: %s", push_result.get("message"))
         except Exception as e:
-            print(f"[WARN] Failed to send push notification: {e}")
+            logger.warning("rejection push failed", exc_info=e)
 
         record_event("admin_user_rejected")
         return {"message": "User rejected successfully"}

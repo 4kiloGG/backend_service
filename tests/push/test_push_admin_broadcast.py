@@ -19,11 +19,11 @@ def sent(fake_db, monkeypatch):
     fake_db("core.supabase.client", tables={"students": [dict(s) for s in STUDENTS]})
     calls = []
 
-    def fake_send(**kwargs):
-        calls.append(kwargs["user_id"])
-        return {"success": True, "message": "ok", "success_count": 1, "failure_count": 0}
+    def fake_send(user_ids, **_kwargs):
+        calls.extend(user_ids)
+        return {uid: {"success": True, "message": "sent", "sent": 1, "failed": 0} for uid in user_ids}
 
-    monkeypatch.setattr(push_router.expo_push_service, "send_push_notification", fake_send)
+    monkeypatch.setattr(push_router.expo_push_service, "send_push_to_users", fake_send)
     return calls
 
 
