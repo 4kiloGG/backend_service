@@ -241,3 +241,20 @@ def test_http_allocation_preserves_unrelated_records_after_teardown(
             ))
             assert committed.status_code == 200, committed.text
         assert unrelated_snapshot(local_db, *sentinel) == before
+
+
+def test_rpc_places_a_student_who_left_back_into_the_same_family(allocation_data):
+    db, students, family, token = allocation_data
+    returning = students[3]['id']
+    db.table('family_members').insert({
+        'family_id': family['id'], 'student_id': returning, 'role': 'member',
+        'assignment_source': 'allocation', 'left_at': '2026-01-01T00:00:00+00:00',
+    }).execute()
+    payload = rpc_payload(students, family, token)
+    payload['p_run']['config']['replace_apostles'] = False
+    payload['p_families'] = payload['p_families'][:1]
+    db.rpc('commit_family_allocation', payload).execute()
+    rows = db.table('family_members').select('left_at').eq('family_id', family['id']).eq(
+        'student_id', returning,
+    ).execute().data
+    assert sorted(r['left_at'] is None for r in rows) == [False, True]

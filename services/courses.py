@@ -264,8 +264,10 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
         ids_to_mark = [
             row["id"] for row in existing_rows if not row.get("completed_at")
         ]
-        if ids_to_mark:
-            sb.table("course_enrollments").update({"completed_at": "now()"}).in_("id", ids_to_mark).execute()
+        for start in range(0, len(ids_to_mark), 100):
+            sb.table("course_enrollments").update({"completed_at": "now()"}).in_(
+                "id", ids_to_mark[start:start + 100]
+            ).execute()
         completed = len(new_ids) + len(ids_to_mark)
 
     return EnrollmentUpsertResponse(

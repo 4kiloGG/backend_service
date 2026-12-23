@@ -35,8 +35,12 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     fam_resp = sb.table("families").select("id,code,apostle_id,active").eq("active", True).order("code").execute()
     families = fam_resp.data or []
     fam_ids = [f["id"] for f in families]
-    mem_resp = sb.table("family_members").select("family_id,student_id,role").in_("family_id", fam_ids).execute() if fam_ids else type('obj',(object,),{'data': []})()
-    members = mem_resp.data or []
+    # Current members only: a student who left (left_at set) is unassigned again and
+    # neither counts toward the family's size nor leads it.
+    members = (
+        sb.table("family_members").select("family_id,student_id,role")
+        .in_("family_id", fam_ids).is_("left_at", None).execute().data or []
+    ) if fam_ids else []
     size_map: Dict[str,int] = {f["id"]:0 for f in families}
     parent_map: Dict[str, Dict[str, str]] = {f["id"]: {"mother": None, "father": None} for f in families}  # type: ignore
     for m in members:

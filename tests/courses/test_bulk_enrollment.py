@@ -81,3 +81,35 @@ def test_completed_marks_new_and_existing_rows(db, admin):
     assert resp.json() == {"added": 1, "already": 2, "marked_completed": 3}
     rows = {row["student_id"]: row for row in db.tables["course_enrollments"]}
     assert all(rows[sid].get("completed_at") for sid in ("s-0", "s-1", "s-new"))
+
+
+def test_marking_many_existing_rows_completed_stays_under_the_url_limit(
+    db, admin, monkeypatch,
+):
+    # A long `in.(...)` list makes PostgREST URLs too long, so ids go in chunks of 100.
+    from tests.fakes.supabase import FakeQuery
+
+    sizes = []
+    real_in = FakeQuery.in_
+
+    def spy(self, column, values):
+        values = list(values)
+        sizes.append(len(values))
+        return real_in(self, column, values)
+
+    monkeypatch.setattr(FakeQuery, "in_", spy)
+    db.tables["course_enrollments"].extend(
+        {"id": f"m-{i}", "course_id": COURSE, "run_id": RUN, "student_id": f"m-{i}"}
+        for i in range(250)
+    )
+
+    resp = admin.post(
+        f"/courses/{COURSE}/enrollments",
+        json={"student_ids": [f"m-{i}" for i in range(250)], "run_id": RUN, "completed": True},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"added": 0, "already": 250, "marked_completed": 250}
+    assert max(sizes) <= 100
+    marked = [r for r in db.tables["course_enrollments"] if r["id"].startswith("m-")]
+    assert all(r.get("completed_at") for r in marked)
