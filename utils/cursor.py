@@ -1,17 +1,39 @@
 """Keyset pagination cursor helpers shared by list endpoints."""
 import base64
+import re
 import uuid
 from datetime import datetime
-from typing import Tuple
+from typing import Optional, Tuple
 
 from fastapi import HTTPException
 
 CURSOR_SEPARATOR = "|"
+_RAW_CURSOR_ID = re.compile(r"^[A-Za-z0-9-]+$")
 
 
 def encode_cursor(timestamp: str, id_: str) -> str:
     raw = f"{timestamp}{CURSOR_SEPARATOR}{id_}".encode()
     return base64.urlsafe_b64encode(raw).decode()
+
+
+def encode_timestamp_cursor(timestamp: str, id_: str) -> str:
+    """Encode the raw ``<timestamp>|<id>`` cursor used by attendance and event lists."""
+    return f"{timestamp}{CURSOR_SEPARATOR}{id_}"
+
+
+def decode_timestamp_cursor(cursor: str) -> Tuple[str, Optional[str]]:
+    """Decode a raw ``<timestamp>|<id>`` cursor (or an older bare timestamp).
+
+    Checked before the value reaches a PostgREST filter.
+    """
+    stamp, _, record_id = cursor.partition(CURSOR_SEPARATOR)
+    try:
+        datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid_cursor")
+    if record_id and not _RAW_CURSOR_ID.match(record_id):
+        raise HTTPException(status_code=400, detail="invalid_cursor")
+    return stamp, record_id or None
 
 
 def decode_cursor(cursor: str) -> Tuple[str, str]:
