@@ -2,6 +2,8 @@
 
 from fastapi import APIRouter, HTTPException, Depends
 from services.admin.admin_approve import AdminApprove
+from services.admin.stats import get_admin_stats
+from schemas.admin_stats import AdminStatsResponse
 from security.authz import require_role
 from typing import List, Dict, Any
 
@@ -13,6 +15,16 @@ router = APIRouter(prefix="/admin", tags=["Admin"])
 # Include broadcast router
 router.include_router(broadcast_router)
 service = AdminApprove()
+
+@router.get(
+    "/stats",
+    response_model=AdminStatsResponse,
+    dependencies=[Depends(require_role("admin"))],
+)
+def admin_stats():
+    """Dashboard figures: approvals pending, draft posts, events in the next 7 days, active students, family leave requests waiting."""
+    return get_admin_stats()
+
 
 @router.get("/users/pending", response_model=List[Dict[str, Any]])
 def get_pending_users(user: dict = Depends(require_role("admin"))):

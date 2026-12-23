@@ -110,6 +110,7 @@ from services.course_curriculum.quizzes import (
     get_week_quiz_for_student,
     submit_quiz_attempt,
     list_quiz_attempts,
+    list_my_quiz_attempts,
 )
 from security.authz import get_current_user, UserContext, require_role
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
@@ -326,6 +327,12 @@ def submit_week_quiz_attempt_route(
     user: UserContext = Depends(get_current_user),
 ):
     return submit_quiz_attempt(quiz_id, payload, user.user_id)
+
+
+@router.get("/quizzes/{quiz_id}/attempts/me", response_model=QuizAttemptListResponse)
+def list_my_quiz_attempts_route(quiz_id: str, user: UserContext = Depends(get_current_user)):
+    """The caller's own attempts at this quiz, newest first."""
+    return list_my_quiz_attempts(quiz_id, user.user_id)
 
 
 @router.get(
