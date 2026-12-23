@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from postgrest.exceptions import APIError
 
 import services.course_runs as course_runs_module
 from utils.ethiopian_calendar import ethiopian_year
@@ -240,3 +241,31 @@ def test_students_see_open_runs_with_whether_they_can_register(db, as_user):
     assert items[for_seniors]["registered"] is True
     assert items[for_second]["can_register"] is False
     assert items[for_second]["registered"] is False
+
+def test_current_run_returns_run_created_by_a_concurrent_request(db, monkeypatch):
+    query_type = type(db.table("course_runs"))
+    original_execute = query_type.execute
+
+    def execute_with_race(query):
+        if query._table == "course_runs" and query._op == "insert":
+            # Simulate another request inserting the same Course Run first.
+            original_execute(query)
+
+            # Our request then receives PostgreSQL's unique violation.
+            raise APIError({
+                "message": "duplicate key value",
+                "code": "23505",
+                "hint": None,
+                "details": None,
+            })
+
+        return original_execute(query)
+
+    monkeypatch.setattr(query_type, "execute", execute_with_race)
+
+    run = course_runs_module.current_run_for_course(db, COURSE)
+
+    assert run["course_id"] == COURSE
+    assert run["batch_year"] is None
+    assert run["status"] == "open"
+    assert len(db.tables["course_runs"]) == 1

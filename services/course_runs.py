@@ -145,6 +145,7 @@ def registration_qr(run_id: str) -> RegistrationQRResponse:
     return RegistrationQRResponse(run_id=run_id, payload=payload, qr_code=qr_png_base64(payload))
 
 
+
 def current_run_for_course(sb, course_id: str) -> Dict[str, Any]:
     """The run that untargeted admin actions attach to: the newest run that is not completed.
 
@@ -165,15 +166,44 @@ def current_run_for_course(sb, course_id: str) -> Dict[str, Any]:
     run = _first(rows)
     if run:
         return run
-    created = _first(
-        sb.table("course_runs")
-        .insert({"course_id": course_id, "ec_year": ethiopian_year(clock.now().date()), "batch_year": None, "status": "open"})
-        .execute()
-        .data
-    )
+
+    try:
+        created = _first(
+            sb.table("course_runs")
+            .insert({
+                "course_id": course_id,
+                "ec_year": ethiopian_year(clock.now().date()),
+                "batch_year": None,
+                "status": "open",
+            })
+            .execute()
+            .data
+        )
+    except APIError as exc:
+        if str((exc.json() or {}).get("code")) != "23505":
+            raise
+
+        # Another request created the current run after our initial lookup.
+        rows = (
+            sb.table("course_runs")
+            .select(RUN_COLUMNS)
+            .eq("course_id", course_id)
+            .neq("status", "completed")
+            .order("ec_year", desc=True)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+            .data
+        )
+        run = _first(rows)
+        if run:
+            return run
+        raise
+
     if not created:
         raise HTTPException(status_code=500, detail="run_create_failed")
     return created
+
 
 
 def resolve_run_for_course(sb, course_id: str, run_id: Optional[str]) -> Dict[str, Any]:
