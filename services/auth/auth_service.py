@@ -51,7 +51,7 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department,account_verified,role")
+                .select("phone,academic_year,batch_year,department,account_verified,role")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -60,8 +60,10 @@ class AuthService:
             db_role = data.get("role")
             if db_role in VALID_ROLES:
                 role = db_role
-            req = [data.get("phone"), data.get("academic_year"), data.get("department")]
-            profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            has_year_or_batch = data.get("batch_year") is not None or bool(str(data.get("academic_year") or "").strip())
+            profile_complete = has_year_or_batch and all(
+                v is not None and str(v).strip() != "" for v in [data.get("phone"), data.get("department")]
+            )
             account_status = data.get("account_verified", "active")
         except Exception as exc:
             logger.warning("auth login students lookup failed for user %s: %s", user_id, exc)
@@ -114,7 +116,7 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,department,account_verified,role")
+                .select("phone,academic_year,batch_year,department,account_verified,role")
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -123,8 +125,10 @@ class AuthService:
             db_role = data.get("role")
             if db_role in VALID_ROLES:
                 role = db_role
-            req = [data.get("phone"), data.get("academic_year"), data.get("department")]
-            profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+            has_year_or_batch = data.get("batch_year") is not None or bool(str(data.get("academic_year") or "").strip())
+            profile_complete = has_year_or_batch and all(
+                v is not None and str(v).strip() != "" for v in [data.get("phone"), data.get("department")]
+            )
             account_status = data.get("account_verified", "active")
         except Exception as exc:
             logger.warning("auth refresh students lookup failed for user %s: %s", user_id, exc)

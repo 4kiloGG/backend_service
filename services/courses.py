@@ -1,8 +1,10 @@
 from datetime import date
 from typing import List, Optional, Dict
 
+from core import clock
 from core.supabase.client import get_supabase_client
 from services.course_runs import resolve_run_for_course
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 from .utils import get_student_id_by_userid
 from postgrest.exceptions import APIError
 from schemas.courses import (
@@ -327,15 +329,16 @@ def list_enrollments(
         return EnrollmentListResponse(items=[])
     # Collect student ids
     student_ids = list({r["student_id"] for r in enroll_rows if r.get("student_id")})
-    # Fetch in batches of 1000 just in case
-    student_meta: Dict[str, Dict[str, str | None]] = {}
+    # Fetch in batches of 100 just in case
+    current_ec = ethiopian_year(clock.now().date())
+    student_meta: Dict[str, Dict[str, object]] = {}
     if student_ids:
         # Supabase limitation: use 'in_' filter
         for chunk_start in range(0, len(student_ids), 100):
             chunk = student_ids[chunk_start: chunk_start + 100]
             resp = (
                 sb.table("students")
-                .select("id,first_name,last_name,academic_year,department,gender")
+                .select("id,first_name,last_name,academic_year,batch_year,department,gender")
                 .in_("id", chunk)
                 .execute()
             )
@@ -346,6 +349,8 @@ def list_enrollments(
                 student_meta[s.get("id")] = {
                     "student_name": full,
                     "academic_year": s.get("academic_year"),
+                    "batch_year": student_batch_year(s, current_ec),
+                    "year_of_study": student_year_of_study(s, current_ec),
                     "department": s.get("department"),
                     "gender": s.get("gender"),
                 }
@@ -361,23 +366,28 @@ def list_enrollments(
     search_lc = (search or "").strip().lower()
     department_filter = _normalize_filter_value(department)
     batch_filter = _normalize_filter_value(batch)
+    batch_year_filter = int(batch_filter) if batch_filter and batch_filter.isdigit() else None
     gender_filter = _normalize_filter_value(gender)
     enriched = []
     for r in enroll_rows:
         meta = student_meta.get(r.get("student_id"), {})
-        haystack = " ".join(filter(None, [meta.get("student_name"), r.get("student_id")])).strip().lower()
+        haystack = " ".join(filter(None, [str(meta.get("student_name") or ""), r.get("student_id")])).strip().lower()
         if search_lc and search_lc not in haystack:
             continue
         if department_filter:
-            dept_val = (meta.get("department") or "").strip().lower()
+            dept_val = (str(meta.get("department") or "")).strip().lower()
             if not dept_val or dept_val != department_filter:
                 continue
         if batch_filter:
-            year_val = (meta.get("academic_year") or "").strip().lower()
-            if not year_val or year_val != batch_filter:
-                continue
+            if batch_year_filter is not None:
+                if meta.get("batch_year") != batch_year_filter:
+                    continue
+            else:
+                year_val = (str(meta.get("academic_year") or "")).strip().lower()
+                if not year_val or year_val != batch_filter:
+                    continue
         if gender_filter:
-            gender_val = (meta.get("gender") or "").strip().lower()
+            gender_val = (str(meta.get("gender") or "")).strip().lower()
             if not gender_val or gender_val != gender_filter:
                 continue
         enriched.append({
@@ -386,6 +396,8 @@ def list_enrollments(
             "student_name": meta.get("student_name"),
             "department": meta.get("department"),
             "academic_year": meta.get("academic_year"),
+            "batch_year": meta.get("batch_year"),
+            "year_of_study": meta.get("year_of_study"),
             "gender": meta.get("gender"),
             "enrolled_at": r.get("enrolled_at"),
             "completed_at": r.get("completed_at"),
@@ -410,14 +422,18 @@ def list_enrollment_candidates(
     enroll_resp = sb.table("course_enrollments").select("student_id").eq("course_id", course_id).execute()
     enrolled_ids = {row.get("student_id") for row in (enroll_resp.data or []) if row.get("student_id")}
 
+    current_ec = ethiopian_year(clock.now().date())
+    batch_raw = (batch or "").strip()
+    batch_year_filter = int(batch_raw) if batch_raw.isdigit() else None
+
     query = (
         sb.table("students")
-        .select("id,first_name,last_name,department,academic_year,gender")
+        .select("id,first_name,last_name,department,academic_year,batch_year,gender")
         .order("first_name")
     )
     if department:
         query = query.eq("department", department)
-    if batch:
+    if batch and batch_year_filter is None:
         query = query.eq("academic_year", batch)
     if gender:
         query = query.eq("gender", gender)
@@ -433,6 +449,9 @@ def list_enrollment_candidates(
         student_id = r.get("id")
         if not student_id or student_id in enrolled_ids:
             continue
+        derived_batch = student_batch_year(r, current_ec)
+        if batch_year_filter is not None and derived_batch != batch_year_filter:
+            continue
         first = r.get("first_name") or ""
         last = r.get("last_name") or ""
         full_name = (first + " " + last).strip() or student_id
@@ -445,6 +464,8 @@ def list_enrollment_candidates(
             "student_name": full_name,
             "department": r.get("department"),
             "academic_year": r.get("academic_year"),
+            "batch_year": derived_batch,
+            "year_of_study": student_year_of_study(r, current_ec),
             "gender": r.get("gender"),
         })
         if len(items) >= limit:
