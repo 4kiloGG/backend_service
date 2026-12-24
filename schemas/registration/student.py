@@ -13,8 +13,8 @@ def is_aau_email(email: str) -> bool:
     return domain == "aau.edu.et" or domain.endswith(".aau.edu.et")
 
 
-class StudentRegistrationRequest(BaseModel):
-    """Incoming registration payload.
+class StudentProfileFields(BaseModel):
+    """Fields for a new student account, shared by self-registration and admin creation.
 
     NOTE: The original implementation used the field name 'year'. The database
     schema (students table) uses 'academic_year'. To avoid PostgREST errors
@@ -48,6 +48,11 @@ class StudentRegistrationRequest(BaseModel):
             return value.strip().lower()
         return value
 
+
+
+class StudentRegistrationRequest(StudentProfileFields):
+    """Self-registration: only Addis Ababa University students may sign up themselves."""
+
     @field_validator("email")
     @classmethod
     def _require_aau_email(cls, value: str) -> str:
@@ -55,6 +60,16 @@ class StudentRegistrationRequest(BaseModel):
         if not is_aau_email(normalized):
             raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
         return normalized
+
+
+class AdminStudentCreateRequest(StudentProfileFields):
+    """Admin-created student: any email; the account is active straight away."""
+
+
+class AdminStudentCreateResponse(BaseModel):
+    id: str
+    student_id: str
+    status: AccountStatus
 
 
 class StudentRegistrationResponse(BaseModel):

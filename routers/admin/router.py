@@ -5,6 +5,8 @@ from services.admin.admin_approve import AdminApprove
 from services.admin.stats import get_admin_stats
 from services.batch import list_batch_history, update_student_batch
 from schemas.admin_stats import AdminStatsResponse
+from schemas.registration.student import AdminStudentCreateRequest, AdminStudentCreateResponse
+from services.registration.registration_service import RegistrationService
 from schemas.batch import (
     AdminApproveUserRequest,
     AdminUpdateBatchRequest,
@@ -31,6 +33,20 @@ service = AdminApprove()
 def admin_stats():
     """Dashboard figures: approvals pending, draft posts, events in the next 7 days, active students, family leave requests waiting."""
     return get_admin_stats()
+
+
+@router.post(
+    "/students",
+    response_model=AdminStudentCreateResponse,
+    status_code=201,
+    dependencies=[Depends(require_role("admin"))],
+)
+def admin_create_student(payload: AdminStudentCreateRequest):
+    """Add a student with any email (self-registration requires an AAU email). The account is active at once."""
+    try:
+        return RegistrationService().admin_create_student(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/users/pending", response_model=List[Dict[str, Any]])
