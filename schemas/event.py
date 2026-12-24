@@ -6,6 +6,28 @@ from datetime import datetime, timedelta
 QR_OPENS_BEFORE_START = timedelta(hours=12)
 # Events stored before ends_at was required are treated as lasting this long.
 DEFAULT_EVENT_LENGTH = timedelta(hours=3)
+# Scheduled event reminder defaults & bounds (Q-d).
+DEFAULT_REMINDER_OFFSETS_MINUTES = [1440]
+MIN_REMINDER_OFFSET_MINUTES = 5
+MAX_REMINDER_OFFSET_MINUTES = 43200  # 30 days
+MAX_REMINDER_OFFSETS = 5
+
+
+def normalize_reminder_offsets(values: Optional[List[int]]) -> List[int]:
+    if values is None:
+        return list(DEFAULT_REMINDER_OFFSETS_MINUTES)
+    cleaned: set[int] = set()
+    for val in values:
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError("reminder_offsets_minutes entries must be integers")
+        if val < MIN_REMINDER_OFFSET_MINUTES or val > MAX_REMINDER_OFFSET_MINUTES:
+            raise ValueError(
+                f"reminder_offsets_minutes entries must be between {MIN_REMINDER_OFFSET_MINUTES} and {MAX_REMINDER_OFFSET_MINUTES}"
+            )
+        cleaned.add(val)
+    if len(cleaned) > MAX_REMINDER_OFFSETS:
+        raise ValueError(f"At most {MAX_REMINDER_OFFSETS} reminders can be configured per event")
+    return sorted(cleaned, reverse=True)
 
 
 def event_times_error(starts_at: datetime, ends_at: datetime, qr_opens_at: datetime, qr_closes_at: datetime) -> Optional[str]:
@@ -80,6 +102,17 @@ class Event(BaseModel):
     created_at: datetime
     updated_at: Optional[datetime] = None
     attended: bool = Field(False, description="Whether the calling student attended this event")
+    reminder_offsets_minutes: List[int] = Field(
+        default_factory=lambda: list(DEFAULT_REMINDER_OFFSETS_MINUTES),
+        description="Minutes before event start to send scheduled reminders ([] = disabled)",
+    )
+
+    @field_validator("reminder_offsets_minutes", mode="before")
+    @classmethod
+    def _default_event_reminders(cls, v):
+        if v is None:
+            return list(DEFAULT_REMINDER_OFFSETS_MINUTES)
+        return v
 
 
 class EventListResponse(BaseModel):
@@ -109,6 +142,15 @@ class EventCreate(BaseModel):
     location: Optional[str] = Field(default=None, max_length=160)
     image_path: Optional[str] = None
     image_alt: Optional[str] = Field(default=None, max_length=140)
+    reminder_offsets_minutes: List[int] = Field(
+        default_factory=lambda: list(DEFAULT_REMINDER_OFFSETS_MINUTES),
+        description="Minutes before start to send scheduled reminders (default [1440] = 1 day before, [] = none)",
+    )
+
+    @field_validator("reminder_offsets_minutes")
+    @classmethod
+    def validate_reminder_offsets(cls, v):
+        return normalize_reminder_offsets(v)
 
     @model_validator(mode="after")
     def fill_and_check_times(self):
@@ -142,6 +184,14 @@ class EventUpdate(BaseModel):
     location: Optional[str] = None
     image_path: Optional[str] = None
     image_alt: Optional[str] = None
+    reminder_offsets_minutes: Optional[List[int]] = None
+
+    @field_validator("reminder_offsets_minutes")
+    @classmethod
+    def validate_update_reminder_offsets(cls, v):
+        if v is None:
+            return None
+        return normalize_reminder_offsets(v)
 
     @field_validator("description")
     @classmethod
@@ -154,3 +204,16 @@ class EventUpdate(BaseModel):
         return v
 
     # Times are checked in the service against the stored event merged with the change.
+
+
+class EventReminderDispatchedItem(BaseModel):
+    event_id: str
+    event_title: str
+    offset_minutes: int
+    scheduled_for: datetime
+    recipient_count: int
+
+
+class EventRemindersRunResponse(BaseModel):
+    sent_count: int
+    items: List[EventReminderDispatchedItem]

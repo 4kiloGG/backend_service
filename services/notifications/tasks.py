@@ -61,8 +61,18 @@ def run_scheduled_reports() -> Dict[str, Any]:
     return res.model_dump()
 
 
+@shared_task(name="services.events.send_due_event_reminders")
+def send_due_event_reminders() -> Dict[str, Any]:
+    """Dispatch scheduled event reminders whose trigger time has passed (Q-d)."""
+    from services.events import send_due_event_reminders as _send_due
+
+    res = _send_due()
+    return res.model_dump()
+
+
 __all__ = [
     "dispatch_notification_batch",
     "complete_expired_course_runs",
     "run_scheduled_reports",
+    "send_due_event_reminders",
 ]

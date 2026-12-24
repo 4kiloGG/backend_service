@@ -7,17 +7,21 @@ from fastapi import BackgroundTasks, HTTPException
 from postgrest.exceptions import APIError
 from core.supabase.client import get_supabase_client
 from schemas.event import (
+    DEFAULT_REMINDER_OFFSETS_MINUTES,
     Event,
     EventAttendee,
     EventAttendeesResponse,
     EventCreate,
     EventListResponse,
+    EventReminderDispatchedItem,
+    EventRemindersRunResponse,
     EventType,
     EventTypeCreate,
     EventTypeListResponse,
     EventTypeUpdate,
     EventUpdate,
     QR_OPENS_BEFORE_START,
+    _as_datetime,
     event_times_error,
     stored_event_times,
 )
@@ -255,6 +259,8 @@ def _apply_event_types(sb, rows: List[Dict[str, Any]]) -> None:
 def _enrich_event_row(row: Dict[str, Any]) -> None:
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
+    if row.get("reminder_offsets_minutes") is None:
+        row["reminder_offsets_minutes"] = list(DEFAULT_REMINDER_OFFSETS_MINUTES)
 
 
 def list_upcoming_events(
@@ -542,3 +548,118 @@ def delete_event(event_id: str) -> None:
         raise HTTPException(status_code=404, detail="event_not_found")
     record_event("events_delete_total")
     return None
+
+
+def send_due_event_reminders() -> EventRemindersRunResponse:
+    """Dispatch scheduled event reminders whose trigger time has passed (Q-d).
+
+    Each (event_id, offset_minutes, scheduled_for) reminder fires at most once
+    to active students (graduated, pending, rejected, and disabled excluded).
+    """
+    sb = get_supabase_client()
+    now_utc = clock.now()
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    else:
+        now_utc = now_utc.astimezone(timezone.utc)
+
+    event_rows = (
+        sb.table("events")
+        .select("id,title,starts_at,location,reminder_offsets_minutes")
+        .execute()
+        .data
+        or []
+    )
+
+    upcoming_events: List[Dict[str, Any]] = []
+    for row in event_rows:
+        starts_dt = _as_datetime(row.get("starts_at"))
+        if starts_dt is None:
+            continue
+        starts_utc = starts_dt.replace(tzinfo=timezone.utc) if starts_dt.tzinfo is None else starts_dt.astimezone(timezone.utc)
+        if starts_utc <= now_utc:
+            continue
+        offsets = row.get("reminder_offsets_minutes")
+        if offsets is None:
+            offsets = list(DEFAULT_REMINDER_OFFSETS_MINUTES)
+        if not offsets:
+            continue
+        upcoming_events.append({**row, "_starts_utc": starts_utc, "_offsets": offsets})
+
+    if not upcoming_events:
+        return EventRemindersRunResponse(sent_count=0, items=[])
+
+    event_ids = [str(ev["id"]) for ev in upcoming_events]
+    existing_logs = (
+        sb.table("event_reminder_logs")
+        .select("event_id,offset_minutes,scheduled_for")
+        .in_("event_id", event_ids)
+        .execute()
+        .data
+        or []
+    )
+    sent_keys: set[tuple[str, int, str]] = set()
+    for log in existing_logs:
+        sched_dt = _as_datetime(log.get("scheduled_for"))
+        if sched_dt is None:
+            continue
+        sched_utc = sched_dt.replace(tzinfo=timezone.utc) if sched_dt.tzinfo is None else sched_dt.astimezone(timezone.utc)
+        sent_keys.add((str(log["event_id"]), int(log["offset_minutes"]), sched_utc.isoformat()))
+
+    active_students = (
+        sb.table("students")
+        .select("user_id")
+        .eq("account_verified", "active")
+        .execute()
+        .data
+        or []
+    )
+    user_ids = [row["user_id"] for row in active_students if row.get("user_id")]
+
+    dispatched: List[EventReminderDispatchedItem] = []
+    for ev in upcoming_events:
+        event_id = str(ev["id"])
+        title = str(ev.get("title") or "")
+        location = ev.get("location") or "TBD"
+        starts_utc: datetime = ev["_starts_utc"]
+        for offset in ev["_offsets"]:
+            offset_int = int(offset)
+            scheduled_for = starts_utc - timedelta(minutes=offset_int)
+            if scheduled_for > now_utc:
+                continue
+            key = (event_id, offset_int, scheduled_for.isoformat())
+            if key in sent_keys:
+                continue
+
+            if user_ids:
+                notification_orchestrator.notify_event_reminder(
+                    user_ids=user_ids,
+                    event_id=event_id,
+                    event_title=title,
+                    time_until=_format_time_until(starts_utc - now_utc),
+                    location=location,
+                    delivery_mode="queued",
+                )
+
+            sb.table("event_reminder_logs").insert(
+                {
+                    "event_id": event_id,
+                    "offset_minutes": offset_int,
+                    "scheduled_for": scheduled_for.isoformat(),
+                    "recipient_count": len(user_ids),
+                    "sent_at": now_utc.isoformat(),
+                }
+            ).execute()
+            sent_keys.add(key)
+            record_event("event_scheduled_reminder_sent")
+            dispatched.append(
+                EventReminderDispatchedItem(
+                    event_id=event_id,
+                    event_title=title,
+                    offset_minutes=offset_int,
+                    scheduled_for=scheduled_for,
+                    recipient_count=len(user_ids),
+                )
+            )
+
+    return EventRemindersRunResponse(sent_count=len(dispatched), items=dispatched)
