@@ -19,6 +19,10 @@ class LeaveRequest(BaseModel):
     overrode_leaders: bool = Field(default=False, description="The admin approved although a leader answered no")
     resolved_at: Optional[datetime] = None
     cancelled_at: Optional[datetime] = None
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="e.g. family_left_without_father: approving leaves the family without that leader",
+    )
 
 class CreateLeaveRequestRequest(BaseModel):
     description: Optional[str] = None

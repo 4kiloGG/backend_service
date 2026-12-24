@@ -1,7 +1,11 @@
-from core import clock
-from typing import Any, Dict, Optional
+import logging
+from typing import Any, Dict, List, Optional
+
 from fastapi import HTTPException
+
+from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.family import (
     CreateLeaveRequestRequest,
     CreateLeaveRequestResponse,
@@ -12,8 +16,10 @@ from schemas.family import (
     LeaderApproveLeaveRequestRequest,
     LeaderApproveLeaveRequestResponse,
 )
-import uuid
+from services.families.leader_gap import leader_gap_warnings
 from utils.uuid_utils import ensure_uuid
+
+logger = logging.getLogger(__name__)
 
 def create_leave_request(user_id: str, description: Optional[str] = None) -> CreateLeaveRequestResponse:
     sb = get_supabase_client()
@@ -65,20 +71,33 @@ def _led_family_id(sb, user_id: str) -> Optional[str]:
     return None
 
 
+def _with_leader_warnings(sb, rows: List[Dict[str, Any]]) -> List[LeaveRequest]:
+    """Open requests from a father or mother carry a warning when no other leader of that role remains."""
+    open_ids = [str(r["member_id"]) for r in rows if not r.get("resolved_at") and not r.get("cancelled_at") and r.get("member_id")]
+    memberships = read_all_in(
+        lambda: sb.table("family_members").select("id,family_id,student_id,role,left_at"), "id", open_ids
+    ) if open_ids else []
+    gaps = leader_gap_warnings(sb, memberships)
+    return [
+        LeaveRequest(**r, warnings=gaps.get(str(r.get("member_id")), []) if not r.get("resolved_at") and not r.get("cancelled_at") else [])
+        for r in rows
+    ]
+
+
 def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
     """Admins see every request; leaders also see their family's; everyone sees their own."""
     sb = get_supabase_client()
     table = sb.table("family_leave_requests")
     if admin:
         rows = table.select("*").order("requested_at", desc=True).execute().data or []
-        return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in rows])
+        return LeaveRequestsListResponse(items=_with_leader_warnings(sb, rows))
     rows = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).execute().data or []
     family_id = _led_family_id(sb, str(user_id))
     if family_id:
         rows += sb.table("family_leave_requests").select("*").eq("family_id", family_id).execute().data or []
     unique = {r["id"]: r for r in rows}
     ordered = sorted(unique.values(), key=lambda r: str(r.get("requested_at") or ""), reverse=True)
-    return LeaveRequestsListResponse(items=[LeaveRequest(**r) for r in ordered])
+    return LeaveRequestsListResponse(items=_with_leader_warnings(sb, ordered))
 
 def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
     # normalize in case calling code passed raw string
@@ -113,10 +132,15 @@ def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequest
         updates.update({"admin_approved": decision, "overrode_leaders": bool(decision and said_no), "resolved_at": now})
 
     upd = sb.table("family_leave_requests").update(updates).eq("id", request_id).execute().data[0]
+    warnings: List[str] = []
     if decision is True:
+        [warned] = _with_leader_warnings(sb, [existing])
+        warnings = warned.warnings
+        if warnings:
+            logger.warning("leave request %s leaves a family without a leader: %s", request_id, warnings)
         sb.table("family_members").update({"left_at": now}).eq("id", upd["member_id"]).execute()
 
-    return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd))
+    return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd, warnings=warnings))
 
 def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResponse:
 

@@ -11,6 +11,7 @@ from schemas.registration.student import (
     StudentRegistrationRequest,
     is_aau_email,
 )
+from services.batch import validate_self_selected_batch
 from services.member_id import ensure_member_id
 from utils.ethiopian_calendar import ethiopian_year, normalize_year_of_study
 
@@ -36,7 +37,8 @@ class RegistrationService:
         # otherwise it takes over that user's session and loses service-role access (RLS errors).
         self.supabase = get_supabase_client()
 
-    def _profile_from(self, student_data: StudentProfileFields) -> dict:
+    def _profile_from(self, student_data: StudentProfileFields, self_selected: bool = False) -> dict:
+        """self_selected: the student chose the batch themselves, so it must be a year still in the program."""
         # Normalize and prepare profile dict. Use by_alias to capture legacy 'year' if provided.
         profile = student_data.model_dump(by_alias=True)
         profile.pop("password", None)
@@ -53,6 +55,8 @@ class RegistrationService:
         if student_data.batch_year is not None:
             if student_data.batch_year > current_ec:
                 raise ValueError("batch_year_in_future")
+            if self_selected:
+                validate_self_selected_batch(student_data.batch_year, self.supabase)
             profile["batch_year"] = student_data.batch_year
         elif profile.get("academic_year") is not None:
             derived_year = normalize_year_of_study(profile["academic_year"])
@@ -99,7 +103,7 @@ class RegistrationService:
     def register_student(self, student_data: StudentRegistrationRequest):
         if not is_aau_email(student_data.email):
             raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
-        profile = self._profile_from(student_data)  # validates before any account is created
+        profile = self._profile_from(student_data, self_selected=True)  # validates before any account is created
         resp = get_auth_client().auth.sign_up(
             {"email": student_data.email, "password": student_data.password}
         )

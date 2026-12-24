@@ -8,7 +8,7 @@ from fastapi import UploadFile
 from core import clock
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
-from services.batch import record_batch_change
+from services.batch import record_batch_change, validate_self_selected_batch
 from services.member_id import ensure_member_id
 from services.notifications.channels.telegram import normalize_telegram_username
 from services.media import (
@@ -138,15 +138,13 @@ class ProfileService:
         self_selected_joined: Optional[str] = None
         if "batch_year" in allowed and allowed["batch_year"] is not None:
             new_batch = int(allowed["batch_year"])
-            current_ec = ethiopian_year(clock.now().date())
-            if new_batch > current_ec:
-                raise ValueError("batch_year_in_future")
             existing_batch = existing.get("batch_year") if existing else None
             if existing_batch is not None:
                 if new_batch != existing_batch:
                     raise HTTPException(status_code=403, detail="batch_change_requires_admin_or_repeat")
                 allowed.pop("batch_year", None)
             else:
+                validate_self_selected_batch(new_batch, self.supabase)
                 self_selected_batch = new_batch
                 self_selected_joined = (existing.get("joined_on") if existing else None) or clock.now().date().isoformat()
                 allowed["batch_year"] = new_batch

@@ -47,14 +47,16 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #45 | Q25–Q36 | Batches, repeat years, graduation, member IDs, semesters and course dispatch, scorecards, family change requests, event types, reports (another agent; merged unreviewed, reviewed afterwards in #47) |
 | #46 | — | Yearly graduation cron (Sene 30 = 7 July), admin-created students (`POST /admin/students`), report `include_graduated` and bulk attendance report, Telegram linking, inline notifications without Celery |
 | #47 | — | Review of #45: `next_member_id` no longer callable with the anon key (migration `20261224000010`); repeat approval refuses a stale batch (`batch_changed_since_request`); analytics, dispatch and graduation reads page past 1,000 rows (`core/supabase/paging.py`) |
+| #48 | — | Admin warned when a father or mother leaves a family with no other leader of that role (`services/families/leader_gap.py`; `warnings` on change and leave requests); self-chosen batch limited to the program years (`validate_self_selected_batch`, `batch_year_too_old`) |
 
 ## Next
 
 1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000010` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
 3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
-4. **Waiting on the user (from the #45 review)**: moving a family father or mother leaves the old family without that leader; the family move is two writes, not one transaction; a student can self-select any past batch (no lower limit); Telegram invitations send one at a time.
-5. Open review item R3 (login rate limits on the hosted project).
+4. **Waiting on the user (from the #45 review)**: the family move is two writes, not one transaction; Telegram invitations send one at a time.
+5. **Mobile**: show request `warnings` to the admin before approving (`family_left_without_father` / `_mother`), and offer only the program years in the batch picker (`batch_year_too_old` otherwise).
+6. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
 
