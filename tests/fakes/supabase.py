@@ -138,6 +138,7 @@ class FakeQuery:
         self._filters: List[Predicate] = []
         self._order: List[Tuple[str, bool]] = []
         self._limit: Optional[int] = None
+        self._offset = 0
         self._count: Optional[str] = None
         self._single: Optional[str] = None  # "single" | "maybe_single"
 
@@ -219,6 +220,11 @@ class FakeQuery:
         self._order.append((column, bool(desc)))
         return self
 
+    def range(self, start: int, end: int):
+        """Rows ``start``..``end`` inclusive (PostgREST paging)."""
+        self._offset, self._limit = start, end - start + 1
+        return self
+
     def limit(self, count: int):
         self._limit = count
         return self
@@ -279,7 +285,7 @@ class FakeQuery:
         for column, desc in reversed(self._order):
             matched.sort(key=lambda r: (r.get(column) is None, _sort_key(r.get(column))), reverse=desc)
         if self._limit is not None:
-            matched = matched[: self._limit]
+            matched = matched[self._offset : self._offset + self._limit]
         data = [dict(r) for r in matched]
         if self._single == "single":
             if len(data) != 1:
