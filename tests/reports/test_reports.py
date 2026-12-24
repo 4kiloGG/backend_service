@@ -365,7 +365,7 @@ def test_scheduled_reports_execution(reports_db, clock):
 # --- Attendance source: graduate option, bulk queries, more than 1,000 students ---------------
 
 from services.reports.data_sources import fetch_report_rows  # noqa: E402
-from tests.fakes.supabase import FakeQuery, FakeSupabase  # noqa: E402
+from tests.fakes.supabase import FakeSupabase  # noqa: E402
 
 
 def _attendance_rows(db, **filters):
@@ -406,17 +406,7 @@ def test_attendance_uses_the_same_few_queries_for_any_number_of_students(reports
     assert len(calls) == few
 
 
-def test_more_than_1000_students_are_all_reported(reports_db, monkeypatch):
-    # PostgREST returns at most 1,000 rows per request; the report must page past it.
-    real_execute = FakeQuery.execute
-
-    def capped(self):
-        resp = real_execute(self)
-        if isinstance(resp.data, list) and len(resp.data) > 1000:
-            resp.data = resp.data[:1000]
-        return resp
-
-    monkeypatch.setattr(FakeQuery, "execute", capped)
+def test_more_than_1000_students_are_all_reported(reports_db, row_cap):
     reports_db.tables["students"].extend(
         {"id": f"s-y{i:04d}", "user_id": f"u-y{i}", "role": "student", "account_verified": "active",
          "first_name": "Y", "last_name": f"{i:04d}", "batch_year": 2017}

@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from core import clock
+from core.supabase.paging import read_all as _read_all
 from schemas.reports import ReportColumnMeta, ReportDataSourceMeta, ReportDataSourceName
 from schemas.course_curriculum import CourseOfferingDetail, CourseWeekDetail
 from services.attendance_history import _OFFERING_COLUMNS, _WEEK_COLUMNS
@@ -177,19 +178,6 @@ def _parse_dt(value: Any) -> Optional[datetime]:
 
 def _rate_pct(present: int, total: int) -> Optional[float]:
     return round(present / total * 100.0, 1) if total > 0 else None
-
-
-PAGE_SIZE = 1000  # PostgREST returns at most 1,000 rows per request
-
-
-def _read_all(make_query: Callable[[], Any]) -> List[Dict[str, Any]]:
-    """Every row of a query, page by page. ``make_query`` builds a fresh query for each page."""
-    rows: List[Dict[str, Any]] = []
-    while True:
-        page = make_query().order("id").range(len(rows), len(rows) + PAGE_SIZE - 1).execute().data or []
-        rows.extend(page)
-        if len(page) < PAGE_SIZE:
-            return rows
 
 
 def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:

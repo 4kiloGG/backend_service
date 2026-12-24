@@ -269,6 +269,9 @@ def decide_repeat_request(
     # Approve: move student to next batch immediately, record history, keep family untouched.
     from_batch = int(req["from_batch_year"])
     to_batch = int(req["to_batch_year"])
+    if student.get("batch_year") is None or int(student["batch_year"]) != from_batch:
+        # Someone changed the student's batch after they asked; approving would move them from a stale batch.
+        raise HTTPException(status_code=409, detail="batch_changed_since_request")
     validate_batch_year(to_batch)
 
     new_joined = (payload.joined_on or now.date()).isoformat()

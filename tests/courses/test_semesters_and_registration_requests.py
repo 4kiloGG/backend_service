@@ -313,3 +313,20 @@ def test_profile_telegram_username_normalization(q29_db, login):
         json={"telegram_username": "a!"},
     )
     assert bad.status_code == 400
+
+
+def test_auto_register_reaches_a_whole_batch_past_1000_students(q29_db, login, row_cap):
+    q29_db.tables["students"].extend(
+        {"id": f"s-big{i:04d}", "user_id": f"u-big{i}", "role": "student", "account_verified": "active",
+         "batch_year": 2016, "first_name": "B", "last_name": str(i)}
+        for i in range(1100)
+    )
+    admin = login("admin", "u-admin")
+    run_id = admin.post(f"/courses/{COURSE}/runs", json={"ec_year": 2019, "batch_year": 2016}).json()["id"]
+
+    first = admin.post(f"/course-runs/{run_id}/dispatch", json={"mode": "auto_register_batch"})
+    again = admin.post(f"/course-runs/{run_id}/dispatch", json={"mode": "auto_register_batch"})
+
+    assert first.json()["enrolled_count"] == 1102
+    assert again.json()["enrolled_count"] == 0
+    assert again.json()["already_enrolled_count"] == 1102

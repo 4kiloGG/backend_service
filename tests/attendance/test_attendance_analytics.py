@@ -202,3 +202,42 @@ def test_overview_separate_totals_and_batch_filter(analytics_db):
     b2016 = _call("u-admin", "/attendance/analytics/overview", params={"ec_year": 2019, "batch_year": 2016}).json()
     assert b2016["active_student_count"] == 2
     assert b2016["event_totals"]["total_checkins"] == 2
+
+
+def _add_big_run_2019(db, n):
+    for i in range(n):
+        sid = f"s-big{i:04d}"
+        db.tables["students"].append({"id": sid, "user_id": f"u-big{i}", "first_name": "Big", "last_name": f"{i:04d}",
+                                      "role": "student", "account_verified": "active", "batch_year": 2017})
+        db.tables["course_enrollments"].append({"id": f"e-big{i}", "run_id": "run-2019", "course_id": "c-2",
+                                                "student_id": sid, "completed_at": None})
+        db.tables["attendance"].append({"id": f"a-big{i}", "student_id": sid, "run_id": "run-2019", "week_number": 1,
+                                        "timestamp": "2026-10-05T09:00:00+00:00", "method": "qr"})
+
+
+def test_run_analytics_counts_past_1000_rows(analytics_db, row_cap):
+    before = _call("u-admin", "/attendance/analytics/runs/run-2019").json()
+    _add_big_run_2019(analytics_db, 1200)
+
+    after = _call("u-admin", "/attendance/analytics/runs/run-2019").json()
+
+    assert after["registered_count"] == before["registered_count"] + 1200
+    assert after["total_checkins"] == before["total_checkins"] + 1200
+    assert len(after["students"]) == after["registered_count"]
+
+
+def test_overview_counts_past_1000_rows(analytics_db, row_cap):
+    before = _call("u-admin", "/attendance/analytics/overview").json()
+    _add_big_run_2019(analytics_db, 1200)
+
+    after = _call("u-admin", "/attendance/analytics/overview").json()
+
+    assert after["active_student_count"] == before["active_student_count"] + 1200
+    assert after["course_totals"]["total_checkins"] == before["course_totals"]["total_checkins"] + 1200
+
+
+def test_overview_for_a_past_year_counts_graduates(analytics_db):
+    data = _call("u-admin", "/attendance/analytics/overview?ec_year=2018").json()
+    current = _call("u-admin", "/attendance/analytics/overview").json()
+
+    assert data["active_student_count"] == current["active_student_count"] + 1
