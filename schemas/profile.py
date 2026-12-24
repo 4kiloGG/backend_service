@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from typing import Optional, Any, Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 GenderLiteral = Literal["male", "female", "other"]
 LanguageLiteral = Literal["english", "amharic", "oromiffa", "tigrigna"]
@@ -28,6 +28,14 @@ class StudentProfile(BaseModel):
     profile_image_path: Optional[str] = None
     profile_image_url: Optional[str] = None
     telegram_username: Optional[str] = None
+    telegram_linked: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _telegram_linked(cls, data: Any):  # type: ignore
+        if isinstance(data, dict) and "telegram_linked" not in data:
+            data = {**data, "telegram_linked": bool(data.get("telegram_chat_id"))}
+        return data
 
     @field_validator("id", mode="before")
     @classmethod
@@ -56,3 +64,8 @@ class StudentProfileUpdate(BaseModel):
 class ProfileMeResponse(BaseModel):
     profile: StudentProfile
     profile_complete: bool
+
+
+class TelegramLinkResponse(BaseModel):
+    url: str
+    expires_at: datetime

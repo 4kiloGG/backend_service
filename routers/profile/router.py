@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from schemas.batch import BatchHistoryListResponse
-from schemas.profile import StudentProfileUpdate, ProfileMeResponse, StudentProfile
+from schemas.profile import StudentProfileUpdate, ProfileMeResponse, StudentProfile, TelegramLinkResponse
+from security.authz import UserContext, get_current_user
+from services import telegram_link
 from services.batch import list_my_batch_history
 from services.profile.profile_service import ProfileService
 from utils.jwt import extract_user_id, JWTError
@@ -20,6 +22,17 @@ def get_current_user_id(
         return extract_user_id(credentials.credentials)
     except JWTError as e:
         raise HTTPException(status_code=401, detail=str(e))
+
+
+@router.post("/me/telegram/link", response_model=TelegramLinkResponse)
+def create_telegram_link(user: UserContext = Depends(get_current_user)):
+    """One-time link (15 minutes): open it, press Start, and the bot can message you."""
+    return telegram_link.create_link(user.user_id)
+
+
+@router.delete("/me/telegram", status_code=204)
+def unlink_telegram(user: UserContext = Depends(get_current_user)):
+    telegram_link.unlink(user.user_id)
 
 
 @router.get("/me", response_model=ProfileMeResponse)
