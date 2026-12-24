@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 
 from schemas.course_runs import (
     CourseRegistrationRequestListResponse,
@@ -101,9 +101,12 @@ def register(payload: RegistrationRequest, response: Response, user: UserContext
 def dispatch_run_registration(
     run_id: str,
     payload: CourseRunDispatchRequest,
+    background_tasks: BackgroundTasks,
     user: UserContext = Depends(require_role(*STAFF)),
 ):
-    return reg_requests_service.dispatch_run_registration(run_id, user.user_id, payload)
+    return reg_requests_service.dispatch_run_registration(
+        run_id, user.user_id, payload, run_later=background_tasks.add_task
+    )
 
 
 @router.get(

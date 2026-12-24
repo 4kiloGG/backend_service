@@ -140,12 +140,16 @@ class CourseRegistrationRequestItem(BaseModel):
     status: RegistrationRequestStatus
     note: Optional[str] = None
     channels_sent: List[str] = Field(default_factory=list)
+    telegram_status: Optional[Literal["queued", "sent", "failed", "skipped"]] = None
+    telegram_error: Optional[str] = None
+    telegram_sent_at: Optional[datetime] = None
     responded_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
 
 
 class CourseRegistrationRequestListResponse(BaseModel):
     items: List[CourseRegistrationRequestItem]
+    telegram_counts: Optional[Dict[str, int]] = None
 
 
 class RespondRegistrationRequestPayload(BaseModel):

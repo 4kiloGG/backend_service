@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 from fastapi import HTTPException
 
@@ -26,8 +26,9 @@ logger = logging.getLogger("courses.registration_requests")
 
 REQUEST_COLUMNS = (
     "id,run_id,course_id,student_id,status,invited_by,note,channels_sent,"
-    "responded_at,created_at,updated_at"
+    "telegram_status,telegram_error,telegram_sent_at,responded_at,created_at,updated_at"
 )
+TELEGRAM_STATUSES = ("queued", "sent", "failed", "skipped")
 
 
 def _full_name(student: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -51,9 +52,11 @@ TARGET_COLUMNS = (
 INSERT_CHUNK = 500
 
 
-def _insert_in_chunks(sb, table: str, rows: List[Dict[str, Any]]) -> None:
+def _insert_in_chunks(sb, table: str, rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    inserted: List[Dict[str, Any]] = []
     for start in range(0, len(rows), INSERT_CHUNK):
-        sb.table(table).insert(rows[start : start + INSERT_CHUNK]).execute()
+        inserted.extend(sb.table(table).insert(rows[start : start + INSERT_CHUNK]).execute().data or [])
+    return inserted
 
 
 def _resolve_target_students(
@@ -96,7 +99,10 @@ def dispatch_run_registration(
     run_id: str,
     admin_user_id: str,
     payload: CourseRunDispatchRequest,
+    run_later: Optional[Callable[..., None]] = None,
 ) -> CourseRunDispatchResponse:
+    """Enroll or invite a run's students. Telegram messages go through ``run_later``
+    (the route passes FastAPI's background tasks), so the admin doesn't wait for them."""
     sb = get_supabase_client()
     run = _auto_complete_if_expired(sb, _get_run(sb, run_id))
     if run.get("status") != "open":
@@ -167,12 +173,13 @@ def dispatch_run_registration(
                 "invited_by": admin_user_id,
                 "note": note,
                 "channels_sent": channels,
+                "telegram_status": "queued" if "telegram" in channels else None,
                 "created_at": now_iso,
                 "updated_at": now_iso,
             }
             for stu in invited
         ]
-        _insert_in_chunks(sb, "course_registration_requests", req_rows)
+        inserted_requests = _insert_in_chunks(sb, "course_registration_requests", req_rows)
 
     channel_summary: Dict[str, Any] = {}
     if invited:
@@ -209,12 +216,11 @@ def dispatch_run_registration(
                 + (f"\nNote: {note}" if note else "")
                 + "\nOpen the Gibi Gubae app to accept or decline."
             )
-            tg_results = send_telegram_messages(invited, tg_text)
-            channel_summary["telegram"] = {
-                "sent": sum(1 for r in tg_results.values() if r.get("success")),
-                "skipped": sum(1 for r in tg_results.values() if r.get("skipped")),
-                "failed": sum(1 for r in tg_results.values() if not r.get("success") and not r.get("skipped")),
-            }
+            request_ids = {str(r["student_id"]): str(r["id"]) for r in inserted_requests}
+            tg_invites = [{**stu, "request_id": request_ids[str(stu["id"])]} for stu in invited
+                          if str(stu["id"]) in request_ids]
+            (run_later or _call_now)(send_invitations_by_telegram, tg_invites, tg_text)
+            channel_summary["telegram"] = {"queued": len(tg_invites)}
 
     return CourseRunDispatchResponse(
         run_id=run_id,
@@ -225,6 +231,49 @@ def dispatch_run_registration(
         skipped_count=skipped_count,
         channel_summary=channel_summary,
     )
+
+
+def _call_now(fn: Callable[..., None], *args: Any) -> None:
+    fn(*args)
+
+
+def send_invitations_by_telegram(invites: List[Dict[str, Any]], text: str) -> None:
+    """Send the invitations by Telegram and save each one's result on its invitation."""
+    sb = get_supabase_client()
+    request_ids = {str(inv.get("user_id")): inv["request_id"] for inv in invites if inv.get("user_id")}
+    try:
+        results = send_telegram_messages(invites, text)
+    except Exception as exc:
+        logger.exception("telegram invitations failed")
+        results = {uid: {"success": False, "error": f"delivery_crashed: {exc}"} for uid in request_ids}
+
+    now_iso = clock.now().isoformat()
+    groups: Dict[tuple, List[str]] = {}
+    for uid, request_id in request_ids.items():
+        outcome = results.get(uid) or {"success": False, "error": "no_result"}
+        if outcome.get("success"):
+            key = ("sent", None)
+        elif outcome.get("skipped"):
+            key = ("skipped", outcome.get("reason"))
+        else:
+            key = ("failed", outcome.get("error"))
+        groups.setdefault(key, []).append(request_id)
+    for (status, error), ids in groups.items():
+        values = {"telegram_status": status, "telegram_error": error, "updated_at": now_iso}
+        if status == "sent":
+            values["telegram_sent_at"] = now_iso
+        for start in range(0, len(ids), 100):
+            sb.table("course_registration_requests").update(values).in_("id", ids[start : start + 100]).execute()
+    sent = len(groups.get(("sent", None), []))
+    logger.info("telegram invitations: %s sent of %s", sent, len(request_ids))
+
+
+def _telegram_counts(rows: List[Dict[str, Any]]) -> Dict[str, int]:
+    counts = {status: 0 for status in TELEGRAM_STATUSES}
+    for row in rows:
+        if row.get("telegram_status") in counts:
+            counts[row["telegram_status"]] += 1
+    return counts
 
 
 def _enrich_requests(sb, rows: List[Dict[str, Any]]) -> List[CourseRegistrationRequestItem]:
@@ -269,6 +318,9 @@ def _enrich_requests(sb, rows: List[Dict[str, Any]]) -> List[CourseRegistrationR
                 status=row["status"],
                 note=row.get("note"),
                 channels_sent=list(row.get("channels_sent") or []),
+                telegram_status=row.get("telegram_status"),
+                telegram_error=row.get("telegram_error"),
+                telegram_sent_at=row.get("telegram_sent_at"),
                 responded_at=row.get("responded_at"),
                 created_at=row.get("created_at"),
             )
@@ -282,11 +334,15 @@ def list_run_registration_requests(
 ) -> CourseRegistrationRequestListResponse:
     sb = get_supabase_client()
     _get_run(sb, run_id)
-    query = sb.table("course_registration_requests").select(REQUEST_COLUMNS).eq("run_id", run_id)
-    if status:
-        query = query.eq("status", status)
-    rows = query.order("created_at", desc=True).execute().data or []
-    return CourseRegistrationRequestListResponse(items=_enrich_requests(sb, rows))
+
+    def query():
+        q = sb.table("course_registration_requests").select(REQUEST_COLUMNS).eq("run_id", run_id)
+        return q.eq("status", status) if status else q
+
+    rows = sorted(read_all(query), key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    return CourseRegistrationRequestListResponse(
+        items=_enrich_requests(sb, rows), telegram_counts=_telegram_counts(rows)
+    )
 
 
 def list_my_registration_requests(
