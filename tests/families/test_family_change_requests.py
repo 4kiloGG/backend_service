@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from postgrest.exceptions import APIError
 
 
 @pytest.fixture
@@ -170,3 +171,47 @@ def test_reject_and_approve_change_moves_membership_immediately(fcr_db, login):
     assert me.status_code == 200
     assert me.json()["family"]["id"] == "fam-b"
     assert [m["student_id"] for m in me.json()["members"]] == ["s-1"]
+
+
+def _pending_request(fcr_db, login):
+    created = login("student", "u-1").post("/families/change-requests", json={"reason": "Moved house"})
+    assert created.status_code == 200, created.text
+    return created.json()["id"]
+
+
+def test_a_move_that_fails_halfway_leaves_the_student_in_their_old_family(fcr_db, login):
+    req_id = _pending_request(fcr_db, login)
+    # Make joining the new family fail after the old membership would have ended.
+    fcr_db.unique("family_members", "student_id", where=lambda r: r.get("family_id") == "fam-b")
+    fcr_db.tables["family_members"].append({
+        "id": "fm-blocker", "family_id": "fam-b", "student_id": "s-1", "role": "member",
+        "joined_at": "2025-01-01T00:00:00+00:00", "left_at": "2025-06-01T00:00:00+00:00",
+        "assignment_source": "shuffle",
+    })
+
+    admin = login("admin", "u-admin")
+    try:
+        res = admin.post(f"/families/change-requests/{req_id}/decide",
+                         json={"decision": "approve", "assigned_family_id": "fam-b"})
+        assert res.status_code != 200
+    except APIError:
+        pass
+
+    current = [m for m in fcr_db.tables["family_members"] if m["student_id"] == "s-1" and m["left_at"] is None]
+    assert [m["family_id"] for m in current] == ["fam-a"]
+    request = next(r for r in fcr_db.tables["family_change_requests"] if r["id"] == req_id)
+    assert request["status"] == "pending"
+
+
+def test_a_request_decided_by_another_admin_meanwhile_is_refused(fcr_db, login):
+    req_id = _pending_request(fcr_db, login)
+
+    def already_decided(db, params):
+        raise APIError({"message": "family_change_request_already_decided", "code": "P0001",
+                        "hint": None, "details": None})
+
+    fcr_db.function("approve_family_change_request", already_decided)
+    res = login("admin", "u-admin").post(f"/families/change-requests/{req_id}/decide",
+                                         json={"decision": "approve", "assigned_family_id": "fam-b"})
+    assert res.status_code == 409
+    assert "family_change_request_already_decided" in res.text

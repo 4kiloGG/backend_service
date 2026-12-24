@@ -322,33 +322,21 @@ def decide_family_change_request(
     if move_warnings:
         logger.warning("family change request %s leaves a family without a leader: %s", request_id, move_warnings)
 
-    if active_mems:
-        sb.table("family_members").update({"left_at": now_iso}).eq("student_id", student_id).is_("left_at", None).execute()
-
-    sb.table("family_members").insert({
-        "family_id": payload.assigned_family_id,
-        "student_id": student_id,
-        "role": "member",
-        "joined_at": now_iso,
-        "left_at": None,
-        "assignment_source": "change_request",
-    }).execute()
-
-    updated_rows = (
-        sb.table("family_change_requests")
-        .update({
-            "status": "approved",
-            "assigned_family_id": payload.assigned_family_id,
-            "decision_note": note,
-            "decided_by": admin_user_id,
-            "decided_at": now_iso,
-            "updated_at": now_iso,
-        })
-        .eq("id", request_id)
-        .execute()
-        .data
-        or []
-    )
+    # One transaction: end the old membership, join the new family, approve the request.
+    try:
+        result = sb.rpc("approve_family_change_request", {
+            "p_request_id": request_id,
+            "p_family_id": payload.assigned_family_id,
+            "p_admin_id": admin_user_id,
+            "p_note": note,
+            "p_at": now_iso,
+        }).execute()
+    except APIError as error:
+        if "family_change_request_already_decided" in (error.message or ""):
+            raise HTTPException(status_code=409, detail="family_change_request_already_decided") from error
+        raise
+    data = result.data
+    updated_rows = data if isinstance(data, list) else ([data] if data else [])
     updated = updated_rows[0] if updated_rows else {
         **req,
         "status": "approved",

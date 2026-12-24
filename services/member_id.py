@@ -6,10 +6,7 @@ and are never changed (repeaters keep their original joining-batch Member ID).
 
 from __future__ import annotations
 
-import re
 from typing import Any, Optional
-
-_MEMBER_ID_RE = re.compile(r"^GG-(\d{4})-(\d+)$")
 
 
 def format_member_id(batch_year: int, sequence: int) -> str:
@@ -33,53 +30,14 @@ def format_member_identity(
     return " · ".join(parts)
 
 
-def _next_member_id_fallback(sb: Any, batch_year: int) -> str:
-    """In-memory sequence fallback for FakeSupabase (which has no `.rpc`)."""
-    existing_seq = 0
-    try:
-        seq_rows = (
-            sb.table("member_id_sequences")
-            .select("batch_year,last_seq")
-            .eq("batch_year", batch_year)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if seq_rows:
-            existing_seq = max(existing_seq, int(seq_rows[0].get("last_seq") or 0))
-    except Exception:
-        pass
-
-    prefix = f"GG-{batch_year}-"
-    students = sb.table("students").select("member_id").execute().data or []
-    for row in students:
-        mid = str(row.get("member_id") or "")
-        if mid.startswith(prefix):
-            m = _MEMBER_ID_RE.match(mid)
-            if m and int(m.group(1)) == batch_year:
-                existing_seq = max(existing_seq, int(m.group(2)))
-
-    next_seq = existing_seq + 1
-    try:
-        sb.table("member_id_sequences").upsert(
-            {"batch_year": batch_year, "last_seq": next_seq},
-            on_conflict="batch_year",
-        ).execute()
-    except Exception:
-        pass
-    return format_member_id(batch_year, next_seq)
-
-
 def _allocate_next_member_id(sb: Any, batch_year: int) -> str:
-    if hasattr(sb, "rpc"):
-        resp = sb.rpc("next_member_id", {"p_batch_year": int(batch_year)}).execute()
-        data = getattr(resp, "data", None)
-        if isinstance(data, str) and data.strip():
-            return data.strip()
-        if isinstance(data, list) and data and isinstance(data[0], str):
-            return data[0].strip()
-    return _next_member_id_fallback(sb, int(batch_year))
+    resp = sb.rpc("next_member_id", {"p_batch_year": int(batch_year)}).execute()
+    data = getattr(resp, "data", None)
+    if isinstance(data, list) and data:
+        data = data[0]
+    if isinstance(data, str) and data.strip():
+        return data.strip()
+    raise RuntimeError(f"next_member_id returned no ID for batch {batch_year}")
 
 
 def ensure_member_id(
