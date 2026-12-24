@@ -5,7 +5,12 @@ from typing import Any
 from core import clock
 from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
-from schemas.registration.student import StudentRegistrationRequest
+from schemas.registration.student import (
+    AdminStudentCreateRequest,
+    StudentProfileFields,
+    StudentRegistrationRequest,
+    is_aau_email,
+)
 from services.member_id import ensure_member_id
 from utils.ethiopian_calendar import ethiopian_year, normalize_year_of_study
 
@@ -31,19 +36,7 @@ class RegistrationService:
         # otherwise it takes over that user's session and loses service-role access (RLS errors).
         self.supabase = get_supabase_client()
 
-    def register_student(self, student_data: StudentRegistrationRequest):
-        resp = get_auth_client().auth.sign_up(
-            {"email": student_data.email, "password": student_data.password}
-        )
-        error = _get(resp, "error")
-        if error:
-            msg = _get(error, "message") or str(error)
-            raise ValueError(msg)
-        user = _get(resp, "user")
-        user_id = _get(user, "id")
-        if not user or not user_id:
-            raise ValueError("Failed to create user in Supabase Auth.")
-
+    def _profile_from(self, student_data: StudentProfileFields) -> dict:
         # Normalize and prepare profile dict. Use by_alias to capture legacy 'year' if provided.
         profile = student_data.model_dump(by_alias=True)
         profile.pop("password", None)
@@ -71,16 +64,13 @@ class RegistrationService:
             profile["batch_year"] = None
         profile["joined_on"] = (student_data.joined_on or clock.now().date()).isoformat()
 
-        status = AccountStatus.ACTIVE if _auto_approve_enabled() else AccountStatus.PENDING
-        profile["user_id"] = user_id
-        profile["role"] = "student"
-        profile["account_verified"] = status.value
-        # Ensure progressive profile fields present
         for k in ["phone", "academic_year", "department"]:
             profile.setdefault(k, None)
+        return profile
 
+    def _insert_profile(self, profile: dict, user_id: str):
         try:
-            ins = self.supabase.table("students").insert(profile).execute()
+            return self.supabase.table("students").insert(profile).execute()
         except Exception:
             # Don't leave an auth user without a profile: a retry would fail with "User already registered".
             try:
@@ -88,6 +78,45 @@ class RegistrationService:
             except Exception:
                 logger.warning("registration_rollback_failed", exc_info=True)
             raise
+
+    def admin_create_student(self, data: AdminStudentCreateRequest) -> dict:
+        """An admin adds a student with any email; no AAU check, active immediately."""
+        profile = self._profile_from(data)  # validates before any account is created
+        resp = self.supabase.auth.admin.create_user(
+            {"email": data.email, "password": data.password, "email_confirm": True}
+        )
+        user_id = _get(_get(resp, "user"), "id")
+        if not user_id:
+            raise ValueError("Failed to create user in Supabase Auth.")
+        profile.update(user_id=user_id, role="student", account_verified=AccountStatus.ACTIVE.value)
+        ins = self._insert_profile(profile, user_id)
+        rows = _get(ins, "data") or []
+        student_id = str(rows[0]["id"]) if rows else ""
+        if student_id and profile.get("batch_year") is not None:
+            ensure_member_id(self.supabase, student_id, int(profile["batch_year"]))
+        return {"id": user_id, "student_id": student_id, "status": AccountStatus.ACTIVE}
+
+    def register_student(self, student_data: StudentRegistrationRequest):
+        if not is_aau_email(student_data.email):
+            raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
+        profile = self._profile_from(student_data)  # validates before any account is created
+        resp = get_auth_client().auth.sign_up(
+            {"email": student_data.email, "password": student_data.password}
+        )
+        error = _get(resp, "error")
+        if error:
+            msg = _get(error, "message") or str(error)
+            raise ValueError(msg)
+        user = _get(resp, "user")
+        user_id = _get(user, "id")
+        if not user or not user_id:
+            raise ValueError("Failed to create user in Supabase Auth.")
+
+        status = AccountStatus.ACTIVE if _auto_approve_enabled() else AccountStatus.PENDING
+        profile["user_id"] = user_id
+        profile["role"] = "student"
+        profile["account_verified"] = status.value
+        ins = self._insert_profile(profile, user_id)
 
         if status == AccountStatus.ACTIVE and profile.get("batch_year") is not None:
             ins_data = _get(ins, "data")

@@ -35,7 +35,7 @@ def test_registration_stores_batch_year_and_joined_on(monkeypatch, clock):
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="a@example.com",
+        email="a@aau.edu.et",
         password="Password#1",
         phone="+251911000000",
         department="CS",
@@ -57,7 +57,7 @@ def test_registration_derives_batch_year_from_legacy_academic_year(monkeypatch, 
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="b@example.com",
+        email="b@aau.edu.et",
         password="Password#1",
         phone="+251911000000",
         department="CS",
@@ -77,7 +77,7 @@ def test_registration_rejects_future_batch_year(monkeypatch, clock):
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="c@example.com",
+        email="c@aau.edu.et",
         password="Password#1",
         batch_year=2020,
     )

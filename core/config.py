@@ -38,6 +38,10 @@ class Settings(BaseSettings):
 	# Optional Telegram bot configuration for course registration requests (Q29).
 	telegram_bot_token: str | None = Field(None, alias="TELEGRAM_BOT_TOKEN")
 	telegram_bot_username: str | None = Field(None, alias="TELEGRAM_BOT_USERNAME")
+	# Secret Telegram sends with each webhook call (set with scripts/set_telegram_webhook.py).
+	telegram_webhook_secret: str | None = Field(None, alias="TELEGRAM_WEBHOOK_SECRET")
+	# Shared secret for the GitHub Actions scheduled-jobs cron endpoint (/internal/cron/tick).
+	cron_secret: str | None = Field(None, alias="CRON_SECRET")
 
 	class Config:
 		env_file = ".env"

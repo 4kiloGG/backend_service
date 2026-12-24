@@ -1,0 +1,33 @@
+name: Scheduled Backend Jobs
+
+on:
+  schedule:
+    # Run every 15 minutes (course-run auto-completion, scheduled reports, event reminders).
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-backend-jobs
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger /internal/cron/tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://backend-service-0duc.onrender.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::CRON_SECRET GitHub secret is not set; skipping scheduled tick."
+            exit 0
+          fi
+          curl -fsS --max-time 60 \
+            -X POST \
+            -H "X-Cron-Secret: ${CRON_SECRET}" \
+            "${BACKEND_URL%/}/internal/cron/tick"

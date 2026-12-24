@@ -360,3 +360,67 @@ def test_scheduled_reports_execution(reports_db, clock):
     detail = _req("GET", f"/admin/reports/archives/{archives[0]['id']}")
     assert detail.status_code == 200
     assert detail.json()["sha256"] == body["archives"][0]["sha256"]
+
+
+# --- Attendance source: graduate option, bulk queries, more than 1,000 students ---------------
+
+from services.reports.data_sources import fetch_report_rows  # noqa: E402
+from tests.fakes.supabase import FakeQuery, FakeSupabase  # noqa: E402
+
+
+def _attendance_rows(db, **filters):
+    _, rows = fetch_report_rows(db, "attendance", None, filters)
+    return {r["full_name"]: r for r in rows}
+
+
+def test_attendance_figures_match_the_student_history(reports_db):
+    rows = _attendance_rows(reports_db)
+    abebe, selam = rows["አበበ ከበደ"], rows["Selam Bekele"]
+    assert (abebe["course_runs_enrolled"], abebe["course_meetings_held"], abebe["course_meetings_attended"]) == (1, 1, 1)
+    assert (abebe["events_held"], abebe["events_attended"], abebe["event_attendance_rate_pct"]) == (1, 1, 100.0)
+    assert (selam["course_meetings_held"], selam["course_meetings_attended"], selam["course_attendance_rate_pct"]) == (1, 0, 0.0)
+
+
+def test_graduates_are_counted_for_past_years_and_optional_otherwise(reports_db):
+    assert "Yonas Alemu" in _attendance_rows(reports_db, ec_year=2018)
+    assert "Yonas Alemu" not in _attendance_rows(reports_db, ec_year=2018, include_graduated=False)
+    assert "Yonas Alemu" not in _attendance_rows(reports_db)
+    assert "Yonas Alemu" in _attendance_rows(reports_db, include_graduated=True)
+
+
+def test_attendance_uses_the_same_few_queries_for_any_number_of_students(reports_db, monkeypatch):
+    calls = []
+    real_table = FakeSupabase.table
+    monkeypatch.setattr(FakeSupabase, "table", lambda self, name: calls.append(name) or real_table(self, name))
+
+    _attendance_rows(reports_db)
+    few = len(calls)
+    reports_db.tables["students"].extend(
+        {"id": f"s-x{i}", "user_id": f"u-x{i}", "role": "student", "account_verified": "active",
+         "first_name": "X", "last_name": str(i), "batch_year": 2017}
+        for i in range(300)
+    )
+    calls.clear()
+    _attendance_rows(reports_db)
+
+    assert len(calls) == few
+
+
+def test_more_than_1000_students_are_all_reported(reports_db, monkeypatch):
+    # PostgREST returns at most 1,000 rows per request; the report must page past it.
+    real_execute = FakeQuery.execute
+
+    def capped(self):
+        resp = real_execute(self)
+        if isinstance(resp.data, list) and len(resp.data) > 1000:
+            resp.data = resp.data[:1000]
+        return resp
+
+    monkeypatch.setattr(FakeQuery, "execute", capped)
+    reports_db.tables["students"].extend(
+        {"id": f"s-y{i:04d}", "user_id": f"u-y{i}", "role": "student", "account_verified": "active",
+         "first_name": "Y", "last_name": f"{i:04d}", "batch_year": 2017}
+        for i in range(1100)
+    )
+
+    assert len(_attendance_rows(reports_db)) == 1100 + 3

@@ -352,7 +352,20 @@ def _determine_upcoming_week(
     return None
 
 
-def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -> CourseCurriculumResponse:
+def _check_curriculum_access(sb, course_id: str, user_id: str | None, user_role: str | None) -> None:
+    if not user_id or user_role in ADMIN_ROLES:
+        return
+    from services.courses import ensure_course_content_access
+
+    ensure_course_content_access(sb, str(course_id), user_id, user_role)
+
+
+def get_offering_curriculum(
+    offering_id: str,
+    *,
+    user_role: str | None = None,
+    user_id: str | None = None,
+) -> CourseCurriculumResponse:
     sb = get_supabase_client()
     offering_resp = (
         sb.table("course_offerings")
@@ -366,6 +379,7 @@ def get_offering_curriculum(offering_id: str, *, user_role: str | None = None) -
         raise HTTPException(status_code=404, detail="course_offering_not_found")
 
     offering = CourseOfferingDetail(**offering_data)
+    _check_curriculum_access(sb, offering.course_id, user_id, user_role)
 
     weeks_resp = (
         sb.table("course_weeks")
@@ -407,10 +421,13 @@ def get_current_session_window(
     offering_id: str,
     *,
     user_role: str | None = None,
+    user_id: str | None = None,
     reference_time: datetime | None = None,
 ) -> CurrentSessionWindowResponse:
     now = reference_time or clock.now()
     offering = _load_offering(offering_id)
+    sb = get_supabase_client()
+    _check_curriculum_access(sb, offering.course_id, user_id, user_role)
 
     tz, meeting_day, meeting_time = _meeting_schedule(offering)
     local_now = now.astimezone(tz)
@@ -478,7 +495,12 @@ def get_current_session_window(
     )
 
 
-def get_week_with_sessions(week_id: str, *, user_role: str | None = None) -> CourseWeekWithSessionsResponse:
+def get_week_with_sessions(
+    week_id: str,
+    *,
+    user_role: str | None = None,
+    user_id: str | None = None,
+) -> CourseWeekWithSessionsResponse:
     sb = get_supabase_client()
     week_resp = (
         sb.table("course_weeks")
@@ -492,6 +514,8 @@ def get_week_with_sessions(week_id: str, *, user_role: str | None = None) -> Cou
         raise HTTPException(status_code=404, detail="course_week_not_found")
 
     week = CourseWeekDetail(**week_data)
+    offering = _load_offering(week.offering_id)
+    _check_curriculum_access(sb, offering.course_id, user_id, user_role)
 
     if not _week_visible_for_role(week, user_role):
         raise HTTPException(status_code=403, detail="week_not_released")

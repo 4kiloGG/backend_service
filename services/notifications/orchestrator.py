@@ -515,6 +515,16 @@ class NotificationOrchestrator:
         per_recipient: Dict[str, Any] = {}
         last_job_id: Optional[str] = None
 
+        if not get_settings().effective_celery_broker:
+            # No broker means no worker (production runs without Celery): Celery would fall back
+            # to an in-memory queue that nothing reads, so send each batch now instead.
+            payload = self._normalize_rendered(serialized_payload)
+            for chunk in self._chunk(recipients, QUEUE_BATCH_SIZE):
+                per_recipient.update(
+                    self.dispatch_batch(payload, list(chunk), normalized_channels, admin_override)
+                )
+            return per_recipient, None
+
         from services.notifications.queues.enqueue import enqueue_notification_batch
 
         for index, chunk in enumerate(self._chunk(recipients, QUEUE_BATCH_SIZE)):

@@ -55,8 +55,60 @@ def list_my_courses(user_id: str) -> MyCoursesResponse:
     return MyCoursesResponse(items=resp.data or [])
 
 
-def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
+def ensure_course_content_access(sb, course_id: str, user_id: str, user_role: str | None) -> None:
+    """Q-c: Restrict course content (recordings, resources, curriculum) to enrolled students and staff."""
+    if user_role in {"admin", "course_manager"}:
+        return
+    student_rows = (
+        sb.table("students")
+        .select("id")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not student_rows:
+        raise HTTPException(status_code=403, detail="not_registered")
+    student_id = student_rows[0]["id"]
+    enroll_rows = (
+        sb.table("course_enrollments")
+        .select("student_id")
+        .eq("course_id", str(course_id))
+        .eq("student_id", str(student_id))
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not enroll_rows:
+        raise HTTPException(status_code=403, detail="not_registered")
+
+
+def _course_id_for_recording(sb, recording_id: str) -> str:
+    rows = (
+        sb.table("course_recordings")
+        .select("id,course_id")
+        .eq("id", recording_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"not_found, recording_id={recording_id}")
+    return str(rows[0]["course_id"])
+
+
+def list_course_recordings(
+    course_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> CourseRecordingsListResponse:
     sb = get_supabase_client()
+    if user_id is not None:
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     try:
         resp = (
             sb.table("course_recordings")
@@ -71,7 +123,17 @@ def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
     if not resp:
         raise HTTPException(status_code=404, detail=f"not_found, course_id={course_id}")
     return CourseRecordingsListResponse(items=resp.data or [])
-def list_course_resources(course_id: str) -> CourseResourcesListResponse:
+
+
+def list_course_resources(
+    course_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> CourseResourcesListResponse:
+    if user_id is not None:
+        sb = get_supabase_client()
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     items = list_course_resources_for_course(course_id)
     return CourseResourcesListResponse(items=items)
 
@@ -111,9 +173,15 @@ def list_recording_comments(
     recording_id: str,
     parent_id: Optional[str] = None,
     cursor: Optional[str] = None,
-    limit: int = 10
+    limit: int = 10,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
 ) -> RecordingCommentsListResponse:
     sb = get_supabase_client()
+    if user_id is not None:
+        course_id = _course_id_for_recording(sb, recording_id)
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     # Build base query
     q = sb.table("recording_comments").select("id,recording_id,student_id,body,sentiment,created_at,parent_id").eq("recording_id", recording_id)
     if parent_id is None:
@@ -157,8 +225,16 @@ def list_recording_comments(
     return RecordingCommentsListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 
-def create_recording_comment(recording_id: str, user_id: str, payload: CreateRecordingCommentRequest) -> CreateRecordingCommentResponse:
+def create_recording_comment(
+    recording_id: str,
+    user_id: str,
+    payload: CreateRecordingCommentRequest,
+    *,
+    user_role: Optional[str] = None,
+) -> CreateRecordingCommentResponse:
     sb = get_supabase_client()
+    course_id = _course_id_for_recording(sb, recording_id)
+    ensure_course_content_access(sb, course_id, user_id, user_role)
     student_id = get_student_id_by_userid(user_id)
     insert_payload = {
         "recording_id": recording_id,
@@ -182,8 +258,16 @@ def create_recording_comment(recording_id: str, user_id: str, payload: CreateRec
     return CreateRecordingCommentResponse(comment=rec)
 
 
-def get_course_resource(resource_id: str) -> ResourceDetailResponse:
+def get_course_resource(
+    resource_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> ResourceDetailResponse:
     resource = get_course_resource_by_id(resource_id)
+    if user_id is not None:
+        sb = get_supabase_client()
+        ensure_course_content_access(sb, str(resource.course_id), user_id, user_role)
     return ResourceDetailResponse(resource=resource)
 
 
@@ -279,7 +363,12 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
     )
 
 
-def get_recording(recording_id: str) -> RecordingDetailResponse:
+def get_recording(
+    recording_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> RecordingDetailResponse:
     sb = get_supabase_client()
     try:
         data = sb.table("course_recordings").select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at").eq("id", recording_id).single().execute().data
@@ -287,6 +376,8 @@ def get_recording(recording_id: str) -> RecordingDetailResponse:
         data = None
     if not data:
         raise HTTPException(status_code=404, detail=f"not_found, recording_id={recording_id}")
+    if user_id is not None:
+        ensure_course_content_access(sb, str(data["course_id"]), user_id, user_role)
     return RecordingDetailResponse(recording=data)
 
 

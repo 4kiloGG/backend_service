@@ -34,10 +34,18 @@ from schemas.graduation import (
 )
 from security.authz import invalidate_user_cache
 from services.attendance_history import my_attendance
-from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
+from utils.ethiopian_calendar import (
+    ethiopian_to_gregorian,
+    ethiopian_year,
+    student_batch_year,
+    student_year_of_study,
+)
 
 DEFAULT_PROGRAM_LENGTH_YEARS = 5
 _PROGRAM_LENGTH_KEY = "program_length_years"
+_LAST_AUTO_GRADUATION_KEY = "last_auto_graduation_ec_year"
+# Automatic graduation runs from the last day of Sene (month 10, day 30), the end of the year.
+AUTO_GRADUATION_MONTH, AUTO_GRADUATION_DAY = 10, 30
 
 
 def _full_name(student: Dict[str, Any]) -> Optional[str]:
@@ -122,15 +130,23 @@ def list_eligible_for_graduation(
     sb = get_supabase_client()
     target_ec = ec_year or ethiopian_year(clock.now().date())
     program_length = get_program_length_years(sb)
-    rows = (
-        sb.table("students")
-        .select("id,member_id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
-        .eq("role", "student")
-        .eq("account_verified", "active")
-        .execute()
-        .data
-        or []
-    )
+    rows: List[Dict[str, Any]] = []
+    page_size = 1000
+    while True:
+        page = (
+            sb.table("students")
+            .select("id,member_id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
+            .eq("role", "student")
+            .eq("account_verified", "active")
+            .order("id")
+            .range(len(rows), len(rows) + page_size - 1)
+            .execute()
+            .data
+            or []
+        )
+        rows.extend(page)
+        if len(page) < page_size:
+            break
 
     items: List[GraduationCandidate] = []
     for row in rows:
@@ -224,6 +240,33 @@ def run_graduation(admin_user_id: str, payload: GraduationRunRequest) -> Graduat
         graduated_student_ids=graduated_ids,
         skipped_student_ids=skipped_ids,
     )
+
+
+def graduate_if_due() -> Dict[str, Any]:
+    """Yearly automatic graduation, called by the GitHub Actions cron.
+
+    Runs once per E.C. year, on or after Sene 30. Later calls that year do nothing,
+    so the cron can retry on several days in case one run is missed.
+    """
+    sb = get_supabase_client()
+    today = clock.now().date()
+    ec_year = ethiopian_year(today)
+    due_on = ethiopian_to_gregorian(ec_year, AUTO_GRADUATION_MONTH, AUTO_GRADUATION_DAY)
+    if today < due_on:
+        return {"status": "not_due", "ec_year": ec_year, "due_on": due_on.isoformat()}
+    done = (
+        sb.table("fellowship_settings").select("value").eq("key", _LAST_AUTO_GRADUATION_KEY)
+        .limit(1).execute().data
+        or []
+    )
+    if done and str(done[0].get("value")) == str(ec_year):
+        return {"status": "already_done", "ec_year": ec_year}
+    result = run_graduation("", GraduationRunRequest(ec_year=ec_year))
+    sb.table("fellowship_settings").upsert(
+        {"key": _LAST_AUTO_GRADUATION_KEY, "value": ec_year, "updated_at": clock.now().isoformat()},
+        on_conflict="key",
+    ).execute()
+    return {"status": "graduated", "ec_year": ec_year, "graduated_count": result.graduated_count}
 
 
 def graduate_student(student_id: str, ec_year: Optional[int] = None) -> StudentGraduationResponse:

@@ -31,6 +31,8 @@ from routers.repeat_requests.router import router as repeat_requests_router
 from routers.graduation.router import router as graduation_router
 from routers.semesters.router import router as semesters_router
 from routers.reports.router import router as reports_router
+from routers.internal.cron_router import router as cron_router
+from routers.telegram_router import router as telegram_router
 from core.supabase.client import is_service_role_key_configured
 
 from middleware.audit import AuditLogMiddleware
@@ -200,6 +202,8 @@ def health():
 
 @app.get("/metrics", tags=["System"], include_in_schema=False)
 def metrics():
+    if get_settings().environment.strip().lower() == "production":
+        raise HTTPException(status_code=404, detail="Not found")
     data, content_type = prometheus_metrics()
     return PlainTextResponse(data, media_type=content_type)
 
@@ -226,6 +230,8 @@ app.include_router(repeat_requests_router)
 app.include_router(graduation_router)
 app.include_router(semesters_router)
 app.include_router(reports_router)
+app.include_router(cron_router)
+app.include_router(telegram_router)
 
 # Log a quick diagnostic on startup about service role key presence (without exposing secrets)
 try:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 
 MIN_YEAR_OF_STUDY = 1
@@ -29,6 +29,17 @@ def ethiopian_year(day: date) -> int:
     if (day.month, day.day) >= (9, new_year_day):
         return day.year - 7
     return day.year - 8
+
+
+def ethiopian_to_gregorian(ec_year: int, month: int, day: int) -> date:
+    """Gregorian date of an Ethiopian date (months 1-12 have 30 days, 13 = Pagume).
+
+    Meskerem 1 of E.C. year ``ec_year`` is 11 September of Gregorian ``ec_year + 7``,
+    or 12 September when the following Gregorian year is a leap year.
+    """
+    gregorian_year = ec_year + 7
+    new_year = date(gregorian_year, 9, 12 if _is_gregorian_leap(gregorian_year + 1) else 11)
+    return new_year + timedelta(days=(month - 1) * 30 + (day - 1))
 
 
 def normalize_year_of_study(value: Any) -> Optional[int]:

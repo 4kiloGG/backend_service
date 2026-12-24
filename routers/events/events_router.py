@@ -9,6 +9,7 @@ from services.events import (
     list_event_types,
     list_events,
     list_upcoming_events,
+    send_due_event_reminders,
     update_event,
     update_event_type,
 )
@@ -17,6 +18,7 @@ from schemas.event import (
     EventAttendeesResponse,
     EventCreate,
     EventListResponse,
+    EventRemindersRunResponse,
     EventType,
     EventTypeCreate,
     EventTypeListResponse,
@@ -93,6 +95,16 @@ def upcoming_route(
         cursor=cursor,
         user_id=user.user_id if user else None,
     )
+
+
+@router.post(
+    "/reminders/run",
+    response_model=EventRemindersRunResponse,
+    dependencies=[Depends(require_role("admin"))],
+    summary="Dispatch due scheduled event reminders",
+)
+def run_event_reminders_route():
+    return send_due_event_reminders()
 
 
 @router.get(

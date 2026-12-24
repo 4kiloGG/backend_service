@@ -47,11 +47,11 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 
 ## Next
 
-1. **Open task issues**: mobile_app#14 (T8, mobile repo, PR into `dev`). PR #21 (Abinet, refresh status codes) still conflicts with `dev-main`.
-2. **Live-only tests**: 5 family allocation tests still carry `@pytest.mark.live_supabase`; convert them to the fake or to `tests/local_stack/`, then drop the marker.
-3. **Batch on the student (Q25)**: `students.batch_year` exists but is empty; fill it (backfill + profile/sign-up + admin confirm), add `joined_on` and batch history.
-4. Open review items: `.scratch/backend-change-report/review-2026-12-20.md` (R3 and four questions; R11 and R13 done in T5, R12 in T3). The ticket 03 refresh item waits on PR #21.
-5. Proposals waiting on the team lead (recorded under Decided as "wait for proposal approval": don't build until the manager approves the proposal doc): repeat-year requests, graduation, course catalogue per batch, attendance analytics, reporting, family change requests.
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000009` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
+3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
+4. **Unreviewed**: PR #45 (Q25–Q36, ~9,800 lines) was merged without review; review graduation, member IDs, reports and the 2026-12-24 migrations before `dev-main` goes to `main`. Other sources that still read whole tables: `services/attendance_analytics.py` (admin overview).
+5. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
 
@@ -62,6 +62,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
 - Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
+- Big reads must page past PostgREST's 1,000-row cap: `_read_all` in `services/reports/data_sources.py` (fresh query per page, ordered by `id`); the fake supports `.range()`.
+- No Celery worker runs in production: scheduled work goes through `/internal/cron/*` (GitHub Actions + `CRON_SECRET`), and queued notifications send inline when no broker is set.
 - `Closes #N` does not auto-close issues for PRs into `dev-main` (the default branch is `main`): close each issue by hand after merging.
 - The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).
 - CI uses placeholder settings (`SUPABASE_URL=http://127.0.0.1:9`); a test that needs a real Supabase must use `tests/local_stack/` or carry `live_supabase`.
