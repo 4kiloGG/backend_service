@@ -287,3 +287,55 @@ def test_students_list_filters_by_batch_year(fake_db, login, clock):
     assert items[0]["batch_year"] == 2016
     assert items[0]["joined_on"] == "2023-09-12"
     assert items[0]["year_of_study"] == 4
+
+
+def test_registration_refuses_a_batch_older_than_the_program(monkeypatch, clock):
+    clock.set(datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc))  # E.C. 2019: Years 1-5 are Batches 2019-2015
+    db = FakeSupabase({"students": []})
+    svc = _reg_service(monkeypatch, db)
+    oldest = StudentRegistrationRequest(first_name="A", last_name="B", email="d@aau.edu.et", password="Password#1", batch_year=2015)
+    too_old = StudentRegistrationRequest(first_name="A", last_name="B", email="e@aau.edu.et", password="Password#1", batch_year=2014)
+
+    svc.register_student(oldest)
+    with pytest.raises(ValueError, match="batch_year_too_old"):
+        svc.register_student(too_old)
+
+    assert [r["batch_year"] for r in db.tables["students"]] == [2015]
+
+
+def test_admin_created_student_may_have_an_older_batch(monkeypatch, clock):
+    clock.set(datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc))
+    db = FakeSupabase({"students": []})
+    svc = _reg_service(monkeypatch, db)
+    monkeypatch.setattr(reg_module, "ensure_member_id", lambda *a, **k: None)
+    db.auth = SimpleNamespace(admin=SimpleNamespace(create_user=lambda _p: {"user": {"id": "u-adm"}}))
+    svc.supabase = db
+
+    from schemas.registration.student import AdminStudentCreateRequest
+
+    svc.admin_create_student(AdminStudentCreateRequest(first_name="A", last_name="B", email="x@gmail.com", password="Password#1", batch_year=2010))
+
+    assert db.tables["students"][0]["batch_year"] == 2010
+
+
+def test_profile_batch_selection_only_offers_the_program_years(monkeypatch, fake_db, clock):
+    clock.set(datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc))  # E.C. 2019
+    db = fake_db("services.batch", tables={
+        "students": [{"id": "stu-3", "user_id": "u-3", "batch_year": None, "joined_on": None,
+                      "account_verified": "active", "role": "student"}],
+        "student_batch_history": [],
+        "fellowship_settings": [],
+    })
+    svc = ProfileService()
+    svc.supabase = db
+    monkeypatch.setattr(profile_router_module, "service", svc)
+    monkeypatch.setattr(profile_router_module, "extract_user_id", lambda _t: "u-3")
+    client = TestClient(app)
+
+    too_old = client.patch("/profile/me", headers={"Authorization": "Bearer tok"}, json={"batch_year": 2000})
+    oldest = client.patch("/profile/me", headers={"Authorization": "Bearer tok"}, json={"batch_year": 2015})
+
+    assert too_old.status_code == 400
+    assert too_old.json()["error"]["message"] == "batch_year_too_old"
+    assert oldest.status_code == 200, oldest.text
+    assert db.tables["students"][0]["batch_year"] == 2015

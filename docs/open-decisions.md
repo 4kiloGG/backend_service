@@ -64,6 +64,8 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | 2026-12-24 | Attendance report and graduates | `include_graduated` filter: defaults to yes for a past E.C. year and no for the current year or all years. |
 | 2026-12-24 | Telegram delivery | Students link Telegram in the app: a one-time `t.me/<bot>?start=<code>` link (15 minutes), the bot webhook stores the chat id. Unlinked students get no Telegram messages. |
 | 2026-12-24 | Notifications without Celery | When no broker is configured, deliveries over 100 recipients are sent inline in batches instead of being queued to nothing. |
+| 2026-12-24 | Moving a family leader | A father or mother may still move or leave; the admin is warned (`warnings: ["family_left_without_father"]` or `_mother`) on the waiting request and in the approval reply when no other leader of that role stays. Not refused. |
+| 2026-12-24 | Self-chosen batch | A student choosing their own batch (sign-up or profile) may pick only the years still in the program: current E.C. year back to program length − 1 (2015–2019 in E.C. 2019 with 5 years). Older gives 400 `batch_year_too_old`. Admins may set any batch. |
 | 2026-12-20 | Same-week check-ins | One record per student per run per week number; a second check-in that week (any offering) returns the existing record. See ADR-0001 revision. |
 | 2026-12-20 | Test seams for the spec | (1) HTTP routes + in-memory fake + overridden user; (2) HTTP routes with the real token check, only token decoding stubbed (account status); (3) triggers and migrations against the local Supabase stack. Time via a patched clock. |
 | 2026-12-20 | Branches | All PRs target `dev-main`; current work lives on `core-architecture`; `main` protected until `dev-main` is verified. |

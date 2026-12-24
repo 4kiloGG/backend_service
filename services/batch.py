@@ -28,6 +28,22 @@ def validate_batch_year(batch_year: int) -> int:
     return batch_year
 
 
+def validate_self_selected_batch(batch_year: int, sb=None) -> int:
+    """A student picks their own batch only from the years still in the program.
+
+    With the default 5-year program in E.C. 2019 that is Batches 2015 to 2019. Admins may set any
+    batch (validate_batch_year); an older one would make the student due for graduation at once.
+    """
+    from services.graduation import get_program_length_years  # graduation imports this module's neighbours
+
+    current_ec = ethiopian_year(clock.now().date())
+    if batch_year > current_ec:
+        raise ValueError("batch_year_in_future")
+    if batch_year < current_ec - get_program_length_years(sb) + 1:
+        raise ValueError("batch_year_too_old")
+    return batch_year
+
+
 def record_batch_change(
     sb,
     *,

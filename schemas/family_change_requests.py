@@ -35,6 +35,11 @@ class FamilyChangeRequestItem(BaseModel):
     decided_by: Optional[str] = None
     decided_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
+    current_family_role: Optional[str] = Field(None, description="The student's role in their current family while the request waits")
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="e.g. family_left_without_father: approving leaves the current family without that leader",
+    )
 
 
 class FamilyChangeRequestListResponse(BaseModel):

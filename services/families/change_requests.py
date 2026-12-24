@@ -7,6 +7,7 @@ one immediately — or rejects with a note. No campus field.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -14,12 +15,16 @@ from postgrest.exceptions import APIError
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.family_change_requests import (
     CreateFamilyChangeRequestPayload,
     DecideFamilyChangeRequestPayload,
     FamilyChangeRequestItem,
     FamilyChangeRequestListResponse,
 )
+from services.families.leader_gap import leader_gap_warnings
+
+logger = logging.getLogger(__name__)
 
 REQUEST_COLUMNS = (
     "id,student_id,current_family_id,assigned_family_id,reason,status,"
@@ -49,7 +54,21 @@ def _get_student_by_user_id(sb, user_id: str) -> Dict[str, Any]:
     return rows[0]
 
 
-def _enrich_items(sb, rows: List[Dict[str, Any]]) -> List[FamilyChangeRequestItem]:
+def _current_memberships(sb, student_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    rows = read_all_in(
+        lambda: sb.table("family_members").select("id,family_id,student_id,role,left_at").is_("left_at", None),
+        "student_id",
+        student_ids,
+    )
+    return {str(m["student_id"]): m for m in rows}
+
+
+def _enrich_items(
+    sb,
+    rows: List[Dict[str, Any]],
+    decided_warnings: Optional[Dict[str, List[str]]] = None,
+) -> List[FamilyChangeRequestItem]:
+    """decided_warnings carries the warnings worked out just before an approval moved the student."""
     if not rows:
         return []
     student_ids = list({str(r["student_id"]) for r in rows if r.get("student_id")})
@@ -71,9 +90,15 @@ def _enrich_items(sb, rows: List[Dict[str, Any]]) -> List[FamilyChangeRequestIte
         for f in sb.table("families").select("id,code,name").in_("id", family_ids).execute().data or []:
             families[str(f["id"])] = f
 
+    pending_ids = [str(r["student_id"]) for r in rows if r.get("status") == "pending" and r.get("student_id")]
+    memberships = _current_memberships(sb, pending_ids) if pending_ids else {}
+    gaps = leader_gap_warnings(sb, memberships.values()) if memberships else {}
+
     items: List[FamilyChangeRequestItem] = []
     for row in rows:
         stu = students.get(str(row.get("student_id")))
+        mem = memberships.get(str(row.get("student_id"))) if row.get("status") == "pending" else None
+        warnings = (decided_warnings or {}).get(str(row["id"])) or (gaps.get(str(mem["id"]), []) if mem else [])
         cur_fam = families.get(str(row.get("current_family_id"))) if row.get("current_family_id") else None
         asg_fam = families.get(str(row.get("assigned_family_id"))) if row.get("assigned_family_id") else None
         items.append(
@@ -94,6 +119,8 @@ def _enrich_items(sb, rows: List[Dict[str, Any]]) -> List[FamilyChangeRequestIte
                 decided_by=row.get("decided_by"),
                 decided_at=row.get("decided_at"),
                 created_at=row.get("created_at"),
+                current_family_role=mem.get("role") if mem else None,
+                warnings=warnings,
             )
         )
     return items
@@ -280,7 +307,7 @@ def decide_family_change_request(
     student_id = req["student_id"]
     active_mems = (
         sb.table("family_members")
-        .select("id,family_id")
+        .select("id,family_id,student_id,role,left_at")
         .eq("student_id", student_id)
         .is_("left_at", None)
         .execute()
@@ -289,6 +316,11 @@ def decide_family_change_request(
     )
     if any(str(m.get("family_id")) == str(payload.assigned_family_id) for m in active_mems):
         raise HTTPException(status_code=400, detail="already_in_target_family")
+
+    gaps = leader_gap_warnings(sb, active_mems)
+    move_warnings = [w for m in active_mems for w in gaps.get(str(m["id"]), [])]
+    if move_warnings:
+        logger.warning("family change request %s leaves a family without a leader: %s", request_id, move_warnings)
 
     if active_mems:
         sb.table("family_members").update({"left_at": now_iso}).eq("student_id", student_id).is_("left_at", None).execute()
@@ -323,4 +355,4 @@ def decide_family_change_request(
         "assigned_family_id": payload.assigned_family_id,
         "decision_note": note,
     }
-    return _enrich_items(sb, [updated])[0]
+    return _enrich_items(sb, [updated], decided_warnings={str(updated["id"]): move_warnings})[0]
