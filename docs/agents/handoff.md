@@ -49,15 +49,15 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #47 | — | Review of #45: `next_member_id` no longer callable with the anon key (migration `20261224000010`); repeat approval refuses a stale batch (`batch_changed_since_request`); analytics, dispatch and graduation reads page past 1,000 rows (`core/supabase/paging.py`) |
 | #48 | — | Admin warned when a father or mother leaves a family with no other leader of that role (`services/families/leader_gap.py`; `warnings` on change and leave requests); self-chosen batch limited to the program years (`validate_self_selected_batch`, `batch_year_too_old`) |
 | #49 | — | Approving a family change request is one transaction (`approve_family_change_request`, migration `20261224000011`): a failure leaves the student in their old family with the request still pending; a request two admins approve at once is moved once (409 `family_change_request_already_decided`). The fake database now runs `rpc` calls (`tests/fakes/db_functions.py`) |
+| #51 | — | Course invitations by Telegram go out after the admin's reply (FastAPI background task), about 25 a second in parallel, waiting out Telegram's 429s. Each invitation saves `telegram_status` (`queued`/`sent`/`failed`/`skipped`), `telegram_error` and `telegram_sent_at` (migration `20261224000012`); the run's invitation list returns `telegram_counts` and now pages past 1,000 rows |
 
 ## Next
 
-1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000011` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000012` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
 3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
-4. **Waiting on the user (from the #45 review)**: Telegram invitations send one at a time.
-5. **Mobile**: show request `warnings` to the admin before approving (`family_left_without_father` / `_mother`), and offer only the program years in the batch picker (`batch_year_too_old` otherwise).
-6. Open review item R3 (login rate limits on the hosted project).
+4. **Mobile**: show each invitation's `telegram_status` and the run's `telegram_counts` to staff; show request `warnings` to the admin before approving (`family_left_without_father` / `_mother`), and offer only the program years in the batch picker (`batch_year_too_old` otherwise).
+5. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
 

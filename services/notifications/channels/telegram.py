@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -31,55 +34,96 @@ def normalize_telegram_username(value: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+# Telegram lets a bot send about 30 messages a second; stay under it.
+MESSAGES_PER_SECOND = 25
+PARALLEL_SENDS = 10
+MAX_ATTEMPTS = 3
+
+_sleep = time.sleep
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(timeout=10.0)
+
+
+class _Pacer:
+    """Hands out send times at most ``rate`` per second, shared by every sending thread."""
+
+    def __init__(self, rate: float):
+        self._gap = 1.0 / rate
+        self._next = time.monotonic()
+        self._lock = threading.Lock()
+
+    def wait_turn(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next)
+            self._next = slot + self._gap
+        if slot > now:
+            _sleep(slot - now)
+
+
+def _retry_after(resp: httpx.Response) -> float:
+    try:
+        return float(resp.json().get("parameters", {}).get("retry_after", 1))
+    except Exception:
+        return 1.0
+
+
+def _send_one(client: httpx.Client, pacer: _Pacer, url: str, chat_id: str, text: str) -> Dict[str, Any]:
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        pacer.wait_turn()
+        resp = client.post(url, json={"chat_id": chat_id, "text": text})
+        if 200 <= resp.status_code < 300:
+            return {"success": True}
+        if resp.status_code == 429 and attempt < MAX_ATTEMPTS:
+            _sleep(_retry_after(resp))
+            continue
+        return {"success": False, "error": f"telegram_http_{resp.status_code}"}
+    return {"success": False, "error": "telegram_http_429"}
+
+
 def send_telegram_messages(
     recipients: List[Dict[str, Any]],
     text: str,
 ) -> Dict[str, Dict[str, Any]]:
-    """Send a Telegram message to each linked recipient; gracefully skip when unconfigured."""
+    """Send a Telegram message to each linked recipient, several at a time under the rate limit.
+
+    Returns a result per user id: ``{"success": True}``, a failure with ``error``, or a skip
+    with ``reason`` (no bot configured, or the student hasn't linked Telegram).
+    """
     results: Dict[str, Dict[str, Any]] = {}
-    if not recipients:
-        return results
-
     token = get_settings().telegram_bot_token
-    if not token:
-        for rec in recipients:
-            uid = str(rec.get("user_id") or rec.get("id") or "")
-            if uid:
-                results[uid] = {
-                    "success": False,
-                    "skipped": True,
-                    "reason": "telegram_not_configured",
-                }
-        return results
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    to_send: List[Dict[str, Any]] = []
     for rec in recipients:
         uid = str(rec.get("user_id") or rec.get("id") or "")
         if not uid:
             continue
-        chat_id = rec.get("telegram_chat_id")
-        if not chat_id:
+        if not token:
+            results[uid] = {"success": False, "skipped": True, "reason": "telegram_not_configured"}
+        elif not rec.get("telegram_chat_id"):
             results[uid] = {
                 "success": False,
                 "skipped": True,
                 "reason": "telegram_chat_not_linked",
                 "telegram_username": rec.get("telegram_username"),
             }
-            continue
+        else:
+            to_send.append({"uid": uid, "chat_id": str(rec["telegram_chat_id"])})
+    if not to_send:
+        return results
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    pacer = _Pacer(MESSAGES_PER_SECOND)
+
+    def deliver(item: Dict[str, str]) -> Dict[str, Any]:
         try:
-            resp = httpx.post(
-                url,
-                json={"chat_id": str(chat_id), "text": text},
-                timeout=10.0,
-            )
-            if 200 <= resp.status_code < 300:
-                results[uid] = {"success": True}
-            else:
-                results[uid] = {
-                    "success": False,
-                    "error": f"telegram_http_{resp.status_code}",
-                }
+            return _send_one(client, pacer, url, item["chat_id"], text)
         except Exception as exc:
-            logger.warning("telegram delivery failed for %s: %s", uid, exc)
-            results[uid] = {"success": False, "error": str(exc)}
+            logger.warning("telegram delivery failed for %s: %s", item["uid"], exc)
+            return {"success": False, "error": str(exc)}
+
+    with _client() as client, ThreadPoolExecutor(max_workers=PARALLEL_SENDS) as pool:
+        for item, outcome in zip(to_send, pool.map(deliver, to_send)):
+            results[item["uid"]] = outcome
     return results

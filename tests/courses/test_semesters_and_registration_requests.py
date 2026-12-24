@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 import routers.profile.router as profile_router_module
@@ -235,9 +237,11 @@ def test_dispatch_modes_notifications_and_accept_decline(q29_db, login, monkeypa
         lambda: SimpleNamespace(telegram_bot_token="bot-tok"),
     )
     monkeypatch.setattr(
-        telegram_module.httpx,
-        "post",
-        lambda url, json, timeout: (tg_sent.append(json), SimpleNamespace(status_code=200))[1],
+        telegram_module,
+        "_client",
+        lambda: httpx.Client(transport=httpx.MockTransport(
+            lambda request: (tg_sent.append(json.loads(request.content)), httpx.Response(200, json={"ok": True}))[1]
+        )),
     )
 
     disp = admin.post(
@@ -246,7 +250,7 @@ def test_dispatch_modes_notifications_and_accept_decline(q29_db, login, monkeypa
     )
     assert disp.status_code == 200, disp.text
     assert disp.json()["invited_count"] == 2
-    assert disp.json()["channel_summary"]["telegram"] == {"sent": 1, "skipped": 1, "failed": 0}
+    assert disp.json()["channel_summary"]["telegram"] == {"queued": 2}
     assert len(delivered) == 1
     assert set(delivered[0].recipients) == {"u-2016-a", "u-2016-b"}
     assert tg_sent == [{"chat_id": "1001", "text": tg_sent[0]["text"]}]
