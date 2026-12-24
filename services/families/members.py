@@ -74,9 +74,11 @@ def assign_new_student(req: AssignNewStudentRequest) -> AssignNewStudentResponse
     Ties go to the family with fewest members from the student's department.
     """
     sb = get_supabase_client()
-    stu_rows = sb.table("students").select("id,department").eq("id", req.student_id).limit(1).execute().data or []
+    stu_rows = sb.table("students").select("id,department,account_verified").eq("id", req.student_id).limit(1).execute().data or []
     if not stu_rows:
         raise HTTPException(status_code=404, detail="student not found")
+    if stu_rows[0].get("account_verified") == "graduated":
+        raise HTTPException(status_code=409, detail="student_graduated")
     current = sb.table("family_members").select("id").eq("student_id", req.student_id).is_("left_at", None).limit(1).execute().data
     if current:
         raise HTTPException(status_code=409, detail="already_in_family")

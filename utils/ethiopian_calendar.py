@@ -69,3 +69,11 @@ def student_batch_year(student: dict, current_ec_year: int) -> Optional[int]:
     if year is None:
         return None
     return current_ec_year - year + 1
+
+
+def student_year_of_study(student: dict, current_ec_year: int) -> Optional[int]:
+    """Computed year of study (current E.C. year - batch_year + 1), or None when unknown."""
+    batch = student_batch_year(student, current_ec_year)
+    if batch is None:
+        return None
+    return year_of_study(batch, current_ec_year)

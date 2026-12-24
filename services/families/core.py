@@ -66,14 +66,27 @@ def get_family_for_user(user_id: str) -> Dict[str, Any]:
     if not stu_resp.data:
         raise HTTPException(status_code=404, detail="student profile not found")
     student_id = stu_resp.data["id"]
-    mem_resp = sb.table("family_members").select("family_id,role").eq("student_id", student_id).limit(1).execute()
+    mem_resp = (
+        sb.table("family_members")
+        .select("family_id,role")
+        .eq("student_id", student_id)
+        .is_("left_at", None)
+        .limit(1)
+        .execute()
+    )
     if not mem_resp.data:
         return {"family": None}
     family_id = mem_resp.data[0]["family_id"]
     fam_resp = sb.table("families").select("id,code,name,created_at,active,apostle_id").eq("id", family_id).single().execute()
     if not fam_resp.data:
         return {"family": None}
-    members_resp = sb.table("family_members").select("id,family_id,student_id,role,joined_at,left_at,assignment_source").eq("family_id", family_id).execute()
+    members_resp = (
+        sb.table("family_members")
+        .select("id,family_id,student_id,role,joined_at,left_at,assignment_source")
+        .eq("family_id", family_id)
+        .is_("left_at", None)
+        .execute()
+    )
     members = members_resp.data or []
     # Enrich with student names
     ids = list({m["student_id"] for m in members})

@@ -27,6 +27,10 @@ from routers.resources.resources_router import router as resources_router
 from routers.notifications.notifications_router import router as notifications_router
 from routers.push.push_router import router as push_router
 from routers.preferences.preferences_router import router as preferences_router
+from routers.repeat_requests.router import router as repeat_requests_router
+from routers.graduation.router import router as graduation_router
+from routers.semesters.router import router as semesters_router
+from routers.reports.router import router as reports_router
 from core.supabase.client import is_service_role_key_configured
 
 from middleware.audit import AuditLogMiddleware
@@ -218,6 +222,10 @@ app.include_router(resources_router)
 app.include_router(notifications_router)
 app.include_router(push_router)
 app.include_router(preferences_router)
+app.include_router(repeat_requests_router)
+app.include_router(graduation_router)
+app.include_router(semesters_router)
+app.include_router(reports_router)
 
 # Log a quick diagnostic on startup about service role key presence (without exposing secrets)
 try:

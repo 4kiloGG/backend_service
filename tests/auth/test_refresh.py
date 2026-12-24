@@ -167,3 +167,20 @@ def test_refresh_db_failure_returns_503(monkeypatch):
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "503"
     assert r.json()["error"]["message"] == "Unable to verify account status."
+
+
+def test_refresh_graduated_account_allowed_read_only(monkeypatch):
+    _stub_refresh_session(monkeypatch, response=_session_response(metadata_role="student"))
+    monkeypatch.setattr(
+        auth_router_module.service,
+        "supabase",
+        FakeSupabase({"students": [_student_row(account_verified="graduated", role="student", batch_year=2014)]}),
+    )
+
+    r = client.post("/auth/refresh", json={"refresh_token": "R1"})
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["account_status"] == "graduated"
+    assert body["role"] == "student"
+    assert body["profile_complete"] is True

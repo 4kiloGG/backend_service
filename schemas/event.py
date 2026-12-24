@@ -34,10 +34,41 @@ def stored_event_times(row: dict) -> tuple[datetime, datetime, datetime, datetim
     return starts_at, ends_at, qr_opens_at, qr_closes_at
 
 
+class EventType(BaseModel):
+    id: str
+    slug: str
+    name: str
+    description: Optional[str] = None
+    active: bool = True
+    sort_order: int = 0
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class EventTypeCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    slug: Optional[str] = Field(default=None, max_length=80)
+    description: Optional[str] = Field(default=None, max_length=300)
+    sort_order: int = 0
+
+
+class EventTypeUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    description: Optional[str] = Field(default=None, max_length=300)
+    active: Optional[bool] = None
+    sort_order: Optional[int] = None
+
+
+class EventTypeListResponse(BaseModel):
+    items: List[EventType]
+
+
 class Event(BaseModel):
     id: str   
     title: str
     description: Optional[str]
+    event_type_id: Optional[str] = None
+    event_type_name: Optional[str] = None
     starts_at: datetime
     ends_at: Optional[datetime]
     qr_opens_at: Optional[datetime] = Field(default=None, description="When the event QR starts being accepted")
@@ -70,6 +101,7 @@ class EventAttendeesResponse(BaseModel):
 class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     description: Optional[str] = Field(default=None, description="Optional markdown description")
+    event_type_id: Optional[str] = None
     starts_at: datetime
     ends_at: datetime
     qr_opens_at: Optional[datetime] = Field(default=None, description="Default: 12 hours before the start")
@@ -102,6 +134,7 @@ class EventCreate(BaseModel):
 class EventUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
+    event_type_id: Optional[str] = None
     starts_at: Optional[datetime] = None
     ends_at: Optional[datetime] = None
     qr_opens_at: Optional[datetime] = None

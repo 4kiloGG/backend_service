@@ -2,11 +2,17 @@
 
 import logging
 
+from datetime import date
+
+from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.registration.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
+from utils.ethiopian_calendar import ethiopian_year, student_year_of_study
+from services.batch import record_batch_change, validate_batch_year
+from services.member_id import ensure_member_id
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
 from fastapi import HTTPException
@@ -25,20 +31,58 @@ class AdminApprove:
         """Fetch all users with pending account status."""
         resp = (
             self.supabase.table("students")
-            .select("id,user_id,first_name,last_name,email,phone,department,academic_year,created_at")
+            .select("id,user_id,first_name,last_name,email,phone,department,academic_year,batch_year,joined_on,created_at")
             .eq("account_verified", AccountStatus.PENDING.value)
             .execute()
         )
         if hasattr(resp, "error") and resp.error:
             raise ValueError(f"Failed to fetch pending users: {resp.error}")
-        return resp.data or []
+        current_ec = ethiopian_year(clock.now().date())
+        rows = resp.data or []
+        return [
+            {**row, "year_of_study": student_year_of_study(row, current_ec)}
+            for row in rows
+        ]
 
-    def approve_user(self, user_id: str, admin_id: str) -> Dict[str, Any]:
-        """Approve a user account and send notification email."""
-        # Update status to active
+    def approve_user(
+        self,
+        user_id: str,
+        admin_id: str,
+        batch_year: Optional[int] = None,
+        joined_on: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        """Approve a user account, confirm batch/joined date, and send notification email."""
+        if batch_year is not None:
+            validate_batch_year(batch_year)
+
+        existing_resp = (
+            self.supabase.table("students")
+            .select("id,user_id,first_name,email,batch_year,joined_on")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        existing_rows = existing_resp.data or []
+        if not existing_rows:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        existing = existing_rows[0]
+
+        confirmed_batch = batch_year if batch_year is not None else existing.get("batch_year")
+        confirmed_joined_on = (
+            joined_on.isoformat()
+            if joined_on is not None
+            else (existing.get("joined_on") or clock.now().date().isoformat())
+        )
+        updates: Dict[str, Any] = {
+            "account_verified": AccountStatus.ACTIVE.value,
+            "joined_on": confirmed_joined_on,
+        }
+        if confirmed_batch is not None:
+            updates["batch_year"] = confirmed_batch
+
         update_resp = (
             self.supabase.table("students")
-            .update({"account_verified": AccountStatus.ACTIVE.value})
+            .update(updates)
             .eq("user_id", user_id)
             .execute()
         )
@@ -47,6 +91,20 @@ class AdminApprove:
         if not update_resp.data:
             raise HTTPException(status_code=404, detail="user_not_found")
         invalidate_user_cache(user_id)
+
+        member_id: Optional[str] = None
+        if confirmed_batch is not None and existing.get("id"):
+            previous_batch = existing.get("batch_year")
+            record_batch_change(
+                self.supabase,
+                student_id=str(existing["id"]),
+                from_batch_year=previous_batch if previous_batch != confirmed_batch else None,
+                to_batch_year=int(confirmed_batch),
+                joined_on=confirmed_joined_on,
+                reason="initial",
+                changed_by=admin_id,
+            )
+            member_id = ensure_member_id(self.supabase, str(existing["id"]), int(confirmed_batch))
 
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
@@ -89,7 +147,7 @@ class AdminApprove:
             logger.warning("approval push failed", exc_info=e)
 
         record_event("admin_user_approved")
-        return {"message": "User approved successfully"}
+        return {"message": "User approved successfully", "member_id": member_id}
 
     def reject_user(self, user_id: str, admin_id: str, reason: str = None) -> Dict[str, Any]:
         """Reject a user account and send notification email."""

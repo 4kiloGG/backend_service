@@ -1,8 +1,10 @@
+import re
 from core import clock
 from typing import Any, Dict, List, Literal, Optional
 from datetime import datetime, timedelta, timezone
 import logging
 from fastapi import BackgroundTasks, HTTPException
+from postgrest.exceptions import APIError
 from core.supabase.client import get_supabase_client
 from schemas.event import (
     Event,
@@ -10,6 +12,10 @@ from schemas.event import (
     EventAttendeesResponse,
     EventCreate,
     EventListResponse,
+    EventType,
+    EventTypeCreate,
+    EventTypeListResponse,
+    EventTypeUpdate,
     EventUpdate,
     QR_OPENS_BEFORE_START,
     event_times_error,
@@ -140,6 +146,112 @@ def _apply_attended(sb, rows: List[Dict[str, Any]], user_id: Optional[str]) -> N
         row["attended"] = row["id"] in attended_ids
 
 
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").strip().lower()).strip("-")
+    if not slug:
+        raise HTTPException(status_code=400, detail="invalid_event_type_slug")
+    return slug
+
+
+def list_event_types(include_inactive: bool = False) -> EventTypeListResponse:
+    sb = get_supabase_client()
+    query = sb.table("event_types").select("id,slug,name,description,active,sort_order,created_at,updated_at")
+    if not include_inactive:
+        query = query.eq("active", True)
+    rows = query.order("sort_order").order("name").execute().data or []
+    return EventTypeListResponse(items=[EventType(**r) for r in rows])
+
+
+def create_event_type(payload: EventTypeCreate) -> EventType:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="invalid_event_type_name")
+    slug = _slugify(payload.slug or name)
+    sb = get_supabase_client()
+    existing = sb.table("event_types").select("id,slug,name").execute().data or []
+    if any(
+        str(r.get("slug") or "").lower() == slug or str(r.get("name") or "").strip().lower() == name.lower()
+        for r in existing
+    ):
+        raise HTTPException(status_code=409, detail="event_type_exists")
+    now_iso = clock.now().isoformat()
+    row = {
+        "slug": slug,
+        "name": name,
+        "description": payload.description.strip() if payload.description and payload.description.strip() else None,
+        "active": True,
+        "sort_order": int(payload.sort_order),
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    try:
+        inserted = sb.table("event_types").insert(row).execute().data or []
+    except APIError as exc:
+        if getattr(exc, "code", None) == "23505":
+            raise HTTPException(status_code=409, detail="event_type_exists") from exc
+        raise
+    created = inserted[0] if inserted else row
+    return EventType(**created)
+
+
+def update_event_type(type_id: str, payload: EventTypeUpdate) -> EventType:
+    sb = get_supabase_client()
+    found = sb.table("event_types").select("id,slug,name,description,active,sort_order,created_at,updated_at").eq("id", type_id).limit(1).execute().data or []
+    if not found:
+        raise HTTPException(status_code=404, detail="event_type_not_found")
+    current = found[0]
+    updates: Dict[str, Any] = {}
+    if payload.name is not None:
+        name = payload.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="invalid_event_type_name")
+        existing = sb.table("event_types").select("id,name").execute().data or []
+        if any(str(r.get("id")) != str(type_id) and str(r.get("name") or "").strip().lower() == name.lower() for r in existing):
+            raise HTTPException(status_code=409, detail="event_type_exists")
+        updates["name"] = name
+    if payload.description is not None:
+        updates["description"] = payload.description.strip() or None
+    if payload.active is not None:
+        updates["active"] = bool(payload.active)
+    if payload.sort_order is not None:
+        updates["sort_order"] = int(payload.sort_order)
+    if not updates:
+        return EventType(**current)
+    updates["updated_at"] = clock.now().isoformat()
+    try:
+        updated_rows = sb.table("event_types").update(updates).eq("id", type_id).execute().data or []
+    except APIError as exc:
+        if getattr(exc, "code", None) == "23505":
+            raise HTTPException(status_code=409, detail="event_type_exists") from exc
+        raise
+    updated = updated_rows[0] if updated_rows else {**current, **updates}
+    return EventType(**updated)
+
+
+def _validate_event_type_id(sb, event_type_id: Optional[str]) -> Optional[str]:
+    if not event_type_id:
+        return None
+    rows = sb.table("event_types").select("id,name").eq("id", event_type_id).limit(1).execute().data or []
+    if not rows:
+        raise HTTPException(status_code=400, detail="invalid_event_type")
+    return str(rows[0]["id"])
+
+
+def _apply_event_types(sb, rows: List[Dict[str, Any]]) -> None:
+    type_ids = list({str(r["event_type_id"]) for r in rows if r.get("event_type_id")})
+    if not type_ids:
+        return
+    try:
+        type_rows = sb.table("event_types").select("id,name").in_("id", type_ids).execute().data or []
+        name_map = {str(t["id"]): t.get("name") for t in type_rows}
+    except Exception:
+        return
+    for row in rows:
+        tid = row.get("event_type_id")
+        if tid:
+            row["event_type_name"] = name_map.get(str(tid))
+
+
 def _enrich_event_row(row: Dict[str, Any]) -> None:
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
@@ -150,6 +262,7 @@ def list_upcoming_events(
     limit: int = 50,
     cursor: Optional[str] = None,
     user_id: Optional[str] = None,
+    event_type_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Compatibility route response for ``GET /events/upcoming``."""
     days = max(1, min(days, 90))
@@ -159,6 +272,7 @@ def list_upcoming_events(
         limit=limit,
         cursor=cursor,
         user_id=user_id,
+        event_type_id=event_type_id,
     )
     record_event("events_upcoming_requests_total")
     record_event("events_upcoming_items_total", len(response.items))
@@ -175,6 +289,7 @@ def list_events(
     limit: int = 50,
     cursor: Optional[str] = None,
     user_id: Optional[str] = None,
+    event_type_id: Optional[str] = None,
 ) -> EventListResponse:
     """Upcoming (soonest first) or past (newest first) events, paged by ``timestamp|id`` cursor."""
     limit = max(1, min(limit, 100))
@@ -182,6 +297,8 @@ def list_events(
     now = clock.now()
     past = when == "past"
     query = sb.table("events").select("*")
+    if event_type_id:
+        query = query.eq("event_type_id", event_type_id)
     if past:
         query = query.lt("starts_at", now.isoformat())
     else:
@@ -221,6 +338,7 @@ def list_events(
 
     for row in items_rows:
         _enrich_event_row(row)
+    _apply_event_types(sb, items_rows)
     _apply_attended(sb, items_rows, user_id)
     events = [Event(**row) for row in items_rows]
     return EventListResponse(items=events, next_cursor=next_cursor)
@@ -299,6 +417,7 @@ def get_event(event_id: str, user_id: Optional[str] = None) -> Event:
         raise HTTPException(status_code=404, detail="event_not_found")
     row = rows[0]
     _enrich_event_row(row)
+    _apply_event_types(sb, [row])
     _apply_attended(sb, [row], user_id)
     return Event(**row)
 
@@ -314,6 +433,8 @@ def _serialize_dates(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def create_event(payload: EventCreate, *, background_tasks: Optional[BackgroundTasks] = None) -> Event:
     sb = get_supabase_client()
+    if payload.event_type_id is not None:
+        _validate_event_type_id(sb, payload.event_type_id)
     # EventCreate has already filled the QR window defaults and checked the times.
     insert_data = _serialize_dates(payload.model_dump())
     try:
@@ -335,6 +456,7 @@ def create_event(payload: EventCreate, *, background_tasks: Optional[BackgroundT
         record_event("events_create_with_image_total")
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
+    _apply_event_types(sb, [row])
     event = Event(**row)
 
     try:
@@ -379,6 +501,8 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     if not update_data_raw:
         from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="no_fields_to_update")
+    if "event_type_id" in update_data_raw and update_data_raw["event_type_id"]:
+        _validate_event_type_id(sb, update_data_raw["event_type_id"])
     update_data_raw.update(_merged_times(sb, event_id, update_data_raw))
     update_data_raw["updated_at"] = clock.now().isoformat()
     update_data = _serialize_dates(update_data_raw)
@@ -398,6 +522,7 @@ def update_event(event_id: str, payload: EventUpdate) -> Event:
     row = rows[0]
     if row.get("image_path") and not row.get("image_url"):
         row["image_url"] = build_media_url(row.get("image_path"))
+    _apply_event_types(sb, [row])
     return Event(**row)
 
 def delete_event(event_id: str) -> None:

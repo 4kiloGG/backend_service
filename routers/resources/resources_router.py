@@ -13,12 +13,12 @@ from schemas.resources import ResourceCreate, ResourceUpdate, AssetUploadResult
 from core.supabase.client import is_service_role_key_configured
 import logging
 from fastapi import HTTPException
-from security.authz import require_role
+from security.authz import get_current_user, require_role
 
 router = APIRouter(prefix="/resources", tags=["Resources"])
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(get_current_user)])
 def list_resources_route(
     type: Optional[str] = Query(None, pattern="^(academic|spiritual_book|song)$"),
     q: Optional[str] = Query(None, min_length=1, max_length=120),
@@ -28,13 +28,13 @@ def list_resources_route(
     return list_resources(type=type, q=q, limit=limit, cursor=cursor)
 
 
-@router.get("/{resource_id}")
+@router.get("/{resource_id}", dependencies=[Depends(get_current_user)])
 def get_resource_route(resource_id: str) -> Dict[str, Any]:
     detail = get_resource(resource_id)
     return detail.model_dump()
 
 
-@router.get("/{resource_id}/download-url")
+@router.get("/{resource_id}/download-url", dependencies=[Depends(get_current_user)])
 def get_signed_url_route(resource_id: str, assetId: str = Query(..., alias="assetId"), expires_in: int = Query(300, ge=60, le=3600)) -> Dict[str, Any]:
     return get_signed_download_url(resource_id, assetId, expires_in)
 

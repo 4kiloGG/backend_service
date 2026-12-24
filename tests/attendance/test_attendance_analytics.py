@@ -1,0 +1,204 @@
+"""Q30: Attendance analytics & scorecard (separate figures only; no combined score, no ranking)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+import security.authz as authz
+from main import app
+
+
+@pytest.fixture
+def analytics_db(fake_db, clock, monkeypatch):
+    clock.set(datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc))  # E.C. 2019
+    db = fake_db(
+        "security.authz",
+        "services.attendance_analytics",
+        "services.attendance_history",
+        tables={
+            "students": [
+                {
+                    "id": "s-admin",
+                    "user_id": "u-admin",
+                    "first_name": "Admin",
+                    "last_name": "User",
+                    "role": "admin",
+                    "account_verified": "active",
+                    "batch_year": 2015,
+                },
+                {
+                    "id": "s-cm",
+                    "user_id": "u-cm",
+                    "first_name": "Course",
+                    "last_name": "Manager",
+                    "role": "course_manager",
+                    "account_verified": "active",
+                    "batch_year": 2015,
+                },
+                {
+                    "id": "s-zoe",
+                    "user_id": "u-zoe",
+                    "first_name": "Zoe",
+                    "last_name": "Alpha",
+                    "member_id": "GG-2016-0001",
+                    "role": "student",
+                    "account_verified": "active",
+                    "batch_year": 2016,
+                },
+                {
+                    "id": "s-abel",
+                    "user_id": "u-abel",
+                    "first_name": "Abel",
+                    "last_name": "Beta",
+                    "member_id": "GG-2016-0002",
+                    "role": "student",
+                    "account_verified": "active",
+                    "batch_year": 2016,
+                },
+                {
+                    "id": "s-grad",
+                    "user_id": "u-grad",
+                    "first_name": "Grad",
+                    "last_name": "Past",
+                    "member_id": "GG-2014-0001",
+                    "role": "student",
+                    "account_verified": "graduated",
+                    "batch_year": 2014,
+                },
+                {
+                    "id": "s-pend",
+                    "user_id": "u-pend",
+                    "first_name": "Pend",
+                    "last_name": "User",
+                    "role": "student",
+                    "account_verified": "pending",
+                    "batch_year": 2019,
+                },
+            ],
+            "courses": [
+                {"id": "c-1", "code": "BIB101", "title": "Bible Basics"},
+                {"id": "c-2", "code": "HIS201", "title": "Church History"},
+            ],
+            "course_runs": [
+                {"id": "run-2018", "course_id": "c-1", "ec_year": 2018, "batch_year": 2016, "status": "completed"},
+                {"id": "run-2019", "course_id": "c-2", "ec_year": 2019, "batch_year": 2016, "status": "open"},
+            ],
+            "course_offerings": [],
+            "course_weeks": [],
+            "course_enrollments": [
+                {"id": "e-1", "run_id": "run-2018", "course_id": "c-1", "student_id": "s-zoe", "completed_at": "2026-01-10T09:00:00+00:00"},
+                {"id": "e-2", "run_id": "run-2019", "course_id": "c-2", "student_id": "s-zoe", "completed_at": None},
+                {"id": "e-3", "run_id": "run-2019", "course_id": "c-2", "student_id": "s-abel", "completed_at": None},
+                {"id": "e-4", "run_id": "run-2018", "course_id": "c-1", "student_id": "s-grad", "completed_at": "2026-01-10T09:00:00+00:00"},
+            ],
+            "events": [
+                {"id": "ev-2018", "title": "Past Retreat", "starts_at": "2026-02-01T09:00:00+00:00"},
+                {"id": "ev-2019-1", "title": "Autumn Gathering", "starts_at": "2026-10-01T09:00:00+00:00"},
+                {"id": "ev-2019-2", "title": "Winter Talk", "starts_at": "2026-11-15T09:00:00+00:00"},
+                {"id": "ev-future", "title": "Future Event", "starts_at": "2027-02-01T09:00:00+00:00"},
+            ],
+            "attendance": [
+                # Zoe: 1 session in run-2018, 2 sessions (+1 duplicate) in run-2019
+                {"id": "a-1", "student_id": "s-zoe", "run_id": "run-2018", "week_number": 1, "timestamp": "2025-11-01T09:00:00+00:00", "method": "qr"},
+                {"id": "a-2", "student_id": "s-zoe", "run_id": "run-2019", "week_number": 1, "timestamp": "2026-10-05T09:00:00+00:00", "method": "qr"},
+                {"id": "a-2-dup", "student_id": "s-zoe", "run_id": "run-2019", "week_number": 1, "timestamp": "2026-10-05T09:05:00+00:00", "method": "qr"},
+                {"id": "a-3", "student_id": "s-zoe", "run_id": "run-2019", "week_number": 2, "timestamp": "2026-10-12T09:00:00+00:00", "method": "manual"},
+                # Abel: 1 session in run-2019 (week 1)
+                {"id": "a-4", "student_id": "s-abel", "run_id": "run-2019", "week_number": 1, "timestamp": "2026-10-05T09:00:00+00:00", "method": "qr"},
+                # Events (Zoe attended ev-2019-1 + duplicate, ev-2018; Abel attended ev-2019-1)
+                {"id": "ae-1", "student_id": "s-zoe", "event_id": "ev-2018", "timestamp": "2026-02-01T09:30:00+00:00", "method": "qr"},
+                {"id": "ae-2", "student_id": "s-zoe", "event_id": "ev-2019-1", "timestamp": "2026-10-01T09:30:00+00:00", "method": "qr"},
+                {"id": "ae-2-dup", "student_id": "s-zoe", "event_id": "ev-2019-1", "timestamp": "2026-10-01T09:35:00+00:00", "method": "qr", "duplicate_of": "ae-2"},
+                {"id": "ae-3", "student_id": "s-abel", "event_id": "ev-2019-1", "timestamp": "2026-10-01T09:30:00+00:00", "method": "qr"},
+                {"id": "ae-4", "student_id": "s-grad", "event_id": "ev-2019-1", "timestamp": "2026-10-01T09:30:00+00:00", "method": "qr"},
+            ],
+        },
+    )
+    monkeypatch.setattr(authz, "extract_user_id", lambda token: token.removeprefix("tok-"))
+    authz._CACHE.clear()
+    app.dependency_overrides.clear()
+    yield db
+    authz._CACHE.clear()
+
+
+def _call(user_id: str, path: str, **kwargs):
+    return TestClient(app).get(path, headers={"Authorization": f"Bearer tok-{user_id}"}, **kwargs)
+
+
+def test_my_scorecard_separate_figures_and_access(analytics_db):
+    resp = _call("u-zoe", "/attendance/scorecard/me")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["member_id"] == "GG-2016-0001"
+    assert "score" not in body and "rank" not in body
+    assert body["available_ec_years"] == [2019, 2018]
+    assert body["course_attendance"]["courses_registered"] == 2
+    assert body["course_attendance"]["courses_completed"] == 1
+    assert body["course_attendance"]["sessions_present"] == 3
+    assert body["course_attendance"]["sessions_held"] == 3
+    assert body["course_attendance"]["attendance_rate_pct"] == 100.0
+    assert body["event_attendance"]["events_attended"] == 2
+    assert body["event_attendance"]["events_held"] == 3  # excludes future event
+    assert body["event_attendance"]["attendance_rate_pct"] == 66.7
+
+    # Year filter
+    yr = _call("u-zoe", "/attendance/scorecard/me", params={"ec_year": 2019}).json()
+    assert yr["course_attendance"]["courses_registered"] == 1
+    assert yr["course_attendance"]["sessions_present"] == 2
+    assert yr["event_attendance"]["events_attended"] == 1
+    assert yr["event_attendance"]["events_held"] == 2
+
+    # Graduated allowed; pending refused
+    assert _call("u-grad", "/attendance/scorecard/me").status_code == 200
+    pend = _call("u-pend", "/attendance/scorecard/me")
+    assert pend.status_code == 403
+    assert pend.json()["error"]["message"] == "account_not_active"
+
+
+def test_staff_student_scorecard_and_rbac(analytics_db):
+    assert _call("u-zoe", "/attendance/scorecard/students/s-abel").status_code == 403
+    assert _call("u-cm", "/attendance/scorecard/students/s-abel").status_code == 200
+    adm = _call("u-admin", "/attendance/scorecard/students/s-abel")
+    assert adm.status_code == 200
+    assert adm.json()["member_id"] == "GG-2016-0002"
+    assert _call("u-admin", "/attendance/scorecard/students/missing").status_code == 404
+
+
+def test_run_analytics_deduplicates_and_sorts_alphabetically(analytics_db):
+    assert _call("u-zoe", "/attendance/analytics/runs/run-2019").status_code == 403
+    resp = _call("u-cm", "/attendance/analytics/runs/run-2019")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["registered_count"] == 2
+    assert body["held_weeks"] == 2
+    assert body["total_checkins"] == 3  # duplicate ignored
+    assert body["average_attendance_rate_pct"] == 75.0
+    assert [(w["week_number"], w["present_count"]) for w in body["weeks"]] == [(1, 2), (2, 1)]
+    # Alphabetical (Abel before Zoe), NOT ranked by attendance (Zoe had 2, Abel had 1)
+    assert [s["student_name"] for s in body["students"]] == ["Abel Beta", "Zoe Alpha"]
+
+
+def test_overview_separate_totals_and_batch_filter(analytics_db):
+    assert _call("u-zoe", "/attendance/analytics/overview").status_code == 403
+    resp = _call("u-admin", "/attendance/analytics/overview", params={"ec_year": 2019})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["active_student_count"] == 2  # excludes graduated & pending
+    assert body["course_totals"] == {
+        "total_runs": 1,
+        "total_registrations": 2,
+        "total_held_weeks": 2,
+        "total_checkins": 3,
+    }
+    assert body["event_totals"] == {
+        "total_events": 3,  # ev-2019-1, ev-2019-2, ev-future (all in E.C. 2019)
+        "total_checkins": 3,  # s-zoe (dedup), s-abel, s-grad on ev-2019-1
+    }
+
+    # Filtered by batch 2016 excludes s-grad from event check-in count
+    b2016 = _call("u-admin", "/attendance/analytics/overview", params={"ec_year": 2019, "batch_year": 2016}).json()
+    assert b2016["active_student_count"] == 2
+    assert b2016["event_totals"]["total_checkins"] == 2

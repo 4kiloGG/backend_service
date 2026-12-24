@@ -37,7 +37,7 @@ def db(fake_db, monkeypatch):
     db = fake_db(
         "security.authz", "services.forum", "services.blog",
         tables={
-            "students": [],
+            "students": [{"id": "s-1", "user_id": "u-1", "role": "student", "account_verified": "active"}],
             "forum_posts": [forum_post("f-busy", comment_count=7), forum_post("f-old")],
             "blog_posts": [blog_post("busy", comment_count=3), blog_post("old")],
         },
@@ -49,8 +49,9 @@ def db(fake_db, monkeypatch):
     authz._CACHE.clear()
 
 
-def get(path):
-    return TestClient(app).get(path)
+def get(path, user_id=None):
+    headers = {"Authorization": f"Bearer tok-{user_id}"} if user_id else {}
+    return TestClient(app).get(path, headers=headers)
 
 
 def counts(items, key="id"):
@@ -58,13 +59,13 @@ def counts(items, key="id"):
 
 
 def test_forum_list_shows_comment_counts():
-    resp = get("/forum/posts")
+    resp = get("/forum/posts", user_id="u-1")
     assert resp.status_code == 200
     assert counts(resp.json()["items"]) == {"f-busy": 7, "f-old": 0}
 
 
 def test_forum_post_shows_its_comment_count():
-    assert get("/forum/posts/f-busy").json()["comment_count"] == 7
+    assert get("/forum/posts/f-busy", user_id="u-1").json()["comment_count"] == 7
 
 
 def test_blog_list_shows_comment_counts():

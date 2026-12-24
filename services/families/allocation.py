@@ -92,9 +92,18 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     if duplicates:
         warnings.append(f"duplicate freshmen ids provided (deduplicated): {len(set(duplicates))}")
     assigned_student_ids = {m["student_id"] for m in members}
+    graduated_ids = set()
+    if req.freshmen_ids:
+        stu_resp = sb.table("students").select("id,account_verified").in_("id", req.freshmen_ids).execute()
+        graduated_ids = {str(r["id"]) for r in (stu_resp.data or []) if r.get("account_verified") == "graduated"}
     input_unique = list(dict.fromkeys(req.freshmen_ids))
-    unassigned_freshmen = [sid for sid in input_unique if sid not in assigned_student_ids]
-    excluded_assigned = [sid for sid in input_unique if sid in assigned_student_ids]
+    excluded_graduated = [sid for sid in input_unique if str(sid) in graduated_ids]
+    if excluded_graduated:
+        sample = ", ".join(excluded_graduated[:5])
+        more = "" if len(excluded_graduated) <= 5 else f" (+{len(excluded_graduated)-5} more)"
+        warnings.append(f"excluded {len(excluded_graduated)} graduated student(s): {sample}{more}")
+    unassigned_freshmen = [sid for sid in input_unique if sid not in assigned_student_ids and str(sid) not in graduated_ids]
+    excluded_assigned = [sid for sid in input_unique if sid in assigned_student_ids and str(sid) not in graduated_ids]
     if excluded_assigned:
         sample = ", ".join(excluded_assigned[:5])
         more = "" if len(excluded_assigned) <= 5 else f" (+{len(excluded_assigned)-5} more)"

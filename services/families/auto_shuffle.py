@@ -5,19 +5,42 @@ from typing import List, Dict, Any
 from datetime import datetime
 import random, hashlib
 from fastapi import HTTPException, Request
+from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.family import (
     ShufflePreviewResponse, ShuffleFamilyPreview
 )
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 import uuid
+
+
+_INACTIVE_STATUSES = {"graduated", "pending", "rejected", "disabled"}
+
+
+def _is_eligible_student_status(row: Dict[str, Any]) -> bool:
+    return row.get("account_verified") not in _INACTIVE_STATUSES
 
 
 def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     sb = get_supabase_client()
-    # 1. Fetch all unassigned freshmen
-    freshmen_resp = sb.table("students").select("id,department,academic_year,gender").eq("academic_year", "freshman").execute()
-    all_freshmen = freshmen_resp.data or []
-    assigned_resp = sb.table("family_members").select("student_id").in_("student_id", [f["id"] for f in all_freshmen]).execute() if all_freshmen else type('obj',(object,),{'data': []})()
+    current_ec = ethiopian_year(clock.now().date())
+    # 1. Fetch all unassigned eligible Year-1 students (by batch_year or legacy academic_year)
+    students_resp = sb.table("students").select("id,department,academic_year,batch_year,gender,account_verified").execute()
+    all_students = students_resp.data or []
+    student_by_id = {str(s["id"]): s for s in all_students if s.get("id")}
+    all_freshmen = [
+        s for s in all_students
+        if _is_eligible_student_status(s) and student_year_of_study(s, current_ec) == 1
+    ]
+    assigned_resp = (
+        sb.table("family_members")
+        .select("student_id")
+        .in_("student_id", [f["id"] for f in all_freshmen])
+        .is_("left_at", None)
+        .execute()
+        if all_freshmen
+        else type('obj', (object,), {'data': []})()
+    )
     assigned_ids = {r["student_id"] for r in (assigned_resp.data or [])}
     unassigned_freshmen = [f for f in all_freshmen if f["id"] not in assigned_ids]
     # Split by gender
@@ -26,10 +49,22 @@ def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     # 2. Fetch all unassigned mothers and fathers from leader_candidate_submissions
     mother_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "mother").execute()
     father_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "father").execute()
-    all_mother_ids = [r["student_id"] for r in (mother_cand_resp.data or [])]
-    all_father_ids = [r["student_id"] for r in (father_cand_resp.data or [])]
-    # Exclude those already assigned as family leaders
-    leader_resp = sb.table("family_members").select("student_id,role").in_("role", ["mother", "father"]).execute()
+    all_mother_ids = [
+        r["student_id"] for r in (mother_cand_resp.data or [])
+        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+    ]
+    all_father_ids = [
+        r["student_id"] for r in (father_cand_resp.data or [])
+        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+    ]
+    # Exclude those currently assigned as family leaders
+    leader_resp = (
+        sb.table("family_members")
+        .select("student_id,role")
+        .in_("role", ["mother", "father"])
+        .is_("left_at", None)
+        .execute()
+    )
     leader_ids = {r["student_id"] for r in (leader_resp.data or [])}
     unassigned_mothers = [sid for sid in all_mother_ids if sid not in leader_ids]
     unassigned_fathers = [sid for sid in all_father_ids if sid not in leader_ids]
@@ -54,10 +89,12 @@ def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     idx = 0
     for group in (male_freshmen, female_freshmen):
         for stu in group:
+            batch = student_batch_year(stu, current_ec)
+            label = f"Batch {batch}" if batch is not None else (stu.get("academic_year") or "unknown")
             shells[idx % n]["members"].append({
                 "id": stu["id"],
                 "department": stu.get("department"),
-                "academic_year": "freshman",
+                "academic_year": label,
                 "gender": stu.get("gender")
             })
             idx += 1

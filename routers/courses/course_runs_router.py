@@ -1,16 +1,24 @@
-from fastapi import APIRouter, Depends, Response
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, Response
 
 from schemas.course_runs import (
+    CourseRegistrationRequestListResponse,
     CourseRun,
     CourseRunCreateRequest,
+    CourseRunDispatchRequest,
+    CourseRunDispatchResponse,
     CourseRunListResponse,
     CourseRunStatusUpdate,
     OpenRunListResponse,
     RegistrationQRResponse,
     RegistrationRequest,
     RegistrationResponse,
+    RespondRegistrationRequestPayload,
+    RespondRegistrationRequestResponse,
 )
 from security.authz import UserContext, get_current_user, require_role
+from services import course_registration_requests as reg_requests_service
 from services import course_runs as service
 
 router = APIRouter(tags=["Course runs"])
@@ -55,8 +63,8 @@ def list_open_runs(user: UserContext = Depends(get_current_user)):
     dependencies=[Depends(require_role(*STAFF))],
 )
 def update_run(run_id: str, payload: CourseRunStatusUpdate):
-    """Open or close registration, or complete the run (final)."""
-    return service.update_run_status(run_id, payload.status)
+    """Open or close registration, extend dates, or complete the run (final)."""
+    return service.update_run(run_id, payload)
 
 
 @router.get(
@@ -81,3 +89,53 @@ def register(payload: RegistrationRequest, response: Response, user: UserContext
     if not created:
         response.status_code = 200
     return registration
+
+
+# Q29: Per-run dispatch & student registration requests
+
+@router.post(
+    "/course-runs/{run_id}/dispatch",
+    response_model=CourseRunDispatchResponse,
+    dependencies=[Depends(require_role(*STAFF))],
+)
+def dispatch_run_registration(
+    run_id: str,
+    payload: CourseRunDispatchRequest,
+    user: UserContext = Depends(require_role(*STAFF)),
+):
+    return reg_requests_service.dispatch_run_registration(run_id, user.user_id, payload)
+
+
+@router.get(
+    "/course-runs/{run_id}/registration-requests",
+    response_model=CourseRegistrationRequestListResponse,
+    dependencies=[Depends(require_role(*STAFF))],
+)
+def list_run_registration_requests(
+    run_id: str,
+    status: Optional[str] = Query(None),
+):
+    return reg_requests_service.list_run_registration_requests(run_id, status=status)
+
+
+@router.get(
+    "/course-runs/registration-requests/me",
+    response_model=CourseRegistrationRequestListResponse,
+)
+def list_my_registration_requests(
+    status: Optional[str] = Query(None),
+    user: UserContext = Depends(get_current_user),
+):
+    return reg_requests_service.list_my_registration_requests(user.user_id, status=status)
+
+
+@router.post(
+    "/course-runs/registration-requests/{request_id}/respond",
+    response_model=RespondRegistrationRequestResponse,
+)
+def respond_registration_request(
+    request_id: str,
+    payload: RespondRegistrationRequestPayload,
+    user: UserContext = Depends(get_current_user),
+):
+    return reg_requests_service.respond_to_registration_request(user.user_id, request_id, payload.decision)

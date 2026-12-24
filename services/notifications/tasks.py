@@ -43,4 +43,26 @@ def dispatch_notification_batch(
     }
 
 
-__all__ = ["dispatch_notification_batch"]
+@shared_task(name="services.course_runs.complete_expired_course_runs")
+def complete_expired_course_runs() -> Dict[str, Any]:
+    """Auto-complete course runs whose effective end date has passed (Q32)."""
+    from services.course_runs import complete_expired_runs
+
+    res = complete_expired_runs()
+    return res.model_dump()
+
+
+@shared_task(name="services.reports.run_scheduled_reports")
+def run_scheduled_reports() -> Dict[str, Any]:
+    """Execute due scheduled report templates and archive immutable snapshots (Q36)."""
+    from services.reports.service import run_scheduled_reports as _run_scheduled
+
+    res = _run_scheduled()
+    return res.model_dump()
+
+
+__all__ = [
+    "dispatch_notification_batch",
+    "complete_expired_course_runs",
+    "run_scheduled_reports",
+]

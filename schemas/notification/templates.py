@@ -118,6 +118,13 @@ NOTIFICATION_TEMPLATES: Dict[str, NotificationTemplate] = {
         priority=NotificationPriority.HIGH,
         action_url="/courses/{course_id}",
     ),
+    "course_registration_request": NotificationTemplate(
+        type=NotificationType.COURSE,
+        title="Course Registration Request: {course_title}",
+        message="You have been invited to register for {course_title} ({run_label}). Open the app to accept or decline.",
+        priority=NotificationPriority.HIGH,
+        action_url="/(main)/hub/course-invitations",
+    ),
     "exam_reminder": NotificationTemplate(
         type=NotificationType.COURSE,
         title="⏰ Exam Reminder",

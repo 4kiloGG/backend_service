@@ -35,6 +35,9 @@ class Settings(BaseSettings):
 	celery_result_backend_url: str | None = Field(None, alias="CELERY_RESULT_BACKEND")
 	# Signs the short-lived attendance QR codes. Required in production.
 	attendance_qr_secret: str | None = Field(None, alias="ATTENDANCE_QR_SECRET")
+	# Optional Telegram bot configuration for course registration requests (Q29).
+	telegram_bot_token: str | None = Field(None, alias="TELEGRAM_BOT_TOKEN")
+	telegram_bot_username: str | None = Field(None, alias="TELEGRAM_BOT_USERNAME")
 
 	class Config:
 		env_file = ".env"
