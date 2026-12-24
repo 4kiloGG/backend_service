@@ -31,6 +31,7 @@ from routers.repeat_requests.router import router as repeat_requests_router
 from routers.graduation.router import router as graduation_router
 from routers.semesters.router import router as semesters_router
 from routers.reports.router import router as reports_router
+from routers.internal.cron_router import router as cron_router
 from core.supabase.client import is_service_role_key_configured
 
 from middleware.audit import AuditLogMiddleware
@@ -228,6 +229,7 @@ app.include_router(repeat_requests_router)
 app.include_router(graduation_router)
 app.include_router(semesters_router)
 app.include_router(reports_router)
+app.include_router(cron_router)
 
 # Log a quick diagnostic on startup about service role key presence (without exposing secrets)
 try:
