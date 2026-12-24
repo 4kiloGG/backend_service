@@ -44,13 +44,16 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #39 | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
 | #40 | T2 #25 | `GET /admin/stats` (`services/admin/stats.py`, exact counts) and `GET /courses/quizzes/{id}/attempts/me` |
 | #41 | T5 #28 | Push goes to Expo 100 messages per request (`ExpoPushService.send_push_to_users`, used by the orchestrator and `/push/admin/broadcast`); Firebase code removed; `admin_approve.py` logs instead of printing |
+| #45 | Q25–Q36 | Batches, repeat years, graduation, member IDs, semesters and course dispatch, scorecards, family change requests, event types, reports (another agent; merged unreviewed, reviewed afterwards in #47) |
+| #46 | — | Yearly graduation cron (Sene 30 = 7 July), admin-created students (`POST /admin/students`), report `include_graduated` and bulk attendance report, Telegram linking, inline notifications without Celery |
+| #47 | — | Review of #45: `next_member_id` no longer callable with the anon key (migration `20261224000010`); repeat approval refuses a stale batch (`batch_changed_since_request`); analytics, dispatch and graduation reads page past 1,000 rows (`core/supabase/paging.py`) |
 
 ## Next
 
-1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000009` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000010` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
 3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
-4. **Unreviewed**: PR #45 (Q25–Q36, ~9,800 lines) was merged without review; review graduation, member IDs, reports and the 2026-12-24 migrations before `dev-main` goes to `main`. Other sources that still read whole tables: `services/attendance_analytics.py` (admin overview).
+4. **Waiting on the user (from the #45 review)**: moving a family father or mother leaves the old family without that leader; the family move is two writes, not one transaction; a student can self-select any past batch (no lower limit); Telegram invitations send one at a time.
 5. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
@@ -62,7 +65,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
 - Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
 - Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
-- Big reads must page past PostgREST's 1,000-row cap: `_read_all` in `services/reports/data_sources.py` (fresh query per page, ordered by `id`); the fake supports `.range()`.
+- Big reads must page past PostgREST's 1,000-row cap: use `read_all` / `read_all_in` from `core/supabase/paging.py` (fresh query per page, ordered by `id`; `in_` lists in chunks of 100). Test with the `row_cap` fixture, which makes the fake return at most 1,000 rows.
+- Postgres lets everyone execute a new function by default: a `SECURITY DEFINER` function must `revoke ... from public, anon, authenticated` and `set search_path = public` in its migration (see `20261224000010`).
 - No Celery worker runs in production: scheduled work goes through `/internal/cron/*` (GitHub Actions + `CRON_SECRET`), and queued notifications send inline when no broker is set.
 - `Closes #N` does not auto-close issues for PRs into `dev-main` (the default branch is `main`): close each issue by hand after merging.
 - The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).

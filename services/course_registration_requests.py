@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from schemas.course_runs import (
     CourseRegistrationRequestItem,
     CourseRegistrationRequestListResponse,
@@ -43,6 +44,18 @@ def _run_label(run: Dict[str, Any]) -> str:
     return f"{run['ec_year']} E.C."
 
 
+TARGET_COLUMNS = (
+    "id,user_id,first_name,last_name,member_id,batch_year,academic_year,role,account_verified,"
+    "telegram_username,telegram_chat_id"
+)
+INSERT_CHUNK = 500
+
+
+def _insert_in_chunks(sb, table: str, rows: List[Dict[str, Any]]) -> None:
+    for start in range(0, len(rows), INSERT_CHUNK):
+        sb.table(table).insert(rows[start : start + INSERT_CHUNK]).execute()
+
+
 def _resolve_target_students(
     sb,
     run: Dict[str, Any],
@@ -56,19 +69,8 @@ def _resolve_target_students(
         requested_ids = list(dict.fromkeys(payload.student_ids or []))
         if not requested_ids:
             raise HTTPException(status_code=400, detail="student_ids_required")
-        found: Dict[str, Dict[str, Any]] = {}
-        for start in range(0, len(requested_ids), 100):
-            chunk = requested_ids[start : start + 100]
-            rows = (
-                sb.table("students")
-                .select("id,user_id,first_name,last_name,member_id,batch_year,academic_year,role,account_verified,telegram_username,telegram_chat_id")
-                .in_("id", chunk)
-                .execute()
-                .data
-                or []
-            )
-            for row in rows:
-                found[str(row["id"])] = row
+        rows = read_all_in(lambda: sb.table("students").select(TARGET_COLUMNS), "id", requested_ids)
+        found = {str(row["id"]): row for row in rows}
         targets: List[Dict[str, Any]] = []
         for sid in requested_ids:
             stu = found.get(str(sid))
@@ -81,14 +83,8 @@ def _resolve_target_students(
             targets.append(stu)
         return targets, skipped
 
-    rows = (
-        sb.table("students")
-        .select("id,user_id,first_name,last_name,member_id,batch_year,academic_year,role,account_verified,telegram_username,telegram_chat_id")
-        .eq("role", "student")
-        .eq("account_verified", "active")
-        .execute()
-        .data
-        or []
+    rows = read_all(
+        lambda: sb.table("students").select(TARGET_COLUMNS).eq("role", "student").eq("account_verified", "active")
     )
     if run_batch is None:
         return rows, 0
@@ -111,14 +107,7 @@ def dispatch_run_registration(
 
     targets, skipped_count = _resolve_target_students(sb, run, payload)
 
-    existing_enrollments = (
-        sb.table("course_enrollments")
-        .select("student_id")
-        .eq("run_id", run_id)
-        .execute()
-        .data
-        or []
-    )
+    existing_enrollments = read_all(lambda: sb.table("course_enrollments").select("id,student_id").eq("run_id", run_id))
     enrolled_ids = {str(e["student_id"]) for e in existing_enrollments if e.get("student_id")}
 
     already_enrolled_count = 0
@@ -142,7 +131,7 @@ def dispatch_run_registration(
                 }
                 for stu in to_process
             ]
-            sb.table("course_enrollments").insert(rows).execute()
+            _insert_in_chunks(sb, "course_enrollments", rows)
         return CourseRunDispatchResponse(
             run_id=run_id,
             mode=payload.mode,
@@ -152,14 +141,8 @@ def dispatch_run_registration(
         )
 
     # request_batch or request_students
-    existing_pending = (
-        sb.table("course_registration_requests")
-        .select("student_id")
-        .eq("run_id", run_id)
-        .eq("status", "pending")
-        .execute()
-        .data
-        or []
+    existing_pending = read_all(
+        lambda: sb.table("course_registration_requests").select("id,student_id").eq("run_id", run_id).eq("status", "pending")
     )
     pending_ids = {str(r["student_id"]) for r in existing_pending if r.get("student_id")}
 
@@ -189,7 +172,7 @@ def dispatch_run_registration(
             }
             for stu in invited
         ]
-        sb.table("course_registration_requests").insert(req_rows).execute()
+        _insert_in_chunks(sb, "course_registration_requests", req_rows)
 
     channel_summary: Dict[str, Any] = {}
     if invited:

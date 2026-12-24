@@ -109,3 +109,19 @@ def announcements_db(fake_db, monkeypatch):
     db.defaults("announcements", updated_at=lambda: datetime.now(timezone.utc).isoformat())
     monkeypatch.setattr(announcements_module.notification_orchestrator, "notify_new_announcement", lambda **_k: None)
     return db
+
+
+@pytest.fixture
+def row_cap(monkeypatch):
+    """Make the in-memory database return at most 1,000 rows per request, like PostgREST."""
+    from tests.fakes.supabase import FakeQuery
+
+    real_execute = FakeQuery.execute
+
+    def capped(self):
+        resp = real_execute(self)
+        if isinstance(resp.data, list) and len(resp.data) > 1000:
+            resp.data = resp.data[:1000]
+        return resp
+
+    monkeypatch.setattr(FakeQuery, "execute", capped)

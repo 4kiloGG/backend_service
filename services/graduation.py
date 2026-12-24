@@ -16,6 +16,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.batch import BatchHistoryEntry
 from schemas.graduation import (
     GraduationCandidate,
@@ -130,23 +131,12 @@ def list_eligible_for_graduation(
     sb = get_supabase_client()
     target_ec = ec_year or ethiopian_year(clock.now().date())
     program_length = get_program_length_years(sb)
-    rows: List[Dict[str, Any]] = []
-    page_size = 1000
-    while True:
-        page = (
-            sb.table("students")
-            .select("id,member_id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
-            .eq("role", "student")
-            .eq("account_verified", "active")
-            .order("id")
-            .range(len(rows), len(rows) + page_size - 1)
-            .execute()
-            .data
-            or []
-        )
-        rows.extend(page)
-        if len(page) < page_size:
-            break
+    rows = read_all(
+        lambda: sb.table("students")
+        .select("id,member_id,user_id,first_name,last_name,email,department,academic_year,batch_year,role,account_verified")
+        .eq("role", "student")
+        .eq("account_verified", "active")
+    )
 
     items: List[GraduationCandidate] = []
     for row in rows:

@@ -14,6 +14,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from schemas.attendance_analytics import (
     AttendanceOverviewResponse,
     OverviewCourseRunItem,
@@ -77,13 +78,8 @@ def _build_scorecard_for_student(
     now = clock.now()
     current_ec = ethiopian_year(now.date())
 
-    enrollments = (
-        sb.table("course_enrollments")
-        .select("run_id,course_id,completed_at")
-        .eq("student_id", student_id)
-        .execute()
-        .data
-        or []
+    enrollments = read_all(
+        lambda: sb.table("course_enrollments").select("id,run_id,course_id,completed_at").eq("student_id", student_id)
     )
     run_ids = sorted({str(e["run_id"]) for e in enrollments if e.get("run_id")})
     completed_by_run = {
@@ -92,18 +88,11 @@ def _build_scorecard_for_student(
         if e.get("run_id")
     }
 
-    records = (
-        sb.table("attendance")
-        .select("*")
-        .eq("student_id", student_id)
-        .execute()
-        .data
-        or []
-    )
+    records = read_all(lambda: sb.table("attendance").select("*").eq("student_id", student_id))
     run_histories = _history_runs(sb, run_ids, [r for r in records if str(r.get("run_id")) in set(run_ids)])
     event_histories = _history_events(sb, [r for r in records if r.get("event_id")])
 
-    all_events = sb.table("events").select("id,title,starts_at").execute().data or []
+    all_events = read_all(lambda: sb.table("events").select("id,title,starts_at"))
     held_events_by_year: Dict[int, int] = defaultdict(int)
     event_years: Set[int] = set()
     for ev in all_events:
@@ -232,14 +221,7 @@ def _compute_run_analytics(
     current_ec: int,
 ) -> RunAttendanceAnalyticsResponse:
     rid = str(run["id"])
-    enrollments = (
-        sb.table("course_enrollments")
-        .select("student_id")
-        .eq("run_id", rid)
-        .execute()
-        .data
-        or []
-    )
+    enrollments = read_all(lambda: sb.table("course_enrollments").select("id,student_id").eq("run_id", rid))
     enrolled_ids = list({str(e["student_id"]) for e in enrollments if e.get("student_id")})
     enrolled_set = set(enrolled_ids)
 
@@ -290,7 +272,7 @@ def _compute_run_analytics(
             if titles_by_week.get(week.week_number) is None:
                 titles_by_week[week.week_number] = week.title
 
-    att_rows = sb.table("attendance").select("student_id,week_number").eq("run_id", rid).execute().data or []
+    att_rows = read_all(lambda: sb.table("attendance").select("id,student_id,week_number").eq("run_id", rid))
     present_pairs: Set[Tuple[str, int]] = set()
     for row in att_rows:
         sid = str(row.get("student_id") or "")
@@ -380,14 +362,13 @@ def get_attendance_overview(
     now = clock.now()
     target_ec = ec_year or ethiopian_year(now.date())
 
-    active_students = (
-        sb.table("students")
+    # A past year counts the people who were students then, including those graduated since.
+    statuses = ["active", "graduated"] if target_ec < ethiopian_year(now.date()) else ["active"]
+    active_students = read_all(
+        lambda: sb.table("students")
         .select("id,batch_year,academic_year,role,account_verified")
         .eq("role", "student")
-        .eq("account_verified", "active")
-        .execute()
-        .data
-        or []
+        .in_("account_verified", statuses)
     )
     if batch_year is not None:
         batch_student_ids = {
@@ -400,13 +381,8 @@ def get_attendance_overview(
         batch_student_ids = None
         active_student_count = len(active_students)
 
-    run_rows = (
-        sb.table("course_runs")
-        .select("id,course_id,ec_year,batch_year,status")
-        .eq("ec_year", target_ec)
-        .execute()
-        .data
-        or []
+    run_rows = read_all(
+        lambda: sb.table("course_runs").select("id,course_id,ec_year,batch_year,status").eq("ec_year", target_ec)
     )
     if batch_year is not None:
         run_rows = [r for r in run_rows if r.get("batch_year") == batch_year]
@@ -414,7 +390,7 @@ def get_attendance_overview(
     course_ids = list({str(r["course_id"]) for r in run_rows if r.get("course_id")})
     course_titles: Dict[str, Optional[str]] = {}
     if course_ids:
-        for c in sb.table("courses").select("id,title").in_("id", course_ids).execute().data or []:
+        for c in read_all_in(lambda: sb.table("courses").select("id,title"), "id", course_ids):
             course_titles[str(c["id"])] = c.get("title")
 
     overview_runs: List[OverviewCourseRunItem] = []
@@ -449,7 +425,7 @@ def get_attendance_overview(
         total_checkins=sum(r.total_checkins for r in overview_runs),
     )
 
-    all_events = sb.table("events").select("id,title,event_type_id,starts_at").execute().data or []
+    all_events = read_all(lambda: sb.table("events").select("id,title,event_type_id,starts_at"))
     year_events = [ev for ev in all_events if _event_ec_year(ev, target_ec) == target_ec]
     event_ids = [str(ev["id"]) for ev in year_events if ev.get("id")]
     type_ids = list({str(ev["event_type_id"]) for ev in year_events if ev.get("event_type_id")})
@@ -463,13 +439,8 @@ def get_attendance_overview(
 
     attendee_counts: Dict[str, int] = defaultdict(int)
     if event_ids:
-        ev_att_rows = (
-            sb.table("attendance")
-            .select("event_id,student_id,duplicate_of")
-            .in_("event_id", event_ids)
-            .execute()
-            .data
-            or []
+        ev_att_rows = read_all_in(
+            lambda: sb.table("attendance").select("id,event_id,student_id,duplicate_of"), "event_id", event_ids
         )
         seen_pairs: Set[Tuple[str, str]] = set()
         for row in ev_att_rows:

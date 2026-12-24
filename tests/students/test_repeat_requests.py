@@ -160,3 +160,15 @@ def test_admin_approve_moves_batch_keeps_family_and_updates_course_run_eligibili
 
     new_run = stu.post("/course-runs/registrations", json={"run_id": "run-2017"})
     assert new_run.status_code in (200, 201), new_run.text
+
+
+def test_approving_a_request_whose_batch_has_since_changed_is_refused(repeat_db, login):
+    req_id = login("student", "u-student").post("/repeat-requests", json={"reason": "x"}).json()["id"]
+    repeat_db.tables["students"][0]["batch_year"] = 2017  # an admin corrected the batch meanwhile
+
+    res = login("admin", "u-admin").post(f"/admin/repeat-requests/{req_id}/decide", json={"decision": "approve"})
+
+    assert res.status_code == 409
+    assert res.json()["error"]["message"] == "batch_changed_since_request"
+    assert repeat_db.tables["students"][0]["batch_year"] == 2017
+    assert repeat_db.tables["student_batch_history"] == []
