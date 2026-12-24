@@ -449,9 +449,17 @@ def get_attendance_overview(
         total_checkins=sum(r.total_checkins for r in overview_runs),
     )
 
-    all_events = sb.table("events").select("id,title,starts_at").execute().data or []
+    all_events = sb.table("events").select("id,title,event_type_id,starts_at").execute().data or []
     year_events = [ev for ev in all_events if _event_ec_year(ev, target_ec) == target_ec]
     event_ids = [str(ev["id"]) for ev in year_events if ev.get("id")]
+    type_ids = list({str(ev["event_type_id"]) for ev in year_events if ev.get("event_type_id")})
+    event_type_names: Dict[str, Optional[str]] = {}
+    if type_ids:
+        try:
+            for t in sb.table("event_types").select("id,name").in_("id", type_ids).execute().data or []:
+                event_type_names[str(t["id"])] = t.get("name")
+        except Exception:
+            pass
 
     attendee_counts: Dict[str, int] = defaultdict(int)
     if event_ids:
@@ -481,6 +489,8 @@ def get_attendance_overview(
         OverviewEventItem(
             event_id=str(ev["id"]),
             title=ev.get("title"),
+            event_type_id=str(ev["event_type_id"]) if ev.get("event_type_id") else None,
+            event_type_name=event_type_names.get(str(ev["event_type_id"])) if ev.get("event_type_id") else None,
             starts_at=ev.get("starts_at"),
             attendee_count=attendee_counts.get(str(ev["id"]), 0),
         )

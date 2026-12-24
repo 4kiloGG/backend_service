@@ -110,6 +110,8 @@ class OverviewCourseRunItem(BaseModel):
 class OverviewEventItem(BaseModel):
     event_id: str
     title: Optional[str] = None
+    event_type_id: Optional[str] = None
+    event_type_name: Optional[str] = None
     starts_at: Optional[datetime] = None
     attendee_count: int
 

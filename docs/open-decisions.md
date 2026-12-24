@@ -6,8 +6,6 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 
 | # | Topic | How it works now | Recommendation |
 | --- | --- | --- | --- |
-| Q35 | Event types (proposal §8) | Events have no type. | Admins keep a list of event types so past events compare like with like. **Open:** the list of types. |
-| Q36 | Reporting system (§9) | No reports or exports exist. | Admin-built report templates over a fixed list of data sources; PDF and Excel/CSV; on demand or scheduled on the worker; archived reports never change. **Open:** which paper reports the office files today, Amharic, stamp/signature block. |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
 
 ## Decided
@@ -53,6 +51,9 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | 2026-12-20 | Migrations folder (Q17) | `git mv` them into `supabase/migrations/` with CLI timestamps (same-day files ordered so tables come before their policies). Tell anyone who runs migrations by hand in the dashboard. |
 | 2026-12-20 | Batch on the student (proposal §1) (Q25) | Add `batch_year` (E.C.) + `joined_on`; year of study = current E.C. year − batch + 1, computed; returning students pick their batch at sign-up and the admin confirms on approval; batch history table. Convert freshman → 2019, sophomore → 2018, junior → 2017, senior → 2016; `graduate`/empty pick their batch in the app. |
 | 2026-12-23 | Proposal doc approval | Manager approved the proposals (Q25–Q33, plus Q35/Q36 in principle). Build order starts with Q25 (batch on the student + history), then proceeds through the rest in order. |
+| 2026-12-24 | Event types (Q35) | Admin-managed list seeded with 6 defaults: Fellowship, Bible Study, Conference, Workshop, Retreat, Service. |
+| 2026-12-24 | Reporting system (Q36) | Core reports (Attendance, Students/Batches, Courses, Families, Events) in PDF/CSV/Excel, Unicode/Amharic-safe with optional stamp/signature footer. |
+| 2026-12-24 | Public reads (Q-a) | Forum and resource library reads require sign-in; announcements and events remain public. |
 | 2026-12-20 | Same-week check-ins | One record per student per run per week number; a second check-in that week (any offering) returns the existing record. See ADR-0001 revision. |
 | 2026-12-20 | Test seams for the spec | (1) HTTP routes + in-memory fake + overridden user; (2) HTTP routes with the real token check, only token decoding stubbed (account status); (3) triggers and migrations against the local Supabase stack. Time via a patched clock. |
 | 2026-12-20 | Branches | All PRs target `dev-main`; current work lives on `core-architecture`; `main` protected until `dev-main` is verified. |

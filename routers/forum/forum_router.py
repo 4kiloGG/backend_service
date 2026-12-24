@@ -14,11 +14,11 @@ from schemas.reactions import ReactionRequest, ReactionSummaryResponse
 
 router = APIRouter(prefix="/forum", tags=["Forum"])
 
-@router.get("/posts", response_model=ForumPostListResponse)
+@router.get("/posts", response_model=ForumPostListResponse, dependencies=[Depends(get_current_user)])
 def list_posts(limit: int = Query(20, ge=1, le=100), cursor: Optional[str] = Query(None), category: Optional[str] = Query(None)):
     return list_forum_posts(limit=limit, cursor=cursor, category=category)
 
-@router.get("/posts/{post_id}", response_model=ForumPost)
+@router.get("/posts/{post_id}", response_model=ForumPost, dependencies=[Depends(get_current_user)])
 def get_post(post_id: str):
     return get_forum_post(post_id)
 
@@ -35,7 +35,7 @@ def delete_post(post_id: str, user: UserContext = Depends(get_current_user)):
     delete_forum_post(post_id, user.user_id, is_admin=(user.role == 'admin'))
     return None
 
-@router.get("/posts/{post_id}/comments", response_model=ForumCommentListResponse)
+@router.get("/posts/{post_id}/comments", response_model=ForumCommentListResponse, dependencies=[Depends(get_current_user)])
 def list_comments(post_id: str, limit: int = Query(50, ge=1, le=100), cursor: Optional[str] = Query(None), parent_id: Optional[str] = Query(None)):
     return list_forum_comments(post_id=post_id, limit=limit, cursor=cursor, parent_id=parent_id)
 
