@@ -13,3 +13,5 @@ python-multipart
 prometheus_client
 qrcode[pil]
 celery[redis]
+fpdf2
+openpyxl

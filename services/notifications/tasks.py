@@ -52,4 +52,17 @@ def complete_expired_course_runs() -> Dict[str, Any]:
     return res.model_dump()
 
 
-__all__ = ["dispatch_notification_batch", "complete_expired_course_runs"]
+@shared_task(name="services.reports.run_scheduled_reports")
+def run_scheduled_reports() -> Dict[str, Any]:
+    """Execute due scheduled report templates and archive immutable snapshots (Q36)."""
+    from services.reports.service import run_scheduled_reports as _run_scheduled
+
+    res = _run_scheduled()
+    return res.model_dump()
+
+
+__all__ = [
+    "dispatch_notification_batch",
+    "complete_expired_course_runs",
+    "run_scheduled_reports",
+]
