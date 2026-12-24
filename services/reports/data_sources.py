@@ -8,20 +8,25 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from core import clock
 from schemas.reports import ReportColumnMeta, ReportDataSourceMeta, ReportDataSourceName
-from services.attendance_analytics import _build_scorecard_for_student
+from schemas.course_curriculum import CourseOfferingDetail, CourseWeekDetail
+from services.attendance_history import _OFFERING_COLUMNS, _WEEK_COLUMNS
+from services.course_curriculum.reader import held_week_numbers
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 
 DATA_SOURCES: Dict[ReportDataSourceName, ReportDataSourceMeta] = {
     "attendance": ReportDataSourceMeta(
         key="attendance",
         label="Attendance",
-        description="Separate course and event attendance figures per active student (no combined score or ranking).",
+        description=(
+            "Separate course and event attendance figures per student (no combined score or ranking). "
+            "Graduates are included for past years; set include_graduated to choose."
+        ),
         columns=[
             ReportColumnMeta(key="member_id", label="Member ID"),
             ReportColumnMeta(key="full_name", label="Full Name"),
@@ -35,7 +40,7 @@ DATA_SOURCES: Dict[ReportDataSourceName, ReportDataSourceMeta] = {
             ReportColumnMeta(key="events_attended", label="Events Attended"),
             ReportColumnMeta(key="event_attendance_rate_pct", label="Event Rate (%)"),
         ],
-        filters=["ec_year", "batch_year"],
+        filters=["ec_year", "batch_year", "include_graduated"],
     ),
     "students": ReportDataSourceMeta(
         key="students",
@@ -170,42 +175,103 @@ def _parse_dt(value: Any) -> Optional[datetime]:
         return None
 
 
+def _rate_pct(present: int, total: int) -> Optional[float]:
+    return round(present / total * 100.0, 1) if total > 0 else None
+
+
+PAGE_SIZE = 1000  # PostgREST returns at most 1,000 rows per request
+
+
+def _read_all(make_query: Callable[[], Any]) -> List[Dict[str, Any]]:
+    """Every row of a query, page by page. ``make_query`` builds a fresh query for each page."""
+    rows: List[Dict[str, Any]] = []
+    while True:
+        page = make_query().order("id").range(len(rows), len(rows) + PAGE_SIZE - 1).execute().data or []
+        rows.extend(page)
+        if len(page) < PAGE_SIZE:
+            return rows
+
+
 def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Same figures as each student's scorecard, computed for everyone from a fixed set of queries."""
     ec_year = _as_optional_int(filters.get("ec_year"))
     batch_filter = _as_optional_int(filters.get("batch_year"))
-    current_ec = ethiopian_year(clock.now().date())
+    now = clock.now()
+    current_ec = ethiopian_year(now.date())
+    include_graduated = _as_optional_bool(filters.get("include_graduated"))
+    if include_graduated is None:
+        # A past year counts the people who were students then, including those graduated since.
+        include_graduated = ec_year is not None and ec_year < current_ec
+    statuses = ["active", "graduated"] if include_graduated else ["active"]
 
-    students = (
-        sb.table("students")
-        .select("*")
-        .eq("account_verified", "active")
-        .execute()
-        .data
-        or []
+    students = _read_all(lambda: sb.table("students").select("*").in_("account_verified", statuses))
+    enrollments = _read_all(lambda: sb.table("course_enrollments").select("id,student_id,run_id"))
+    run_year = {
+        str(r["id"]): _as_optional_int(r.get("ec_year"))
+        for r in _read_all(lambda: sb.table("course_runs").select("id,ec_year"))
+    }
+    offerings = [
+        CourseOfferingDetail(**row)
+        for row in _read_all(lambda: sb.table("course_offerings").select(_OFFERING_COLUMNS))
+        if row.get("run_id")
+    ]
+    weeks_by_offering: Dict[str, List[CourseWeekDetail]] = defaultdict(list)
+    for row in _read_all(lambda: sb.table("course_weeks").select(_WEEK_COLUMNS)):
+        weeks_by_offering[str(row["offering_id"])].append(CourseWeekDetail(**row))
+    held: Dict[str, set] = defaultdict(set)
+    for offering in offerings:
+        held[str(offering.run_id)] |= held_week_numbers(offering, weeks_by_offering.get(str(offering.id), []), now)
+
+    records = _read_all(
+        lambda: sb.table("attendance").select("id,student_id,run_id,week_number,event_id,duplicate_of,timestamp")
     )
+    events = {str(e["id"]): e for e in _read_all(lambda: sb.table("events").select("id,starts_at"))}
+    events_held_by_year: Dict[int, int] = defaultdict(int)
+    for ev in events.values():
+        starts = _parse_dt(ev.get("starts_at"))
+        if starts is not None and starts <= now:
+            events_held_by_year[ethiopian_year(starts.date())] += 1
+    events_held = events_held_by_year.get(ec_year, 0) if ec_year is not None else sum(events_held_by_year.values())
+
+    runs_of: Dict[str, set] = defaultdict(set)
+    for enr in enrollments:
+        if enr.get("run_id") and str(enr["run_id"]) in run_year:
+            runs_of[str(enr["student_id"])].add(str(enr["run_id"]))
+    present: Dict[Tuple[str, str], set] = defaultdict(set)
+    events_attended: Dict[str, int] = defaultdict(int)
+    for rec in records:
+        sid = str(rec.get("student_id"))
+        if rec.get("run_id") and rec.get("week_number") is not None:
+            present[(sid, str(rec["run_id"]))].add(rec["week_number"])
+        elif rec.get("event_id") and not rec.get("duplicate_of"):
+            ev = events.get(str(rec["event_id"])) or {}
+            when = _parse_dt(ev.get("starts_at")) or _parse_dt(rec.get("timestamp"))
+            if ec_year is None or (ethiopian_year(when.date()) if when else current_ec) == ec_year:
+                events_attended[sid] += 1
+
     rows: List[Dict[str, Any]] = []
     for student in students:
+        sid = str(student["id"])
         b_year = student_batch_year(student, current_ec)
         if batch_filter is not None and b_year != batch_filter:
             continue
-        scorecard = _build_scorecard_for_student(sb, student, ec_year=ec_year)
+        runs = [rid for rid in runs_of.get(sid, ()) if ec_year is None or run_year[rid] == ec_year]
+        attended = sum(len(present.get((sid, rid), ())) for rid in runs)
+        held_count = sum(len(held.get(rid, set()) | present.get((sid, rid), set())) for rid in runs)
+        graduated = student.get("account_verified") == "graduated"
         rows.append(
             {
-                "member_id": scorecard.member_id,
-                "full_name": scorecard.full_name or _full_name(student),
-                "batch_year": scorecard.batch_year,
-                "year_of_study": (
-                    scorecard.year_of_study
-                    if scorecard.year_of_study is not None
-                    else student_year_of_study(student, current_ec)
-                ),
-                "course_runs_enrolled": scorecard.course_attendance.courses_registered,
-                "course_meetings_held": scorecard.course_attendance.sessions_held,
-                "course_meetings_attended": scorecard.course_attendance.sessions_present,
-                "course_attendance_rate_pct": scorecard.course_attendance.attendance_rate_pct,
-                "events_held": scorecard.event_attendance.events_held,
-                "events_attended": scorecard.event_attendance.events_attended,
-                "event_attendance_rate_pct": scorecard.event_attendance.attendance_rate_pct,
+                "member_id": student.get("member_id"),
+                "full_name": _full_name(student),
+                "batch_year": b_year,
+                "year_of_study": None if graduated else student_year_of_study(student, current_ec),
+                "course_runs_enrolled": len(runs),
+                "course_meetings_held": held_count,
+                "course_meetings_attended": attended,
+                "course_attendance_rate_pct": _rate_pct(attended, held_count),
+                "events_held": events_held,
+                "events_attended": events_attended.get(sid, 0),
+                "event_attendance_rate_pct": _rate_pct(events_attended.get(sid, 0), events_held),
             }
         )
     # Alphabetical only — never rank students (Q30).
@@ -219,7 +285,7 @@ def _fetch_students(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     department_filter = filters.get("department")
     current_ec = ethiopian_year(clock.now().date())
 
-    students = sb.table("students").select("*").execute().data or []
+    students = _read_all(lambda: sb.table("students").select("*"))
     rows: List[Dict[str, Any]] = []
     for student in students:
         status = student.get("account_verified") or ""
@@ -254,11 +320,11 @@ def _fetch_courses(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     batch_filter = _as_optional_int(filters.get("batch_year"))
     status_filter = filters.get("status")
 
-    courses = sb.table("courses").select("id,code,title").execute().data or []
+    courses = _read_all(lambda: sb.table("courses").select("id,code,title"))
     course_map = {str(c["id"]): c for c in courses if c.get("id")}
 
-    runs = sb.table("course_runs").select("*").execute().data or []
-    enrollments = sb.table("course_enrollments").select("run_id,completed_at").execute().data or []
+    runs = _read_all(lambda: sb.table("course_runs").select("*"))
+    enrollments = _read_all(lambda: sb.table("course_enrollments").select("id,run_id,completed_at"))
     reg_counts: Dict[str, int] = defaultdict(int)
     comp_counts: Dict[str, int] = defaultdict(int)
     for enr in enrollments:
@@ -302,16 +368,11 @@ def _fetch_courses(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
 def _fetch_families(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     active_filter = _as_optional_bool(filters.get("active"))
 
-    families = sb.table("families").select("id,code,name,active").execute().data or []
-    members = (
-        sb.table("family_members")
-        .select("family_id,student_id,role,left_at")
-        .is_("left_at", None)
-        .execute()
-        .data
-        or []
+    families = _read_all(lambda: sb.table("families").select("id,code,name,active"))
+    members = _read_all(
+        lambda: sb.table("family_members").select("id,family_id,student_id,role,left_at").is_("left_at", None)
     )
-    students = sb.table("students").select("id,first_name,last_name").execute().data or []
+    students = _read_all(lambda: sb.table("students").select("id,first_name,last_name"))
     student_names = {str(s["id"]): _full_name(s) for s in students if s.get("id")}
 
     member_counts: Dict[str, int] = defaultdict(int)
@@ -353,15 +414,15 @@ def _fetch_events(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     ec_year = _as_optional_int(filters.get("ec_year"))
     event_type_filter = filters.get("event_type_id")
 
-    events = sb.table("events").select("*").execute().data or []
-    event_types = sb.table("event_types").select("id,name").execute().data or []
+    events = _read_all(lambda: sb.table("events").select("*"))
+    event_types = _read_all(lambda: sb.table("event_types").select("id,name"))
     type_names = {str(t["id"]): t.get("name") for t in event_types if t.get("id")}
 
-    attendance = sb.table("attendance").select("event_id").execute().data or []
+    attendance = _read_all(lambda: sb.table("attendance").select("id,event_id,duplicate_of"))
     attendee_counts: Dict[str, int] = defaultdict(int)
     for rec in attendance:
         eid = rec.get("event_id")
-        if eid:
+        if eid and not rec.get("duplicate_of"):  # repeat check-ins are kept as history only
             attendee_counts[str(eid)] += 1
 
     rows: List[Dict[str, Any]] = []
