@@ -5,7 +5,7 @@ from typing import Any
 from core import clock
 from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
-from schemas.registration.student import StudentRegistrationRequest
+from schemas.registration.student import StudentRegistrationRequest, is_aau_email
 from services.member_id import ensure_member_id
 from utils.ethiopian_calendar import ethiopian_year, normalize_year_of_study
 
@@ -32,6 +32,8 @@ class RegistrationService:
         self.supabase = get_supabase_client()
 
     def register_student(self, student_data: StudentRegistrationRequest):
+        if not is_aau_email(student_data.email):
+            raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
         resp = get_auth_client().auth.sign_up(
             {"email": student_data.email, "password": student_data.password}
         )

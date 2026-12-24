@@ -43,7 +43,7 @@ def _service(monkeypatch):
 
 def _payload():
     return StudentRegistrationRequest.model_validate({
-        "first_name": "A", "last_name": "B", "email": "a@gmail.com",
+        "first_name": "A", "last_name": "B", "email": "a@aau.edu.et",
         "password": "Password#1", "phone": "+251911000000",
         "department": "Information Systems", "year": 2,
     })

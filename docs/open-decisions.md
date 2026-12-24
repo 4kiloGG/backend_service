@@ -54,6 +54,9 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | 2026-12-24 | Event types (Q35) | Admin-managed list seeded with 6 defaults: Fellowship, Bible Study, Conference, Workshop, Retreat, Service. |
 | 2026-12-24 | Reporting system (Q36) | Core reports (Attendance, Students/Batches, Courses, Families, Events) in PDF/CSV/Excel, Unicode/Amharic-safe with optional stamp/signature footer. |
 | 2026-12-24 | Public reads (Q-a) | Forum and resource library reads require sign-in; announcements and events remain public. |
+| 2026-12-24 | /metrics in production (Q-b) | Disabled in production (ENV=production returns 404); remains available in development/test. |
+| 2026-12-24 | Course content access (Q-c) | Course recordings, recording comments/reactions, course resources, and course curriculum reads are restricted to students registered in that course (plus staff: admin and course_manager). Unregistered students receive 403 not_registered. |
+| 2026-12-24 | Registration email domain (AAU only) | Student registration accepts only Addis Ababa University (aau.edu.et) email addresses (exact domain @aau.edu.et or official subdomain *.aau.edu.et, case-insensitive). Enforced on both backend and mobile. |
 | 2026-12-20 | Same-week check-ins | One record per student per run per week number; a second check-in that week (any offering) returns the existing record. See ADR-0001 revision. |
 | 2026-12-20 | Test seams for the spec | (1) HTTP routes + in-memory fake + overridden user; (2) HTTP routes with the real token check, only token decoding stubbed (account status); (3) triggers and migrations against the local Supabase stack. Time via a patched clock. |
 | 2026-12-20 | Branches | All PRs target `dev-main`; current work lives on `core-architecture`; `main` protected until `dev-main` is verified. |

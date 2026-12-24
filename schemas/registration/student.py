@@ -1,7 +1,17 @@
 from datetime import date
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import Optional, Union
 from schemas.registration.account import AccountStatus
+
+
+def is_aau_email(email: str) -> bool:
+    """Accept only Addis Ababa University emails (@aau.edu.et or *.aau.edu.et)."""
+    parts = str(email).strip().lower().rsplit("@", 1)
+    if len(parts) != 2 or not parts[0]:
+        return False
+    domain = parts[1]
+    return domain == "aau.edu.et" or domain.endswith(".aau.edu.et")
+
 
 class StudentRegistrationRequest(BaseModel):
     """Incoming registration payload.
@@ -30,6 +40,21 @@ class StudentRegistrationRequest(BaseModel):
     joined_on: Optional[date] = Field(
         None, description="Date the student joined (defaults to today)"
     )
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value):
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def _require_aau_email(cls, value: str) -> str:
+        normalized = str(value).strip().lower()
+        if not is_aau_email(normalized):
+            raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
+        return normalized
 
 
 class StudentRegistrationResponse(BaseModel):
