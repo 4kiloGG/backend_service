@@ -7,6 +7,10 @@ limit, single, maybe_single and execute. Rows are plain
 dicts; inserted rows get an ``id`` and ``created_at`` when missing, plus any column
 defaults declared with ``defaults(table, column=value)``.
 
+``rpc`` calls the database's functions, mirrored in ``tests/fakes/db_functions.py``;
+``function(name, fn)`` replaces one, where ``fn(db, params)`` returns the result data.
+A function runs like a transaction: if it raises, every table is put back as it was.
+
 Unique keys can be declared per table to imitate database constraints, optionally
 only for rows matching a predicate (a partial unique index). A violation raises
 postgrest's APIError with code 23505, like the real client.
@@ -14,6 +18,7 @@ postgrest's APIError with code 23505, like the real client.
 
 from __future__ import annotations
 
+import copy
 import re
 import uuid
 from datetime import datetime, timezone
@@ -21,6 +26,8 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from postgrest.exceptions import APIError
+
+from tests.fakes.db_functions import DATABASE_FUNCTIONS
 
 Row = Dict[str, Any]
 Predicate = Callable[[Row], bool]
@@ -310,6 +317,7 @@ class FakeSupabase:
         self.tables: Dict[str, List[Row]] = {k: [dict(r) for r in v] for k, v in (tables or {}).items()}
         self.unique_keys: Dict[str, List[Tuple[Sequence[str], Optional[Predicate]]]] = {}
         self.column_defaults: Dict[str, Dict[str, Any]] = {}
+        self.functions: Dict[str, Callable[["FakeSupabase", Dict[str, Any]], Any]] = dict(DATABASE_FUNCTIONS)
 
     def defaults(self, table: str, **values: Any) -> "FakeSupabase":
         """Declare column defaults the database fills on insert (callables are called per row)."""
@@ -339,3 +347,26 @@ class FakeSupabase:
 
     def table(self, name: str) -> FakeQuery:
         return FakeQuery(self, name)
+
+    def function(self, name: str, fn: Callable[["FakeSupabase", Dict[str, Any]], Any]) -> "FakeSupabase":
+        """Replace (or add) a database function for ``rpc``; ``fn(db, params)`` returns its data."""
+        self.functions[name] = fn
+        return self
+
+    def rpc(self, name: str, params: Optional[Dict[str, Any]] = None):
+        db = self
+
+        class _Call:
+            def execute(self):
+                if name not in db.functions:
+                    raise APIError({"message": f"function {name} not declared", "code": "PGRST202",
+                                    "hint": None, "details": None})
+                saved = copy.deepcopy(db.tables)
+                try:
+                    data = db.functions[name](db, dict(params or {}))
+                except Exception:
+                    db.tables = saved
+                    raise
+                return SimpleNamespace(data=data, error=None, count=None)
+
+        return _Call()

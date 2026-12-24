@@ -48,13 +48,14 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #46 | — | Yearly graduation cron (Sene 30 = 7 July), admin-created students (`POST /admin/students`), report `include_graduated` and bulk attendance report, Telegram linking, inline notifications without Celery |
 | #47 | — | Review of #45: `next_member_id` no longer callable with the anon key (migration `20261224000010`); repeat approval refuses a stale batch (`batch_changed_since_request`); analytics, dispatch and graduation reads page past 1,000 rows (`core/supabase/paging.py`) |
 | #48 | — | Admin warned when a father or mother leaves a family with no other leader of that role (`services/families/leader_gap.py`; `warnings` on change and leave requests); self-chosen batch limited to the program years (`validate_self_selected_batch`, `batch_year_too_old`) |
+| #49 | — | Approving a family change request is one transaction (`approve_family_change_request`, migration `20261224000011`): a failure leaves the student in their old family with the request still pending; a request two admins approve at once is moved once (409 `family_change_request_already_decided`). The fake database now runs `rpc` calls (`tests/fakes/db_functions.py`) |
 
 ## Next
 
-1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000010` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000011` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
 3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
-4. **Waiting on the user (from the #45 review)**: the family move is two writes, not one transaction; Telegram invitations send one at a time.
+4. **Waiting on the user (from the #45 review)**: Telegram invitations send one at a time.
 5. **Mobile**: show request `warnings` to the admin before approving (`family_left_without_father` / `_mother`), and offer only the program years in the batch picker (`batch_year_too_old` otherwise).
 6. Open review item R3 (login rate limits on the hosted project).
 
@@ -74,6 +75,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).
 - CI uses placeholder settings (`SUPABASE_URL=http://127.0.0.1:9`); a test that needs a real Supabase must use `tests/local_stack/` or carry `live_supabase`.
 - `family_members` allows one *current* row per student and family (partial unique index on `left_at is null`); every "is this student in the family" check must filter `left_at is null`.
+- The fake database runs `rpc` calls against in-memory mirrors of the real functions in `tests/fakes/db_functions.py`, rolling every table back if one raises. A new database function needs a mirror there, plus a `tests/local_stack/` test of the real one; a test can swap one out with `db.function(name, fn)`.
 - Teammates' PRs come from forks: fetch with `git fetch origin pull/<n>/head:pr<n>`.
 - The `login` test fixture overrides `get_current_user`; routes using `get_optional_user` (open to anonymous readers) need seam 2 instead, as in `tests/blog/test_blog_drafts_hidden.py`.
 
