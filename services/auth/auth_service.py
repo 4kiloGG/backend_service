@@ -92,11 +92,15 @@ class AuthService:
         if not refresh_token:
             raise ValueError("Missing refresh token")
         # Exchange refresh token via supabase-py. The client has refresh_session.
-        resp = self.auth_client.auth.refresh_session(refresh_token)  # type: ignore[attr-defined]
+        try:
+            resp = self.auth_client.auth.refresh_session(refresh_token)  # type: ignore[attr-defined]
+        except AuthError as exc:
+            record_event("auth_refresh_failure")
+            raise ValueError("Invalid or expired refresh token.") from exc
         error = _get(resp, "error")
         if error:
             msg = _get(error, "message") or str(error)
-            record_event('auth_refresh_failure')
+            record_event("auth_refresh_failure")
             raise ValueError(msg)
         session = _get(resp, "session")
         user = _get(resp, "user")
@@ -105,30 +109,43 @@ class AuthService:
         access_token = _get(session, "access_token") or _get(session, "accessToken")
         new_refresh = _get(session, "refresh_token") or _get(session, "refreshToken") or refresh_token
         user_id = _get(user, "id")
-        user_metadata = _get(user, "user_metadata") or {}
         if not user_id or not access_token:
             raise ValueError("Incomplete session data returned.")
-        role = _get(user_metadata, "role", "student")
-        profile_complete = False
-        account_status = "active"  # default fallback
+        role = "student"
         try:
             prof_resp = (
                 self.supabase.table("students")
                 .select("phone,academic_year,department,account_verified,role")
                 .eq("user_id", user_id)
-                .single()
+                .maybe_single()
                 .execute()
             )
-            data = _get(prof_resp, "data") or {}
-            db_role = data.get("role")
-            if db_role in VALID_ROLES:
-                role = db_role
-            req = [data.get("phone"), data.get("academic_year"), data.get("department")]
-            profile_complete = all(v is not None and str(v).strip() != "" for v in req)
-            account_status = data.get("account_verified", "active")
+            data = _get(prof_resp, "data")
         except Exception as exc:
             logger.warning("auth refresh students lookup failed for user %s: %s", user_id, exc)
-        record_event('auth_refresh_success')
+            raise RuntimeError("Unable to verify account status.") from exc
+
+        if not data:
+            raise PermissionError("profile_required")
+
+        db_role = data.get("role")
+        if db_role in VALID_ROLES:
+            role = db_role
+        req = [data.get("phone"), data.get("academic_year"), data.get("department")]
+        profile_complete = all(v is not None and str(v).strip() != "" for v in req)
+
+        account_status = data.get("account_verified")
+        if account_status != "active":
+            if account_status == "pending":
+                raise PermissionError("Account is pending approval. Please wait for admin approval.")
+            elif account_status == "rejected":
+                raise PermissionError("Account registration was rejected. Contact support.")
+            elif account_status == "disabled":
+                raise PermissionError("Account is disabled. Contact support.")
+            else:
+                raise PermissionError("Account is not active.")
+
+        record_event("auth_refresh_success")
         return {
             "access_token": access_token,
             "refresh_token": new_refresh,
