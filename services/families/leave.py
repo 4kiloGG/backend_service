@@ -2,10 +2,11 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
+from postgrest.exceptions import APIError
 
 from core import clock
 from core.supabase.client import get_supabase_client
-from core.supabase.paging import read_all_in
+from core.supabase.paging import read_all, read_all_in
 from schemas.family import (
     CreateLeaveRequestRequest,
     CreateLeaveRequestResponse,
@@ -87,9 +88,10 @@ def _with_leader_warnings(sb, rows: List[Dict[str, Any]]) -> List[LeaveRequest]:
 def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
     """Admins see every request; leaders also see their family's; everyone sees their own."""
     sb = get_supabase_client()
-    table = sb.table("family_leave_requests")
     if admin:
-        rows = table.select("*").order("requested_at", desc=True).execute().data or []
+        rows = read_all(
+            lambda: sb.table("family_leave_requests").select("*").order("requested_at", desc=True)
+        )
         return LeaveRequestsListResponse(items=_with_leader_warnings(sb, rows))
     rows = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).execute().data or []
     family_id = _led_family_id(sb, str(user_id))
@@ -122,25 +124,34 @@ def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequest
     if not updates and decision is None:
         return AdminDecideLeaveRequestResponse(request=LeaveRequest(**existing))
 
-    if decision is not None:
-        # The admin decides; either way the request is closed.
-        merged = {**existing, **updates}
-        said_no = any(
-            merged.get(f"{leader}_answered_at") and merged.get(f"{leader}_approved") is False
-            for leader in ("father", "mother")
-        )
-        updates.update({"admin_approved": decision, "overrode_leaders": bool(decision and said_no), "resolved_at": now})
+    if decision is None:
+        upd = sb.table("family_leave_requests").update(updates).eq("id", request_id).execute().data[0]
+        return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd))
 
-    upd = sb.table("family_leave_requests").update(updates).eq("id", request_id).execute().data[0]
     warnings: List[str] = []
-    if decision is True:
-        [warned] = _with_leader_warnings(sb, [existing])
+    if decision:
+        [warned] = _with_leader_warnings(sb, [existing])  # read before the membership ends
         warnings = warned.warnings
-        if warnings:
-            logger.warning("leave request %s leaves a family without a leader: %s", request_id, warnings)
-        sb.table("family_members").update({"left_at": now}).eq("id", upd["member_id"]).execute()
-
+    upd = _close_leave_request(sb, request_id, payload, now)
+    if warnings:
+        logger.warning("leave request %s leaves a family without a leader: %s", request_id, warnings)
     return AdminDecideLeaveRequestResponse(request=LeaveRequest(**upd, warnings=warnings))
+
+def _close_leave_request(sb, request_id: str, payload: AdminDecideLeaveRequestRequest, now: str) -> Dict[str, Any]:
+    """Record the admin's decision and, if approved, end the membership: all or nothing, in the database."""
+    try:
+        return sb.rpc("decide_family_leave_request", {
+            "p_request_id": request_id,
+            "p_approved": payload.admin_approved,
+            "p_father": payload.father_approved,
+            "p_mother": payload.mother_approved,
+            "p_at": now,
+        }).execute().data[0]
+    except APIError as exc:
+        if "family_leave_request_closed" in str(exc):
+            raise HTTPException(status_code=400, detail="request already closed") from exc
+        raise
+
 
 def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResponse:
 

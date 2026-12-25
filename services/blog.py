@@ -8,23 +8,10 @@ import uuid
 from utils.uuid_utils import ensure_uuid
 from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
+from services.notifications.recipients import active_user_ids
 
 def _collect_active_user_ids(sb, exclude: Optional[str] = None) -> List[str]:
-    response = (
-        sb.table("students")
-        .select("user_id")
-        .eq("account_verified", "active")
-    )
-    rows = response.execute().data or []
-    user_ids = []
-    for row in rows:
-        uid = row.get("user_id")
-        if not uid:
-            continue
-        if exclude and uid == exclude:
-            continue
-        user_ids.append(uid)
-    return user_ids
+    return [uid for uid in active_user_ids(sb) if uid != exclude]
 
 
 def _build_blog_preview(post: BlogPost) -> str:

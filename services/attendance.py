@@ -9,6 +9,7 @@ from postgrest.exceptions import APIError
 from core import clock
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.event import stored_event_times
 from schemas.attendance import (
     AttendanceCreateManualRequest,
@@ -129,7 +130,8 @@ def _check_in_offering(student_id: str, offering: Dict[str, Any]) -> AttendanceR
     week = window.week.week if window.week else None
     if week is None:
         raise HTTPException(status_code=409, detail="no_course_week")
-
+    if _week_used_at_earlier_meeting(offering["id"], week.id, window.window_starts_at):
+        raise HTTPException(status_code=409, detail="week_not_published")
 
     row = {
         "student_id": student_id,
@@ -211,6 +213,26 @@ def _is_registered(student_id: str, run_id: str) -> bool:
     return bool(rows)
 
 
+def _week_used_at_earlier_meeting(offering_id: str, week_id: str, window_starts_at: datetime) -> bool:
+    """Whether students already scanned in for this week before the current meeting's window.
+
+    If so, the newest published week is last meeting's, and this meeting's isn't published
+    yet. A week nobody scanned for (a holiday, or published early) still counts.
+    """
+    rows = (
+        get_supabase_client().table("attendance")
+        .select("id")
+        .eq("course_offering_id", offering_id)
+        .eq("week_id", week_id)
+        .eq("method", "qr")
+        .lt("timestamp", window_starts_at.isoformat())
+        .limit(1)
+        .execute()
+        .data
+    )
+    return bool(rows)
+
+
 def _existing_run_week_record(student_id: str, run_id: str, week_number: int) -> Optional[Dict[str, Any]]:
     sb = get_supabase_client()
     rows = (
@@ -251,7 +273,7 @@ def mark_attendance_manual(user: UserContext, payload: AttendanceCreateManualReq
 
     sb = get_supabase_client()
     requested = list(dict.fromkeys(payload.student_ids))
-    known = {row["id"] for row in (sb.table("students").select("id").in_("id", requested).execute().data or [])}
+    known = {row["id"] for row in read_all_in(lambda: sb.table("students").select("id"), "id", requested)}
     registered = place.registered(sb, requested)
 
     results: List[ManualMarkResult] = []
@@ -306,9 +328,9 @@ class _WeekPlace:
     def registered(self, sb, student_ids: List[str]) -> set:
         if not self.run_id:
             return set()  # an offering outside any run has nobody registered in it
-        rows = (
-            sb.table("course_enrollments").select("student_id").eq("run_id", self.run_id)
-            .in_("student_id", student_ids).execute().data or []
+        rows = read_all_in(
+            lambda: sb.table("course_enrollments").select("student_id").eq("run_id", self.run_id),
+            "student_id", student_ids,
         )
         return {row["student_id"] for row in rows}
 

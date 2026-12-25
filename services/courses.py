@@ -3,6 +3,7 @@ from typing import List, Optional, Dict
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from services.course_runs import resolve_run_for_course
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 from .utils import get_student_id_by_userid
@@ -397,25 +398,25 @@ def list_enrollments(
     # Need student metadata; do manual join since Supabase python client lacks ORM joins. Assuming students table holds profile fields.
     include_ids = True
     try:
-        enroll_resp = (
-            sb.table("course_enrollments")
+        enroll_rows = read_all(
+            lambda: sb.table("course_enrollments")
             .select("id,student_id,completed_at,enrolled_at")
             .eq("course_id", course_id)
             .order("enrolled_at", desc=True)
-            .execute()
         )
     except APIError as exc:
         if "course_enrollments.id" not in str(exc):
             raise
         include_ids = False
-        enroll_resp = (
+        enroll_rows = (
             sb.table("course_enrollments")
             .select("student_id,completed_at,enrolled_at")
             .eq("course_id", course_id)
             .order("enrolled_at", desc=True)
             .execute()
+            .data
+            or []
         )
-    enroll_rows = enroll_resp.data or []
     if not enroll_rows:
         return EnrollmentListResponse(items=[])
     # Collect student ids
@@ -514,29 +515,28 @@ def list_enrollment_candidates(
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
-    enroll_resp = sb.table("course_enrollments").select("student_id").eq("course_id", course_id).execute()
-    enrolled_ids = {row.get("student_id") for row in (enroll_resp.data or []) if row.get("student_id")}
+    enrolled = read_all(lambda: sb.table("course_enrollments").select("student_id").eq("course_id", course_id))
+    enrolled_ids = {row.get("student_id") for row in enrolled if row.get("student_id")}
 
     current_ec = ethiopian_year(clock.now().date())
     batch_raw = (batch or "").strip()
     batch_year_filter = int(batch_raw) if batch_raw.isdigit() else None
 
-    query = (
-        sb.table("students")
-        .select("id,member_id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
-        .order("first_name")
-    )
-    if department:
-        query = query.eq("department", department)
-    if batch and batch_year_filter is None:
-        query = query.eq("academic_year", batch)
-    if gender:
-        query = query.eq("gender", gender)
+    def students_query():
+        query = (
+            sb.table("students")
+            .select("id,member_id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
+            .order("first_name")
+        )
+        if department:
+            query = query.eq("department", department)
+        if batch and batch_year_filter is None:
+            query = query.eq("academic_year", batch)
+        if gender:
+            query = query.eq("gender", gender)
+        return query
 
-    # Fetch extra rows to account for filtering/search exclusions
-    fetch_limit = min(max(limit * 4, 100), 500)
-    resp = query.limit(fetch_limit).execute()
-    rows = resp.data or []
+    rows = read_all(students_query)
 
     search_lc = (search or "").strip().lower()
     items = []

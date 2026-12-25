@@ -23,6 +23,7 @@ from schemas.notification import (
     NotificationType,
     UnreadCountResponse,
 )
+from services.notifications.recipients import active_user_ids
 
 
 class NotificationService:
@@ -404,25 +405,10 @@ class NotificationService:
         if bulk_request.target_users:
             target_users = bulk_request.target_users
         elif bulk_request.target_roles:
-            # Get users by roles
-            response = (
-                self.supabase.table("students")
-                .select("user_id")
-                .in_("role", bulk_request.target_roles)
-                .eq("account_verified", "active")
-                .execute()
-            )
-            target_users = [row["user_id"] for row in (response.data or [])]
+            target_users = active_user_ids(self.supabase, lambda q: q.in_("role", bulk_request.target_roles))
         else:
-            # Send to all active users
-            response = (
-                self.supabase.table("students")
-                .select("user_id")
-                .eq("account_verified", "active")
-                .execute()
-            )
-            target_users = [row["user_id"] for row in (response.data or [])]
-        
+            target_users = active_user_ids(self.supabase)
+
         if not target_users:
             return 0
         

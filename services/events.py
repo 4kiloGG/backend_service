@@ -6,6 +6,7 @@ import logging
 from fastapi import BackgroundTasks, HTTPException
 from postgrest.exceptions import APIError
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from schemas.event import (
     DEFAULT_REMINDER_OFFSETS_MINUTES,
     Event,
@@ -36,6 +37,7 @@ from utils.cursor import (
 )
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year
 from services.notifications.orchestrator import notification_orchestrator
+from services.notifications.recipients import active_user_ids
 
 logger = logging.getLogger("events")
 
@@ -92,14 +94,7 @@ def _queue_event_notifications(
     if not (-tolerance <= delta <= horizon):
         return
 
-    response = (
-        sb.table("students")
-        .select("user_id")
-        .eq("account_verified", "active")
-    )
-    result = response.execute()
-    rows = result.data or []
-    user_ids = [row.get("user_id") for row in rows if row.get("user_id")]
+    user_ids = active_user_ids(sb)
     if not user_ids:
         return
 
@@ -365,27 +360,18 @@ def list_event_attendees(event_id: str) -> EventAttendeesResponse:
     if not event_rows:
         raise HTTPException(status_code=404, detail="event_not_found")
 
-    rows = (
-        sb.table("attendance")
+    rows = read_all(
+        lambda: sb.table("attendance")
         .select("id,student_id,timestamp,method,duplicate_of")
         .eq("event_id", event_id)
         .is_("duplicate_of", None)
         .order("timestamp", desc=True)
-        .order("id", desc=True)
-        .execute()
-        .data
-        or []
     )
     student_ids = sorted({row["student_id"] for row in rows if row.get("student_id")})
     students: Dict[str, Dict[str, Any]] = {}
     if student_ids:
-        student_rows = (
-            sb.table("students")
-            .select("id,first_name,last_name,batch_year,academic_year")
-            .in_("id", student_ids)
-            .execute()
-            .data
-            or []
+        student_rows = read_all_in(
+            lambda: sb.table("students").select("id,first_name,last_name,batch_year,academic_year"), "id", student_ids
         )
         students = {student["id"]: student for student in student_rows}
 
@@ -606,15 +592,7 @@ def send_due_event_reminders() -> EventRemindersRunResponse:
         sched_utc = sched_dt.replace(tzinfo=timezone.utc) if sched_dt.tzinfo is None else sched_dt.astimezone(timezone.utc)
         sent_keys.add((str(log["event_id"]), int(log["offset_minutes"]), sched_utc.isoformat()))
 
-    active_students = (
-        sb.table("students")
-        .select("user_id")
-        .eq("account_verified", "active")
-        .execute()
-        .data
-        or []
-    )
-    user_ids = [row["user_id"] for row in active_students if row.get("user_id")]
+    user_ids = active_user_ids(sb)
 
     dispatched: List[EventReminderDispatchedItem] = []
     for ev in upcoming_events:

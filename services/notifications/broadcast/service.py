@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.notification import (
     BroadcastChannels,
     BroadcastHistory,
@@ -18,6 +19,7 @@ from schemas.notification import (
 )
 
 from ..orchestrator import NotificationRequest, notification_orchestrator
+from ..recipients import active_user_ids
 from . import history as history_repository
 
 
@@ -39,73 +41,27 @@ class BroadcastService:
                 requested = specific_user_ids or []
                 if not requested:
                     return []
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id,account_verified")
-                    .in_("user_id", requested)
-                    .execute()
+                rows = read_all_in(
+                    lambda: self.supabase.table("students").select("user_id,account_verified"), "user_id", requested
                 )
                 excluded = {
                     str(row["user_id"])
-                    for row in (response.data or [])
+                    for row in rows
                     if row.get("account_verified") == "graduated"
                 }
                 return [uid for uid in requested if str(uid) not in excluded]
 
             if target_type == BroadcastTargetType.ALL_USERS:
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id")
-                    .eq("account_verified", "active")
-                    .not_.is_("user_id", "null")
-                    .execute()
-                )
-                return [user["user_id"] for user in response.data or []]
-
+                return active_user_ids(self.supabase)
             if target_type == BroadcastTargetType.STUDENTS:
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id")
-                    .eq("role", "student")
-                    .eq("account_verified", "active")
-                    .not_.is_("user_id", "null")
-                    .execute()
-                )
-                return [user["user_id"] for user in response.data or []]
-
+                return active_user_ids(self.supabase, lambda q: q.eq("role", "student"))
             if target_type == BroadcastTargetType.TEACHERS:
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id")
-                    .in_("role", ["teacher", "staff", "instructor"])
-                    .eq("account_verified", "active")
-                    .not_.is_("user_id", "null")
-                    .execute()
-                )
-                return [user["user_id"] for user in response.data or []]
-
+                return active_user_ids(self.supabase, lambda q: q.in_("role", ["teacher", "staff", "instructor"]))
             if target_type == BroadcastTargetType.ADMINS:
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id")
-                    .eq("role", "admin")
-                    .eq("account_verified", "active")
-                    .not_.is_("user_id", "null")
-                    .execute()
-                )
-                return [user["user_id"] for user in response.data or []]
-
+                return active_user_ids(self.supabase, lambda q: q.eq("role", "admin"))
             if target_type == BroadcastTargetType.ACTIVE_USERS:
                 thirty_days_ago = (datetime.utcnow() - timedelta(days=30)).isoformat()
-                response = (
-                    self.supabase.table("students")
-                    .select("user_id")
-                    .eq("account_verified", "active")
-                    .gte("updated_at", thirty_days_ago)
-                    .not_.is_("user_id", "null")
-                    .execute()
-                )
-                return [user["user_id"] for user in response.data or []]
+                return active_user_ids(self.supabase, lambda q: q.gte("updated_at", thirty_days_ago))
 
         except Exception as exc:  # pragma: no cover - defensive fallback
             print(f"[ERROR] Failed to resolve broadcast targets: {exc}")

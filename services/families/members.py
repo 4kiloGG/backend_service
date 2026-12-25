@@ -4,6 +4,7 @@ Family member and CRUD operations.
 from typing import List, Dict, Any, Optional
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from schemas.family import (
     Family,
     FamilyMember,
@@ -28,17 +29,20 @@ def _quoted(value: str) -> str:
 
 def list_families(apostle_id: Optional[str] = None, search: Optional[str] = None) -> FamiliesListResponse:
     sb = get_supabase_client()
-    q = sb.table("families").select("id,code,name,created_at,active,apostle_id")
-    if apostle_id:
-        q = q.eq("apostle_id", apostle_id)
-    if search and search.strip():
-        # Case-insensitive search over code or name. The text is double-quoted (PostgREST's
-        # quoting inside a filter list) so commas, dots and parentheses stay text;
-        # LIKE's own pattern characters are escaped first.
-        pattern = _quoted(f"%{_like_literal(search.strip())}%")
-        q = q.or_(f"code.ilike.{pattern},name.ilike.{pattern}")  # type: ignore[attr-defined]
-    resp = q.order("code").execute()
-    rows = resp.data or []
+
+    def query():
+        q = sb.table("families").select("id,code,name,created_at,active,apostle_id")
+        if apostle_id:
+            q = q.eq("apostle_id", apostle_id)
+        if search and search.strip():
+            # Case-insensitive search over code or name. The text is double-quoted (PostgREST's
+            # quoting inside a filter list) so commas, dots and parentheses stay text;
+            # LIKE's own pattern characters are escaped first.
+            pattern = _quoted(f"%{_like_literal(search.strip())}%")
+            q = q.or_(f"code.ilike.{pattern},name.ilike.{pattern}")  # type: ignore[attr-defined]
+        return q.order("code")
+
+    rows = read_all(query)
     return FamiliesListResponse(items=[Family(**r) for r in rows])
 
 def get_family(family_id: str) -> FamilyResponse:
@@ -56,8 +60,7 @@ def get_family_members(family_id: str) -> FamilyMembersResponse:
     ids = list({r["student_id"] for r in rows})
     name_map: Dict[str, str] = {}
     if ids:
-        sresp = sb.table("students").select("id,first_name,last_name").in_("id", ids).execute()  # type: ignore
-        for s in (sresp.data or []):
+        for s in read_all_in(lambda: sb.table("students").select("id,first_name,last_name"), "id", ids):
             first = (s.get("first_name") or "").strip()
             last = (s.get("last_name") or "").strip()
             full = (first + " " + last).strip()
@@ -82,14 +85,14 @@ def assign_new_student(req: AssignNewStudentRequest) -> AssignNewStudentResponse
     current = sb.table("family_members").select("id").eq("student_id", req.student_id).is_("left_at", None).limit(1).execute().data
     if current:
         raise HTTPException(status_code=409, detail="already_in_family")
-    fam_resp = sb.table("families").select("id,code").eq("active", True).execute()
-    families = fam_resp.data or []
+    families = read_all(lambda: sb.table("families").select("id,code").eq("active", True))
     if not families:
         raise HTTPException(status_code=400, detail="no families exist")
     dept = (stu_rows[0].get("department") or "unknown").lower()
     active_ids = [f["id"] for f in families]
-    mem_resp = sb.table("family_members").select("family_id,student_id").in_("family_id", active_ids).is_("left_at", None).execute()
-    members = mem_resp.data or []
+    members = read_all_in(
+        lambda: sb.table("family_members").select("family_id,student_id").is_("left_at", None), "family_id", active_ids
+    )
     size_map: Dict[str, int] = {f["id"]: 0 for f in families}
     fam_member_ids: Dict[str, List[str]] = {f["id"]: [] for f in families}
     for row in members:
@@ -99,8 +102,7 @@ def assign_new_student(req: AssignNewStudentRequest) -> AssignNewStudentResponse
     all_member_ids = {sid for lst in fam_member_ids.values() for sid in lst}
     dept_map: Dict[str, str] = {}
     if all_member_ids:
-        dep_resp = sb.table("students").select("id,department").in_("id", list(all_member_ids)).execute()  # type: ignore
-        for r in (dep_resp.data or []):
+        for r in read_all_in(lambda: sb.table("students").select("id,department"), "id", list(all_member_ids)):
             dept_map[r["id"]] = (r.get("department") or "unknown").lower()
     best = None
     for f in families:

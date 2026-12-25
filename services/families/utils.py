@@ -4,6 +4,7 @@ Utility functions for family shuffling and allocation.
 from typing import List, Dict, Any, Tuple
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year
 
 _INACTIVE_STATUSES = {"graduated", "pending", "rejected", "disabled"}
@@ -11,8 +12,7 @@ _INACTIVE_STATUSES = {"graduated", "pending", "rejected", "disabled"}
 
 def _fetch_students_pool(exclude_ids: List[str]) -> List[Dict[str, Any]]:
     sb = get_supabase_client()
-    resp = sb.table("students").select("id,department,academic_year,batch_year,account_verified").execute()
-    rows = resp.data or []
+    rows = read_all(lambda: sb.table("students").select("id,department,academic_year,batch_year,account_verified"))
     pool = [
         r for r in rows
         if r["id"] not in exclude_ids and r.get("account_verified") not in _INACTIVE_STATUSES
