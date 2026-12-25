@@ -204,3 +204,42 @@ def test_a_week_published_during_the_meeting_counts_for_it(db, login, clock):
     resp = check_in(login, SUN)
     assert resp.status_code in (200, 201)
     assert resp.json()["week_id"] == "w-sun-3"
+
+
+def test_a_scan_before_this_weeks_lesson_is_published_is_refused(db, login, clock):
+    db.tables["course_weeks"] = [w for w in db.tables["course_weeks"] if w["id"] != "w-sun-3"]
+    assert check_in(login, SUN).status_code == 200  # week 2, on Sunday 20
+    clock.set(datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc))  # Sunday 27, week 3 not published yet
+
+    resp = check_in(login, SUN)
+
+    assert resp.status_code == 409
+    assert error(resp) == "week_not_published"
+    assert [r["week_number"] for r in db.tables["attendance"]] == [2]
+
+    # Once staff publish it, the same student checks in for the new week.
+    db.tables["course_weeks"].append(week("w-sun-3", SUN, 3, utc(27, 9, 5)))
+    clock.set(datetime(2026, 12, 27, 9, 10, tzinfo=timezone.utc))
+    assert check_in(login, SUN).json()["week_id"] == "w-sun-3"
+
+
+def test_a_student_absent_last_week_is_not_marked_present_for_it(db, login, clock):
+    db.tables["course_weeks"] = [w for w in db.tables["course_weeks"] if w["id"] != "w-sun-3"]
+    check_in(login, SUN)
+    db.tables["course_enrollments"].append({"id": "e-9", "course_id": "course-1", "run_id": RUN, "student_id": "s-9"})
+    db.student["id"] = "s-9"
+    clock.set(datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc))
+
+    assert error(check_in(login, SUN)) == "week_not_published"
+    assert [r["student_id"] for r in db.tables["attendance"]] == ["s-1"]
+
+
+def test_a_week_nobody_attended_yet_still_counts_after_a_skipped_meeting(db, login, clock):
+    # Sunday 20 was a holiday: nobody checked in, and staff keep week 2 for Sunday 27.
+    db.tables["course_weeks"] = [w for w in db.tables["course_weeks"] if w["id"] != "w-sun-3"]
+    clock.set(datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc))
+
+    resp = check_in(login, SUN)
+
+    assert resp.status_code == 200
+    assert resp.json()["week_id"] == "w-sun-2"

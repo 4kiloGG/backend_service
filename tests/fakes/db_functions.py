@@ -61,7 +61,32 @@ def approve_family_change_request(db, params: Dict[str, Any]) -> List[Dict[str, 
     }).eq("id", request_id).execute().data
 
 
+def decide_family_leave_request(db, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Mirror of ``decide_family_leave_request`` (migration 20261224000013)."""
+    request_id, approved, at = params["p_request_id"], params["p_approved"], params["p_at"]
+    open_requests = [
+        r for r in db.tables.get("family_leave_requests", [])
+        if r["id"] == request_id and not r.get("resolved_at") and not r.get("cancelled_at")
+    ]
+    if not open_requests:
+        raise APIError({"message": "family_leave_request_closed", "code": "P0001", "hint": None, "details": None})
+    updates: Dict[str, Any] = {"admin_approved": approved, "resolved_at": at}
+    for leader in ("father", "mother"):
+        if params[f"p_{leader}"] is not None:
+            updates[f"{leader}_approved"] = params[f"p_{leader}"]
+            updates[f"{leader}_answered_at"] = at
+    merged = {**open_requests[0], **updates}
+    updates["overrode_leaders"] = approved and any(
+        merged.get(f"{leader}_answered_at") and not merged.get(f"{leader}_approved") for leader in ("father", "mother")
+    )
+    decided = db.table("family_leave_requests").update(updates).eq("id", request_id).execute().data
+    if approved:
+        db.table("family_members").update({"left_at": at}).eq("id", decided[0]["member_id"]).is_("left_at", None).execute()
+    return decided
+
+
 DATABASE_FUNCTIONS: Dict[str, Callable[[Any, Dict[str, Any]], Any]] = {
     "next_member_id": next_member_id,
     "approve_family_change_request": approve_family_change_request,
+    "decide_family_leave_request": decide_family_leave_request,
 }

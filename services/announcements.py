@@ -15,6 +15,7 @@ from core.metrics import record_event
 from utils.uuid_utils import ensure_uuid
 from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
+from services.notifications.recipients import active_user_ids
 
 logger = logging.getLogger("announcements")
 
@@ -99,14 +100,7 @@ def create_announcement(payload: AnnouncementCreate, *, background_tasks: Option
         tags_lower = set()
 
     try:
-        response = (
-            sb.table("students")
-            .select("user_id")
-            .eq("account_verified", "active")
-        )
-        result = response.execute()
-        rows = result.data or []
-        user_ids = [item.get("user_id") for item in rows if item.get("user_id")]
+        user_ids = active_user_ids(sb)
         if user_ids:
             preview = announcement.body
             if len(preview) > 140:

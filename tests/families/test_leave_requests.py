@@ -7,6 +7,9 @@ signs in as u-kid; their student id is s-kid.
 from __future__ import annotations
 
 import pytest
+from postgrest.exceptions import APIError
+
+from tests.fakes.supabase import FakeQuery
 
 STAMP = "2026-09-11T00:00:00+00:00"
 
@@ -51,3 +54,37 @@ def test_leave_request_cancel(db, login):
     assert c.status_code == 200, c.text
     assert db.tables["family_leave_requests"][0]["cancelled_at"] is not None
     assert db.tables["family_members"][0]["left_at"] is None
+
+
+def test_an_approval_that_fails_halfway_changes_nothing(db, login, monkeypatch):
+    req_id = ask_to_leave(login, "Moving away")
+    real_execute = FakeQuery.execute
+
+    def failing(self):
+        if self._table == "family_members" and self._op == "update":
+            raise APIError({"message": "connection lost", "code": "08006", "hint": None, "details": None})
+        return real_execute(self)
+
+    monkeypatch.setattr(FakeQuery, "execute", failing)
+    try:
+        assert login("admin").post(f"/families/leave_requests/{req_id}/admin_decide",
+                                   json={"admin_approved": True}).status_code != 200
+    except APIError:
+        pass
+
+    [request] = db.tables["family_leave_requests"]
+    assert (request["resolved_at"], request["admin_approved"]) == (None, False)
+    assert db.tables["family_members"][0]["left_at"] is None
+
+
+def test_a_request_closed_by_someone_else_meanwhile_is_refused(db, login):
+    req_id = ask_to_leave(login, "Moving away")
+
+    def closed(_db, _params):
+        raise APIError({"message": "family_leave_request_closed", "code": "P0001", "hint": None, "details": None})
+
+    db.function("decide_family_leave_request", closed)
+    res = login("admin").post(f"/families/leave_requests/{req_id}/admin_decide", json={"admin_approved": True})
+
+    assert res.status_code == 400
+    assert "request already closed" in res.text

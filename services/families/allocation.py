@@ -6,6 +6,7 @@ import hashlib, random
 from fastapi import HTTPException
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from .core import _validate_students_exist
 from schemas.family import (
     AllocationPreviewRequest,
@@ -32,15 +33,13 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     # Validate students exist (leaders, apostles, freshmen)
     _validate_students_exist(req.freshmen_ids + req.mother_ids + req.father_ids + req.apostle_ids)
     sb = get_supabase_client()
-    fam_resp = sb.table("families").select("id,code,apostle_id,active").eq("active", True).order("code").execute()
-    families = fam_resp.data or []
+    families = read_all(lambda: sb.table("families").select("id,code,apostle_id,active").eq("active", True).order("code"))
     fam_ids = [f["id"] for f in families]
     # Current members only: a student who left (left_at set) is unassigned again and
     # neither counts toward the family's size nor leads it.
-    members = (
-        sb.table("family_members").select("family_id,student_id,role")
-        .in_("family_id", fam_ids).is_("left_at", None).execute().data or []
-    ) if fam_ids else []
+    members = read_all_in(
+        lambda: sb.table("family_members").select("family_id,student_id,role").is_("left_at", None), "family_id", fam_ids
+    )
     size_map: Dict[str,int] = {f["id"]:0 for f in families}
     parent_map: Dict[str, Dict[str, str]] = {f["id"]: {"mother": None, "father": None} for f in families}  # type: ignore
     for m in members:
@@ -94,8 +93,8 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
     assigned_student_ids = {m["student_id"] for m in members}
     graduated_ids = set()
     if req.freshmen_ids:
-        stu_resp = sb.table("students").select("id,account_verified").in_("id", req.freshmen_ids).execute()
-        graduated_ids = {str(r["id"]) for r in (stu_resp.data or []) if r.get("account_verified") == "graduated"}
+        rows = read_all_in(lambda: sb.table("students").select("id,account_verified"), "id", req.freshmen_ids)
+        graduated_ids = {str(r["id"]) for r in rows if r.get("account_verified") == "graduated"}
     input_unique = list(dict.fromkeys(req.freshmen_ids))
     excluded_graduated = [sid for sid in input_unique if str(sid) in graduated_ids]
     if excluded_graduated:
@@ -134,9 +133,7 @@ def preview_allocation(req: AllocationPreviewRequest) -> AllocationPreviewRespon
 
 def commit_allocation(req: AllocationCommitRequest, executed_by_user_id: str):
     sb = get_supabase_client()
-    fam_resp = sb.table("families").select("id,code,apostle_id").eq("active", True).execute()
-    active_families = fam_resp.data or []
-    existing_active_count = len(active_families)
+    existing_active_count = len(read_all(lambda: sb.table("families").select("id").eq("active", True)))
     expected_hash = _hash_allocation_input(req, existing_active_count)
     if expected_hash != req.accepted_preview_hash:
         raise HTTPException(status_code=400, detail="preview hash mismatch; refresh preview")

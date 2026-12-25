@@ -12,6 +12,7 @@ logger = logging.getLogger("notifications.orchestrator")
 from core.config import get_settings
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.notification import (
     NOTIFICATION_TEMPLATES,
     NotificationChannel,
@@ -760,23 +761,18 @@ class NotificationOrchestrator:
         email_map: Dict[str, str] = {}
 
         try:
-            response = (
-                get_supabase_client()
-                .table("students")
-                .select("user_id,email")
-                .in_("user_id", unique_ids)
-                .execute()
+            rows = read_all_in(
+                lambda: get_supabase_client().table("students").select("user_id,email"), "user_id", unique_ids
             )
         except Exception as exc:  # pragma: no cover - database connectivity issues
             print(f"[WARN] Failed to load user emails: {exc}")
-            response = None
+            rows = []
 
-        if response is not None:
-            for row in response.data or []:
-                user_id = row.get("user_id")
-                email = row.get("email")
-                if isinstance(user_id, str) and isinstance(email, str) and email:
-                    email_map[user_id] = email
+        for row in rows:
+            user_id = row.get("user_id")
+            email = row.get("email")
+            if isinstance(user_id, str) and isinstance(email, str) and email:
+                email_map[user_id] = email
 
         missing_ids = [uid for uid in unique_ids if uid not in email_map]
         if missing_ids:

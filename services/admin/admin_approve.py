@@ -6,6 +6,7 @@ from datetime import date
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.registration.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
@@ -29,16 +30,12 @@ class AdminApprove:
 
     def get_pending_users(self) -> List[Dict[str, Any]]:
         """Fetch all users with pending account status."""
-        resp = (
-            self.supabase.table("students")
+        rows = read_all(
+            lambda: self.supabase.table("students")
             .select("id,user_id,first_name,last_name,email,phone,department,academic_year,batch_year,joined_on,created_at")
             .eq("account_verified", AccountStatus.PENDING.value)
-            .execute()
         )
-        if hasattr(resp, "error") and resp.error:
-            raise ValueError(f"Failed to fetch pending users: {resp.error}")
         current_ec = ethiopian_year(clock.now().date())
-        rows = resp.data or []
         return [
             {**row, "year_of_study": student_year_of_study(row, current_ec)}
             for row in rows

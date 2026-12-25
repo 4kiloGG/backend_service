@@ -37,7 +37,9 @@ def db(fake_db, monkeypatch, clock):
         attendance_module,
         "get_current_session_window",
         lambda *_a, **_k: SimpleNamespace(
-            window_open=True, week=SimpleNamespace(week=SimpleNamespace(id="w-1", week_number=1))
+            window_open=True,
+            window_starts_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+            week=SimpleNamespace(week=SimpleNamespace(id="w-1", week_number=1)),
         ),
     )
     return db

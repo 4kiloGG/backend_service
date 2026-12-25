@@ -50,14 +50,14 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #48 | — | Admin warned when a father or mother leaves a family with no other leader of that role (`services/families/leader_gap.py`; `warnings` on change and leave requests); self-chosen batch limited to the program years (`validate_self_selected_batch`, `batch_year_too_old`) |
 | #49 | — | Approving a family change request is one transaction (`approve_family_change_request`, migration `20261224000011`): a failure leaves the student in their old family with the request still pending; a request two admins approve at once is moved once (409 `family_change_request_already_decided`). The fake database now runs `rpc` calls (`tests/fakes/db_functions.py`) |
 | #51 | — | Course invitations by Telegram go out after the admin's reply (FastAPI background task), about 25 a second in parallel, waiting out Telegram's 429s. Each invitation saves `telegram_status` (`queued`/`sent`/`failed`/`skipped`), `telegram_error` and `telegram_sent_at` (migration `20261224000012`); the run's invitation list returns `telegram_counts` and now pages past 1,000 rows |
+| #52 | — | Student list pages show everyone once, and search and `unassigned_only` look past the first page; every remaining whole-list read pages past 1,000 rows (`active_user_ids` in `services/notifications/recipients.py` is the one source for "everyone active"). Deciding a leave request is one transaction (`decide_family_leave_request`, migration `20261224000013`). A scan before this meeting's week is published is refused (409 `week_not_published`) instead of returning last week's record |
 
 ## Next
 
-1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000012` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000013` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
-3. **Mobile**: a "Link Telegram" button (`POST /profile/me/telegram/link`, open the returned URL; `profile.telegram_linked`), and an admin "Add student" form (`POST /admin/students`).
-4. **Mobile**: show each invitation's `telegram_status` and the run's `telegram_counts` to staff; show request `warnings` to the admin before approving (`family_left_without_father` / `_mother`), and offer only the program years in the batch picker (`batch_year_too_old` otherwise).
-5. Open review item R3 (login rate limits on the hosted project).
+3. **Mobile, the current phase (due 1 Jan 2027)**: five issues for the team about logic, state and API work, not UI: 4kiloGG/mobile_app #18–#22, with setup and rules in the pinned #17. Between them they cover every backend feature the app doesn't use yet. mobile_app PR #16 (event reminders, AAU sign-up) is open into `dev`.
+4. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
 
@@ -71,6 +71,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 - Big reads must page past PostgREST's 1,000-row cap: use `read_all` / `read_all_in` from `core/supabase/paging.py` (fresh query per page, ordered by `id`; `in_` lists in chunks of 100). Test with the `row_cap` fixture, which makes the fake return at most 1,000 rows.
 - Postgres lets everyone execute a new function by default: a `SECURITY DEFINER` function must `revoke ... from public, anon, authenticated` and `set search_path = public` in its migration (see `20261224000010`).
 - No Celery worker runs in production: scheduled work goes through `/internal/cron/*` (GitHub Actions + `CRON_SECRET`), and queued notifications send inline when no broker is set.
+- `week_not_published` is decided from QR scans made for that week before the current meeting's window (`_week_used_at_earlier_meeting`), not from the timetable, so a week nobody scanned for (a holiday) can still be used. A week taught over two meetings must be marked by hand at the second.
 - `Closes #N` does not auto-close issues for PRs into `dev-main` (the default branch is `main`): close each issue by hand after merging.
 - The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).
 - CI uses placeholder settings (`SUPABASE_URL=http://127.0.0.1:9`); a test that needs a real Supabase must use `tests/local_stack/` or carry `live_supabase`.

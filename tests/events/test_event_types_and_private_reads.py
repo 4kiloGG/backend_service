@@ -16,6 +16,8 @@ STAMP = "2026-12-24T09:00:00+00:00"
 @pytest.fixture
 def et_db(fake_db, clock, monkeypatch):
     clock.set(datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc))
+    # Creating an event soon to start sends notices; these tests are about event types.
+    monkeypatch.setattr("services.events.notification_orchestrator.notify_event_reminder", lambda **_k: None)
     db = fake_db(
         "security.authz",
         "services.events",

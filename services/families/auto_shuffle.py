@@ -7,6 +7,7 @@ import random, hashlib
 from fastapi import HTTPException, Request
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.family import (
     ShufflePreviewResponse, ShuffleFamilyPreview
 )
@@ -25,47 +26,32 @@ def auto_shuffle_preview(seed: str = None) -> ShufflePreviewResponse:
     sb = get_supabase_client()
     current_ec = ethiopian_year(clock.now().date())
     # 1. Fetch all unassigned eligible Year-1 students (by batch_year or legacy academic_year)
-    students_resp = sb.table("students").select("id,department,academic_year,batch_year,gender,account_verified").execute()
-    all_students = students_resp.data or []
+    all_students = read_all(
+        lambda: sb.table("students").select("id,department,academic_year,batch_year,gender,account_verified")
+    )
     student_by_id = {str(s["id"]): s for s in all_students if s.get("id")}
     all_freshmen = [
         s for s in all_students
         if _is_eligible_student_status(s) and student_year_of_study(s, current_ec) == 1
     ]
-    assigned_resp = (
-        sb.table("family_members")
-        .select("student_id")
-        .in_("student_id", [f["id"] for f in all_freshmen])
-        .is_("left_at", None)
-        .execute()
-        if all_freshmen
-        else type('obj', (object,), {'data': []})()
-    )
-    assigned_ids = {r["student_id"] for r in (assigned_resp.data or [])}
+    current_members = read_all(lambda: sb.table("family_members").select("student_id,role").is_("left_at", None))
+    assigned_ids = {r["student_id"] for r in current_members}
     unassigned_freshmen = [f for f in all_freshmen if f["id"] not in assigned_ids]
     # Split by gender
     male_freshmen = [f for f in unassigned_freshmen if (f.get("gender") or '').lower() == 'male']
     female_freshmen = [f for f in unassigned_freshmen if (f.get("gender") or '').lower() == 'female']
     # 2. Fetch all unassigned mothers and fathers from leader_candidate_submissions
-    mother_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "mother").execute()
-    father_cand_resp = sb.table("leader_candidate_submissions").select("student_id").eq("type", "father").execute()
+    candidates = read_all(lambda: sb.table("leader_candidate_submissions").select("student_id,type"))
     all_mother_ids = [
-        r["student_id"] for r in (mother_cand_resp.data or [])
-        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+        r["student_id"] for r in candidates
+        if r["type"] == "mother" and _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
     ]
     all_father_ids = [
-        r["student_id"] for r in (father_cand_resp.data or [])
-        if _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
+        r["student_id"] for r in candidates
+        if r["type"] == "father" and _is_eligible_student_status(student_by_id.get(str(r["student_id"]), {}))
     ]
     # Exclude those currently assigned as family leaders
-    leader_resp = (
-        sb.table("family_members")
-        .select("student_id,role")
-        .in_("role", ["mother", "father"])
-        .is_("left_at", None)
-        .execute()
-    )
-    leader_ids = {r["student_id"] for r in (leader_resp.data or [])}
+    leader_ids = {r["student_id"] for r in current_members if r.get("role") in ("mother", "father")}
     unassigned_mothers = [sid for sid in all_mother_ids if sid not in leader_ids]
     unassigned_fathers = [sid for sid in all_father_ids if sid not in leader_ids]
     # 3. Pair mothers and fathers to form new families

@@ -3,6 +3,7 @@ Core family helpers and validation utilities.
 """
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all, read_all_in
 from schemas.family import FamilyShuffleRun
 from typing import Dict, Any, List
 import uuid
@@ -11,8 +12,7 @@ def _validate_students_exist(ids):
     if not ids:
         return
     sb = get_supabase_client()
-    resp = sb.table("students").select("id").in_("id", ids).execute()  # type: ignore
-    found = {r["id"] for r in (resp.data or [])}
+    found = {r["id"] for r in read_all_in(lambda: sb.table("students").select("id"), "id", ids)}
     missing = [i for i in ids if i not in found]
     if missing:
         raise HTTPException(status_code=400, detail=f"unknown student ids: {missing}")
@@ -37,11 +37,11 @@ def get_shuffle_run_detail(run_id: str) -> Dict[str, Any]:
     ).eq("id", run_id).single().execute()
     if not run_resp.data:
         raise HTTPException(status_code=404, detail="shuffle run not found")
-    fam_resp = sb.table("families").select("id,code,name,apostle_id,active").eq("shuffle_run_id", run_id).execute()
-    fam_rows = fam_resp.data or []
+    fam_rows = read_all(
+        lambda: sb.table("families").select("id,code,name,apostle_id,active").eq("shuffle_run_id", run_id)
+    )
     fam_ids = [f["id"] for f in fam_rows]
-    mem_resp = sb.table("family_members").select("family_id,student_id,role").in_("family_id", fam_ids).execute() if fam_ids else type('obj',(object,),{'data': []})()
-    members = mem_resp.data or []
+    members = read_all_in(lambda: sb.table("family_members").select("family_id,student_id,role"), "family_id", fam_ids)
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     for m in members:
         grouped.setdefault(m["family_id"], []).append(m)
@@ -92,8 +92,7 @@ def get_family_for_user(user_id: str) -> Dict[str, Any]:
     ids = list({m["student_id"] for m in members})
     name_map: Dict[str, str] = {}
     if ids:
-        sresp = sb.table("students").select("id,first_name,last_name").in_("id", ids).execute()  # type: ignore
-        for s in (sresp.data or []):
+        for s in read_all_in(lambda: sb.table("students").select("id,first_name,last_name"), "id", ids):
             first = (s.get("first_name") or "").strip()
             last = (s.get("last_name") or "").strip()
             full = (first + " " + last).strip()
