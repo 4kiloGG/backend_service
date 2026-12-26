@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Any, Dict, List
 from datetime import date, datetime
 
@@ -90,7 +90,13 @@ class CreateCourseResourceRequest(BaseModel):
     duration_sec: int | None = Field(default=None, ge=0)
     metadata: Dict[str, Any] | None = None
     session_id: str | None = None
-    block_id: str | None = None
+    block_id: str = Field(description="The session block the resource belongs to")
+
+    @model_validator(mode="after")
+    def _needs_a_target(self):
+        if not self.url and not self.storage_path:
+            raise ValueError("url or storage_path is required")
+        return self
 
 
 class CreateCourseResourceResponse(BaseModel):
@@ -137,6 +143,7 @@ class UpdateCourseResponse(BaseModel):
 
 class EnrollmentUpsertRequest(BaseModel):
     student_ids: list[str]
+    run_id: str | None = None  # course run to register into; defaults to the course's current run
     completed: bool | None = None  # If provided and true -> set completed_at
 
 class EnrollmentUpsertResponse(BaseModel):
@@ -151,9 +158,12 @@ class RecordingDetailResponse(BaseModel):
 class EnrollmentListItem(BaseModel):
     id: str | None = None
     student_id: str
+    member_id: str | None = None
     student_name: str | None = None
     department: str | None = None
     academic_year: str | None = None
+    batch_year: int | None = None
+    year_of_study: int | None = None
     gender: str | None = None
     enrolled_at: datetime | None = None
     completed_at: datetime | None = None
@@ -165,9 +175,12 @@ class EnrollmentListResponse(BaseModel):
 
 class EnrollmentCandidate(BaseModel):
     student_id: str
+    member_id: str | None = None
     student_name: str | None = None
     department: str | None = None
     academic_year: str | None = None
+    batch_year: int | None = None
+    year_of_study: int | None = None
     gender: str | None = None
 
 

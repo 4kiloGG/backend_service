@@ -13,18 +13,22 @@ from schemas.notification import (
     PushNotificationRequest,
 )
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/push", tags=["push_notifications"])
 
 
 @router.post("/register-device", response_model=dict)
-async def register_device_token(
+def register_device_token(
     device_data: DeviceTokenCreate,
     current_user: UserContext = Depends(get_current_user)
 ):
     """Register a device token for push notifications."""
     
     try:
-        result = await expo_push_service.register_device_token(
+        result = expo_push_service.register_device_token(
             user_id=current_user.user_id,
             token=device_data.token,
             platform=device_data.platform,
@@ -32,19 +36,21 @@ async def register_device_token(
         )
         return result
         
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.delete("/unregister-device")
-async def unregister_device_token(
+def unregister_device_token(
     token: str,
     current_user: UserContext = Depends(get_current_user)
 ):
     """Unregister a device token."""
     
     try:
-        result = await expo_push_service.unregister_device_token(token)
+        result = expo_push_service.unregister_device_token(current_user.user_id, token)
         return result
         
     except Exception as e:
@@ -52,7 +58,7 @@ async def unregister_device_token(
 
 
 @router.get("/my-devices")
-async def get_my_devices(
+def get_my_devices(
     current_user: UserContext = Depends(get_current_user)
 ):
     """Get current user's registered devices."""
@@ -78,13 +84,13 @@ async def get_my_devices(
 
 
 @router.post("/test")
-async def send_test_notification(
-    current_user: UserContext = Depends(get_current_user)
+def send_test_notification(
+    current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send a test push notification to current user."""
     
     try:
-        result = await expo_push_service.send_test_notification(current_user.user_id)
+        result = expo_push_service.send_test_notification(current_user.user_id)
         return result
         
     except Exception as e:
@@ -93,14 +99,14 @@ async def send_test_notification(
 
 # Admin endpoints
 @router.post("/admin/send")
-async def admin_send_push_notification(
+def admin_send_push_notification(
     request: PushNotificationRequest,
     current_user: UserContext = Depends(require_role("admin"))
 ):
     """Send push notification to specific user (admin only)."""
     
     try:
-        result = await expo_push_service.send_push_notification(
+        result = expo_push_service.send_push_notification(
             user_id=request.user_id,
             title=request.notification.title,
             body=request.notification.body,
@@ -115,7 +121,7 @@ async def admin_send_push_notification(
 
 
 @router.post("/admin/broadcast")
-async def admin_broadcast_notification(
+def admin_broadcast_notification(
     notification: PushNotificationPayload,
     target_platforms: Optional[List[DevicePlatform]] = None,
     current_user: UserContext = Depends(require_role("admin"))
@@ -126,57 +132,50 @@ async def admin_broadcast_notification(
         from core.supabase.client import get_supabase_client
         supabase = get_supabase_client()
         
-        # Get all active users
+        # Only active accounts use the app; pending, rejected and disabled ones get nothing.
         users_response = (
             supabase.table("students")
             .select("user_id")
-            .neq("user_id", None)
+            .eq("account_verified", "active")
             .execute()
         )
+        recipients = [u for u in (users_response.data or []) if u.get("user_id")]
+
+        if not recipients:
+            return {"success": True, "message": "No active accounts", "total_users": 0,
+                    "success_count": 0, "failure_count": 0, "results": []}
         
-        if not users_response.data:
-            return {"success": False, "message": "No users found"}
-        
-        results = []
-        success_count = 0
-        failure_count = 0
-        
-        # Send to each user
-        for user in users_response.data:
-            result = await expo_push_service.send_push_notification(
-                user_id=user["user_id"],
-                title=notification.title,
-                body=notification.body,
-                data=notification.data,
-                action_url=notification.click_action,
-                platforms=target_platforms
-            )
-            
-            results.append({
-                "user_id": user["user_id"],
-                "success": result["success"],
-                "message": result["message"]
-            })
-            
-            if result["success"]:
-                success_count += result.get("success_count", 0)
-                failure_count += result.get("failure_count", 0)
-        
+        per_user = expo_push_service.send_push_to_users(
+            [u["user_id"] for u in recipients],
+            title=notification.title,
+            body=notification.body,
+            data=notification.data,
+            action_url=notification.click_action,
+            platforms=target_platforms,
+        )
+        results = [
+            {"user_id": uid, "success": r["success"], "message": r["message"]}
+            for uid, r in per_user.items()
+        ]
+        success_count = sum(r.get("sent", 0) for r in per_user.values())
+        failure_count = sum(r.get("failed", 0) for r in per_user.values())
+
         return {
             "success": True,
             "message": f"Broadcast completed: {success_count} successful, {failure_count} failed",
-            "total_users": len(users_response.data),
+            "total_users": len(recipients),
             "success_count": success_count,
             "failure_count": failure_count,
             "results": results
         }
         
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("push broadcast failed")
+        raise HTTPException(status_code=500, detail="push_broadcast_failed")
 
 
 @router.get("/admin/stats")
-async def get_push_notification_stats(
+def get_push_notification_stats(
     current_user: UserContext = Depends(require_role("admin"))
 ):
     """Get push notification statistics (admin only)."""

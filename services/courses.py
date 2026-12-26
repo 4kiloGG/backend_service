@@ -1,7 +1,12 @@
 from datetime import date
 from typing import List, Optional, Dict
 
+from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
+from services.course_runs import resolve_run_for_course
+from utils.cursor import apply_cursor, decode_timestamp_cursor, encode_timestamp_cursor
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 from .utils import get_student_id_by_userid
 from postgrest.exceptions import APIError
 from schemas.courses import (
@@ -52,8 +57,60 @@ def list_my_courses(user_id: str) -> MyCoursesResponse:
     return MyCoursesResponse(items=resp.data or [])
 
 
-def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
+def ensure_course_content_access(sb, course_id: str, user_id: str, user_role: str | None) -> None:
+    """Q-c: Restrict course content (recordings, resources, curriculum) to enrolled students and staff."""
+    if user_role in {"admin", "course_manager"}:
+        return
+    student_rows = (
+        sb.table("students")
+        .select("id")
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not student_rows:
+        raise HTTPException(status_code=403, detail="not_registered")
+    student_id = student_rows[0]["id"]
+    enroll_rows = (
+        sb.table("course_enrollments")
+        .select("student_id")
+        .eq("course_id", str(course_id))
+        .eq("student_id", str(student_id))
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not enroll_rows:
+        raise HTTPException(status_code=403, detail="not_registered")
+
+
+def _course_id_for_recording(sb, recording_id: str) -> str:
+    rows = (
+        sb.table("course_recordings")
+        .select("id,course_id")
+        .eq("id", recording_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"not_found, recording_id={recording_id}")
+    return str(rows[0]["course_id"])
+
+
+def list_course_recordings(
+    course_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> CourseRecordingsListResponse:
     sb = get_supabase_client()
+    if user_id is not None:
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     try:
         resp = (
             sb.table("course_recordings")
@@ -68,9 +125,22 @@ def list_course_recordings(course_id: str) -> CourseRecordingsListResponse:
     if not resp:
         raise HTTPException(status_code=404, detail=f"not_found, course_id={course_id}")
     return CourseRecordingsListResponse(items=resp.data or [])
-def list_course_resources(course_id: str) -> CourseResourcesListResponse:
+
+
+def list_course_resources(
+    course_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> CourseResourcesListResponse:
+    if user_id is not None:
+        sb = get_supabase_client()
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     items = list_course_resources_for_course(course_id)
     return CourseResourcesListResponse(items=items)
+
+
+COURSE_FINDER_ROLES = {"admin", "course_manager", "qr-moderator"}
 
 
 def _has_course_admin_privileges(role: str) -> bool:
@@ -105,9 +175,15 @@ def list_recording_comments(
     recording_id: str,
     parent_id: Optional[str] = None,
     cursor: Optional[str] = None,
-    limit: int = 10
+    limit: int = 10,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
 ) -> RecordingCommentsListResponse:
     sb = get_supabase_client()
+    if user_id is not None:
+        course_id = _course_id_for_recording(sb, recording_id)
+        ensure_course_content_access(sb, course_id, user_id, user_role)
     # Build base query
     q = sb.table("recording_comments").select("id,recording_id,student_id,body,sentiment,created_at,parent_id").eq("recording_id", recording_id)
     if parent_id is None:
@@ -115,13 +191,17 @@ def list_recording_comments(
     else:
         q = q.eq('parent_id', parent_id)
     if cursor:
-        q = q.lt("created_at", cursor)
-    resp = q.order("created_at", desc=True).limit(limit + 1).execute()
+        before, before_id = decode_timestamp_cursor(cursor)
+        if before_id is None:  # a cursor from before ids were added: time only
+            q = q.lt("created_at", before)
+        else:
+            q = apply_cursor(q, "created_at", "id", before, before_id)
+    resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     data = resp.data or []
     has_more = len(data) > limit
     if has_more:
-        next_cursor = data[-1]["created_at"]
         data = data[:limit]
+        next_cursor = encode_timestamp_cursor(data[-1]["created_at"], data[-1]["id"])
     else:
         next_cursor = None
     # For each comment, fetch reply_count
@@ -151,8 +231,16 @@ def list_recording_comments(
     return RecordingCommentsListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 
-def create_recording_comment(recording_id: str, user_id: str, payload: CreateRecordingCommentRequest) -> CreateRecordingCommentResponse:
+def create_recording_comment(
+    recording_id: str,
+    user_id: str,
+    payload: CreateRecordingCommentRequest,
+    *,
+    user_role: Optional[str] = None,
+) -> CreateRecordingCommentResponse:
     sb = get_supabase_client()
+    course_id = _course_id_for_recording(sb, recording_id)
+    ensure_course_content_access(sb, course_id, user_id, user_role)
     student_id = get_student_id_by_userid(user_id)
     insert_payload = {
         "recording_id": recording_id,
@@ -176,8 +264,16 @@ def create_recording_comment(recording_id: str, user_id: str, payload: CreateRec
     return CreateRecordingCommentResponse(comment=rec)
 
 
-def get_course_resource(resource_id: str) -> ResourceDetailResponse:
+def get_course_resource(
+    resource_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> ResourceDetailResponse:
     resource = get_course_resource_by_id(resource_id)
+    if user_id is not None:
+        sb = get_supabase_client()
+        ensure_course_content_access(sb, str(resource.course_id), user_id, user_role)
     return ResourceDetailResponse(resource=resource)
 
 
@@ -224,29 +320,61 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
-    added = 0
-    already = 0
-    completed = 0
-    for sid in payload.student_ids:
-        # Check existing
-        existing = sb.table("course_enrollments").select("completed_at").eq("course_id", course_id).eq("student_id", sid).execute().data
-        if not existing:
-            row = {"course_id": course_id, "student_id": sid}
+    run_id = resolve_run_for_course(sb, course_id, payload.run_id)["id"]
+
+    # Duplicate ids in the request count as "already", as they did before.
+    # Some batches can be large, so read existing rows in chunks the same way
+    # other enrollment queries do. Duplicate ids in one chunk are collapsed by
+    # the dict.fromkeys above.
+    student_ids = list(dict.fromkeys(payload.student_ids))
+    existing_rows = []
+    for start in range(0, len(student_ids), 100):
+        chunk = student_ids[start:start + 100]
+        existing_rows.extend(
+            sb.table("course_enrollments")
+            .select("id,student_id,completed_at")
+            .eq("run_id", run_id)
+            .in_("student_id", chunk)
+            .execute()
+            .data
+            or []
+        )
+    existing_by_student = {row["student_id"]: row for row in existing_rows}
+    new_ids = [sid for sid in student_ids if sid not in existing_by_student]
+
+    if new_ids:
+        rows = []
+        for sid in new_ids:
+            row = {"course_id": course_id, "run_id": run_id, "student_id": sid}
             if payload.completed:
                 row["completed_at"] = "now()"
-            sb.table("course_enrollments").insert(row).execute()
-            added += 1
-            if payload.completed:
-                completed += 1
-        else:
-            already += 1
-            if payload.completed and not existing[0].get("completed_at"):
-                sb.table("course_enrollments").update({"completed_at": "now()"}).eq("id", existing[0]["id"]).execute()
-                completed += 1
-    return EnrollmentUpsertResponse(added=added, already=already, marked_completed=completed)
+            rows.append(row)
+        sb.table("course_enrollments").insert(rows).execute()
+
+    completed = 0
+    if payload.completed:
+        ids_to_mark = [
+            row["id"] for row in existing_rows if not row.get("completed_at")
+        ]
+        for start in range(0, len(ids_to_mark), 100):
+            sb.table("course_enrollments").update({"completed_at": "now()"}).in_(
+                "id", ids_to_mark[start:start + 100]
+            ).execute()
+        completed = len(new_ids) + len(ids_to_mark)
+
+    return EnrollmentUpsertResponse(
+        added=len(new_ids),
+        already=len(payload.student_ids) - len(new_ids),
+        marked_completed=completed,
+    )
 
 
-def get_recording(recording_id: str) -> RecordingDetailResponse:
+def get_recording(
+    recording_id: str,
+    *,
+    user_id: Optional[str] = None,
+    user_role: Optional[str] = None,
+) -> RecordingDetailResponse:
     sb = get_supabase_client()
     try:
         data = sb.table("course_recordings").select("id,course_id,title,session_date,audio_url,cover_image_url,duration_sec,created_at").eq("id", recording_id).single().execute().data
@@ -254,6 +382,8 @@ def get_recording(recording_id: str) -> RecordingDetailResponse:
         data = None
     if not data:
         raise HTTPException(status_code=404, detail=f"not_found, recording_id={recording_id}")
+    if user_id is not None:
+        ensure_course_content_access(sb, str(data["course_id"]), user_id, user_role)
     return RecordingDetailResponse(recording=data)
 
 
@@ -273,38 +403,39 @@ def list_enrollments(
     # Need student metadata; do manual join since Supabase python client lacks ORM joins. Assuming students table holds profile fields.
     include_ids = True
     try:
-        enroll_resp = (
-            sb.table("course_enrollments")
+        enroll_rows = read_all(
+            lambda: sb.table("course_enrollments")
             .select("id,student_id,completed_at,enrolled_at")
             .eq("course_id", course_id)
             .order("enrolled_at", desc=True)
-            .execute()
         )
     except APIError as exc:
         if "course_enrollments.id" not in str(exc):
             raise
         include_ids = False
-        enroll_resp = (
+        enroll_rows = (
             sb.table("course_enrollments")
             .select("student_id,completed_at,enrolled_at")
             .eq("course_id", course_id)
             .order("enrolled_at", desc=True)
             .execute()
+            .data
+            or []
         )
-    enroll_rows = enroll_resp.data or []
     if not enroll_rows:
         return EnrollmentListResponse(items=[])
     # Collect student ids
     student_ids = list({r["student_id"] for r in enroll_rows if r.get("student_id")})
-    # Fetch in batches of 1000 just in case
-    student_meta: Dict[str, Dict[str, str | None]] = {}
+    # Fetch in batches of 100 just in case
+    current_ec = ethiopian_year(clock.now().date())
+    student_meta: Dict[str, Dict[str, object]] = {}
     if student_ids:
         # Supabase limitation: use 'in_' filter
         for chunk_start in range(0, len(student_ids), 100):
             chunk = student_ids[chunk_start: chunk_start + 100]
             resp = (
                 sb.table("students")
-                .select("id,first_name,last_name,academic_year,department,gender")
+                .select("id,member_id,first_name,last_name,academic_year,batch_year,department,gender")
                 .in_("id", chunk)
                 .execute()
             )
@@ -313,8 +444,11 @@ def list_enrollments(
                 last = s.get("last_name") or ""
                 full = (first + " " + last).strip() or s.get("id")
                 student_meta[s.get("id")] = {
+                    "member_id": s.get("member_id"),
                     "student_name": full,
                     "academic_year": s.get("academic_year"),
+                    "batch_year": student_batch_year(s, current_ec),
+                    "year_of_study": student_year_of_study(s, current_ec),
                     "department": s.get("department"),
                     "gender": s.get("gender"),
                 }
@@ -330,31 +464,41 @@ def list_enrollments(
     search_lc = (search or "").strip().lower()
     department_filter = _normalize_filter_value(department)
     batch_filter = _normalize_filter_value(batch)
+    batch_year_filter = int(batch_filter) if batch_filter and batch_filter.isdigit() else None
     gender_filter = _normalize_filter_value(gender)
     enriched = []
     for r in enroll_rows:
         meta = student_meta.get(r.get("student_id"), {})
-        haystack = " ".join(filter(None, [meta.get("student_name"), r.get("student_id")])).strip().lower()
+        haystack = " ".join(
+            filter(None, [str(meta.get("student_name") or ""), str(meta.get("member_id") or ""), r.get("student_id")])
+        ).strip().lower()
         if search_lc and search_lc not in haystack:
             continue
         if department_filter:
-            dept_val = (meta.get("department") or "").strip().lower()
+            dept_val = (str(meta.get("department") or "")).strip().lower()
             if not dept_val or dept_val != department_filter:
                 continue
         if batch_filter:
-            year_val = (meta.get("academic_year") or "").strip().lower()
-            if not year_val or year_val != batch_filter:
-                continue
+            if batch_year_filter is not None:
+                if meta.get("batch_year") != batch_year_filter:
+                    continue
+            else:
+                year_val = (str(meta.get("academic_year") or "")).strip().lower()
+                if not year_val or year_val != batch_filter:
+                    continue
         if gender_filter:
-            gender_val = (meta.get("gender") or "").strip().lower()
+            gender_val = (str(meta.get("gender") or "")).strip().lower()
             if not gender_val or gender_val != gender_filter:
                 continue
         enriched.append({
             "id": r.get("id") if include_ids else None,
             "student_id": r.get("student_id"),
+            "member_id": meta.get("member_id"),
             "student_name": meta.get("student_name"),
             "department": meta.get("department"),
             "academic_year": meta.get("academic_year"),
+            "batch_year": meta.get("batch_year"),
+            "year_of_study": meta.get("year_of_study"),
             "gender": meta.get("gender"),
             "enrolled_at": r.get("enrolled_at"),
             "completed_at": r.get("completed_at"),
@@ -376,25 +520,28 @@ def list_enrollment_candidates(
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()
-    enroll_resp = sb.table("course_enrollments").select("student_id").eq("course_id", course_id).execute()
-    enrolled_ids = {row.get("student_id") for row in (enroll_resp.data or []) if row.get("student_id")}
+    enrolled = read_all(lambda: sb.table("course_enrollments").select("student_id").eq("course_id", course_id))
+    enrolled_ids = {row.get("student_id") for row in enrolled if row.get("student_id")}
 
-    query = (
-        sb.table("students")
-        .select("id,first_name,last_name,department,academic_year,gender")
-        .order("first_name")
-    )
-    if department:
-        query = query.eq("department", department)
-    if batch:
-        query = query.eq("academic_year", batch)
-    if gender:
-        query = query.eq("gender", gender)
+    current_ec = ethiopian_year(clock.now().date())
+    batch_raw = (batch or "").strip()
+    batch_year_filter = int(batch_raw) if batch_raw.isdigit() else None
 
-    # Fetch extra rows to account for filtering/search exclusions
-    fetch_limit = min(max(limit * 4, 100), 500)
-    resp = query.limit(fetch_limit).execute()
-    rows = resp.data or []
+    def students_query():
+        query = (
+            sb.table("students")
+            .select("id,member_id,first_name,last_name,department,academic_year,batch_year,gender,account_verified")
+            .order("first_name")
+        )
+        if department:
+            query = query.eq("department", department)
+        if batch and batch_year_filter is None:
+            query = query.eq("academic_year", batch)
+        if gender:
+            query = query.eq("gender", gender)
+        return query
+
+    rows = read_all(students_query)
 
     search_lc = (search or "").strip().lower()
     items = []
@@ -402,18 +549,26 @@ def list_enrollment_candidates(
         student_id = r.get("id")
         if not student_id or student_id in enrolled_ids:
             continue
+        if r.get("account_verified") in {"graduated", "pending", "rejected", "disabled"}:
+            continue
+        derived_batch = student_batch_year(r, current_ec)
+        if batch_year_filter is not None and derived_batch != batch_year_filter:
+            continue
         first = r.get("first_name") or ""
         last = r.get("last_name") or ""
         full_name = (first + " " + last).strip() or student_id
         if search_lc:
-            haystack = " ".join([first, last, full_name, student_id]).lower()
+            haystack = " ".join([first, last, full_name, str(r.get("member_id") or ""), student_id]).lower()
             if search_lc not in haystack:
                 continue
         items.append({
             "student_id": student_id,
+            "member_id": r.get("member_id"),
             "student_name": full_name,
             "department": r.get("department"),
             "academic_year": r.get("academic_year"),
+            "batch_year": derived_batch,
+            "year_of_study": student_year_of_study(r, current_ec),
             "gender": r.get("gender"),
         })
         if len(items) >= limit:
@@ -423,7 +578,7 @@ def list_enrollment_candidates(
 
 
 def list_courses_admin(role: str) -> AdminCoursesListResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
     sb = get_supabase_client()
     resp = sb.table("courses").select("id,code,title,description,status,cover_image_url,created_at").order("created_at", desc=True).execute()
@@ -431,7 +586,7 @@ def list_courses_admin(role: str) -> AdminCoursesListResponse:
 
 
 def get_course_admin(course_id: str, role: str) -> CourseDetailResponse:
-    if role != "admin":
+    if role not in COURSE_FINDER_ROLES:
         raise HTTPException(status_code=403, detail="forbidden")
 
     sb = get_supabase_client()

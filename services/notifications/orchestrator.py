@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import BackgroundTasks
 
 import logging
+logger = logging.getLogger("notifications.orchestrator")
 from core.config import get_settings
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all_in
 from schemas.notification import (
     NOTIFICATION_TEMPLATES,
     NotificationChannel,
@@ -146,7 +147,8 @@ class NotificationOrchestrator:
         if not safe_recipients:
             return {}
 
-        preference_type = self._map_preference_type(normalized_payload.get("type"))
+        template = NOTIFICATION_TEMPLATES.get(normalized_payload.get("template_key"))
+        preference_type = (template and template.preference) or self._map_preference_type(normalized_payload.get("type"))
         preference_maps = self._build_preference_maps(safe_recipients, preference_type)
 
         results: Dict[str, Dict[str, Any]] = {uid: {} for uid in safe_recipients}
@@ -515,6 +517,16 @@ class NotificationOrchestrator:
         per_recipient: Dict[str, Any] = {}
         last_job_id: Optional[str] = None
 
+        if not get_settings().effective_celery_broker:
+            # No broker means no worker (production runs without Celery): Celery would fall back
+            # to an in-memory queue that nothing reads, so send each batch now instead.
+            payload = self._normalize_rendered(serialized_payload)
+            for chunk in self._chunk(recipients, QUEUE_BATCH_SIZE):
+                per_recipient.update(
+                    self.dispatch_batch(payload, list(chunk), normalized_channels, admin_override)
+                )
+            return per_recipient, None
+
         from services.notifications.queues.enqueue import enqueue_notification_batch
 
         for index, chunk in enumerate(self._chunk(recipients, QUEUE_BATCH_SIZE)):
@@ -660,9 +672,9 @@ class NotificationOrchestrator:
         title = payload.get("title", "")
         message = payload.get("message", "")
         action_url = payload.get("action_url")
-        notification_type = payload.get("type")
         template_key = payload.get("template_key")
 
+        to_send: List[str] = []
         for uid in recipients:
             if (
                 not admin_override
@@ -674,12 +686,14 @@ class NotificationOrchestrator:
                     "skipped": True,
                     "reason": "preference_disabled",
                 }
-                continue
+            else:
+                to_send.append(uid)
 
+        if to_send:
             try:
-                response = asyncio.run(
-                    expo_push_service.send_push_notification(
-                        user_id=uid,
+                results.update(
+                    expo_push_service.send_push_to_users(
+                        to_send,
                         title=title,
                         body=message,
                         action_url=action_url,
@@ -687,15 +701,12 @@ class NotificationOrchestrator:
                             "template_key": template_key,
                             "metadata": payload.get("metadata", {}),
                         },
-                        notification_type=notification_type.value
-                        if isinstance(notification_type, NotificationType)
-                        else notification_type,
-                        admin_override=admin_override,
                     )
                 )
-                results[uid] = response
-            except Exception as exc:  # pragma: no cover - network failure path
-                results[uid] = {"success": False, "error": str(exc)}
+            except Exception as exc:
+                logger.warning("push delivery failed", exc_info=True)
+                for uid in to_send:
+                    results[uid] = {"success": False, "error": str(exc)}
 
         return results
 
@@ -751,23 +762,18 @@ class NotificationOrchestrator:
         email_map: Dict[str, str] = {}
 
         try:
-            response = (
-                get_supabase_client()
-                .table("students")
-                .select("user_id,email")
-                .in_("user_id", unique_ids)
-                .execute()
+            rows = read_all_in(
+                lambda: get_supabase_client().table("students").select("user_id,email"), "user_id", unique_ids
             )
         except Exception as exc:  # pragma: no cover - database connectivity issues
             print(f"[WARN] Failed to load user emails: {exc}")
-            response = None
+            rows = []
 
-        if response is not None:
-            for row in response.data or []:
-                user_id = row.get("user_id")
-                email = row.get("email")
-                if isinstance(user_id, str) and isinstance(email, str) and email:
-                    email_map[user_id] = email
+        for row in rows:
+            user_id = row.get("user_id")
+            email = row.get("email")
+            if isinstance(user_id, str) and isinstance(email, str) and email:
+                email_map[user_id] = email
 
         missing_ids = [uid for uid in unique_ids if uid not in email_map]
         if missing_ids:
@@ -892,16 +898,8 @@ class NotificationOrchestrator:
                         "missing_email": missing_email_count,
                     },
                 )
-                # print({
-                #         "template_key": template_key,
-                #         "attempted": len(recipients),
-                #         "sent": success_count,
-                #         "failed": failure_count,
-                #         "skipped_pref": skipped_pref_count,
-                #         "missing_email": missing_email_count,
-                #     })
             except Exception:
-                pass
+                logger.warning("could not log the email delivery summary", exc_info=True)
 
         return results
 

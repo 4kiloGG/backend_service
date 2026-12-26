@@ -1,5 +1,5 @@
 from functools import lru_cache
-from pydantic import AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 from typing import List
 
@@ -26,8 +26,6 @@ class Settings(BaseSettings):
 	smtp_use_ssl: bool = Field(False, alias="SMTP_USE_SSL")
 	sender_email: str | None = Field(None, alias="SENDER_EMAIL")
 	sender_password: str | None = Field(None, alias="SENDER_PASSWORD")
-	firebase_credentials_path: str | None = Field(None, alias="FIREBASE_CREDENTIALS_PATH")
-	firebase_project_id: str | None = Field(None, alias="FIREBASE_PROJECT_ID")
 	# Upstash / Redis settings
 	upstash_redis_url: str | None = Field(None, alias="UPSTASH_REDIS_URL")
 	upstash_redis_rest_url: str | None = Field(None, alias="UPSTASH_REDIS_REST_URL")
@@ -35,11 +33,36 @@ class Settings(BaseSettings):
 	redis_url: str | None = Field(None, alias="REDIS_URL")
 	celery_broker_url: str | None = Field(None, alias="CELERY_BROKER_URL")
 	celery_result_backend_url: str | None = Field(None, alias="CELERY_RESULT_BACKEND")
+	# Signs the short-lived attendance QR codes. Required in production.
+	attendance_qr_secret: str | None = Field(None, alias="ATTENDANCE_QR_SECRET")
+	# Optional Telegram bot configuration for course registration requests (Q29).
+	telegram_bot_token: str | None = Field(None, alias="TELEGRAM_BOT_TOKEN")
+	telegram_bot_username: str | None = Field(None, alias="TELEGRAM_BOT_USERNAME")
+	# Secret Telegram sends with each webhook call (set with scripts/set_telegram_webhook.py).
+	telegram_webhook_secret: str | None = Field(None, alias="TELEGRAM_WEBHOOK_SECRET")
+	# Shared secret for the GitHub Actions scheduled-jobs cron endpoint (/internal/cron/tick).
+	cron_secret: str | None = Field(None, alias="CRON_SECRET")
 
 	class Config:
 		env_file = ".env"
 		case_sensitive = False
 		populate_by_name = True
+
+	@field_validator("environment")
+	@classmethod
+	def _normalize_environment(cls, value: str) -> str:
+		return value.strip().lower()
+
+	@model_validator(mode="after")
+	def _require_production_secrets(self):
+		if self.environment == "production" and not self.attendance_qr_secret:
+			raise ValueError("ATTENDANCE_QR_SECRET must be set in production")
+		return self
+
+	@property
+	def effective_attendance_qr_secret(self) -> str:
+		"""The QR signing secret; development and tests use a fixed local default."""
+		return self.attendance_qr_secret or "dev-only-attendance-qr-secret"
 
 	@property
 	def effective_supabase_key(self) -> str:

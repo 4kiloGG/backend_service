@@ -1,16 +1,22 @@
+from fastapi import HTTPException
 from typing import Any, Optional, Dict, Tuple
 import logging
 import uuid
 
 from fastapi import UploadFile
 
+from core import clock
 from core.config import get_settings
 from core.supabase.client import get_supabase_client
+from services.batch import record_batch_change, validate_self_selected_batch
+from services.member_id import ensure_member_id
+from services.notifications.channels.telegram import normalize_telegram_username
 from services.media import (
     build_profile_url,
     ensure_profile_bucket,
     validate_mime,
 )
+from utils.ethiopian_calendar import ethiopian_year, student_year_of_study
 
 try:
     from postgrest.exceptions import APIError  # type: ignore
@@ -39,6 +45,7 @@ class ProfileService:
             return row
         decorated = dict(row)
         decorated["profile_image_url"] = build_profile_url(decorated.get("profile_image_path"))
+        decorated["year_of_study"] = student_year_of_study(decorated, ethiopian_year(clock.now().date()))
         return decorated
 
     def _fetch_row(self, user_id: str) -> Optional[Dict[str, Any]]:
@@ -68,7 +75,7 @@ class ProfileService:
         if not row:
             return None, False
         complete = self.is_complete(row)
-        return self._decorate_row(row), complete
+        return row, complete
 
     def update_profile(self, user_id: str, updates: dict):
         if not updates:
@@ -78,7 +85,18 @@ class ProfileService:
         allowed = {
             k: v
             for k, v in updates.items()
-            if k in {"first_name", "last_name", "phone", "academic_year", "department", "gender", "language", "profile_image_path"}
+            if k in {
+                "first_name",
+                "last_name",
+                "phone",
+                "academic_year",
+                "batch_year",
+                "department",
+                "gender",
+                "language",
+                "profile_image_path",
+                "telegram_username",
+            }
         }
         if not allowed:
             row = self._fetch_row(user_id)
@@ -109,9 +127,29 @@ class ProfileService:
             if not path_val:
                 raise ValueError("invalid_profile_image_path")
             allowed["profile_image_path"] = path_val
+        if "telegram_username" in allowed:
+            allowed["telegram_username"] = normalize_telegram_username(allowed["telegram_username"])
 
         # Ensure row exists; create if missing (defensive against race or legacy accounts)
         existing = self._fetch_row(user_id)
+        if existing and existing.get("account_verified") == "graduated":
+            raise HTTPException(status_code=403, detail="account_graduated")
+        self_selected_batch: Optional[int] = None
+        self_selected_joined: Optional[str] = None
+        if "batch_year" in allowed and allowed["batch_year"] is not None:
+            new_batch = int(allowed["batch_year"])
+            existing_batch = existing.get("batch_year") if existing else None
+            if existing_batch is not None:
+                if new_batch != existing_batch:
+                    raise HTTPException(status_code=403, detail="batch_change_requires_admin_or_repeat")
+                allowed.pop("batch_year", None)
+            else:
+                validate_self_selected_batch(new_batch, self.supabase)
+                self_selected_batch = new_batch
+                self_selected_joined = (existing.get("joined_on") if existing else None) or clock.now().date().isoformat()
+                allowed["batch_year"] = new_batch
+                allowed["joined_on"] = self_selected_joined
+
         if existing is None:
             base = {
                 "user_id": user_id,
@@ -131,40 +169,55 @@ class ProfileService:
                 raise ValueError(msg)
             row = self._fetch_row(user_id)
         else:
-            resp = (
-                self.supabase.table("students")
-                .update(allowed)
-                .eq("user_id", user_id)
-                .execute()
-            )
-            error = _get(resp, "error")
-            if error:
-                msg = _get(error, "message") or str(error)
-                raise ValueError(msg)
+            if allowed:
+                resp = (
+                    self.supabase.table("students")
+                    .update(allowed)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                error = _get(resp, "error")
+                if error:
+                    msg = _get(error, "message") or str(error)
+                    raise ValueError(msg)
             row = self._fetch_row(user_id)
+
+        if self_selected_batch is not None and row and row.get("id"):
+            record_batch_change(
+                self.supabase,
+                student_id=str(row["id"]),
+                from_batch_year=None,
+                to_batch_year=self_selected_batch,
+                joined_on=self_selected_joined,
+                reason="self_selected",
+                changed_by=user_id,
+            )
+            if row.get("account_verified") in ("active", "graduated"):
+                ensure_member_id(self.supabase, str(row["id"]), self_selected_batch)
+                row = self._fetch_row(user_id)
         return row, self.is_complete(row) if row else False
 
     @staticmethod
     def is_complete(row: Optional[dict]) -> bool:
         if not row:
             return False
+        has_year_or_batch = row.get("batch_year") is not None or bool(str(row.get("academic_year") or "").strip())
         required = [
             row.get("phone"),
-            row.get("academic_year"),
             row.get("department"),
             row.get("gender"),
             row.get("language"),
             row.get("profile_image_path"),
         ]
-        return all(v is not None and str(v).strip() != "" for v in required)
+        return has_year_or_batch and all(v is not None and str(v).strip() != "" for v in required)
 
-    async def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
+    def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
         if upload is None:
             raise ValueError("file_required")
         content_type = upload.content_type or "image/jpeg"
         validate_mime(content_type, allow_audio=False)
 
-        data = await upload.read()
+        data = upload.file.read()
         if not data:
             raise ValueError("empty_file")
         if len(data) > 4 * 1024 * 1024:
@@ -193,7 +246,7 @@ class ProfileService:
             )
         except Exception as exc:  # pragma: no cover - storage client error surfaces as generic Exception
             self.logger.exception("Profile image upload failed for user %s", user_id)
-            raise ValueError("upload_failed") from exc
+            raise HTTPException(status_code=502, detail="storage_unavailable") from exc
 
         row, complete = self.update_profile(user_id, {"profile_image_path": relative_path})
         return row, complete

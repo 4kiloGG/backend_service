@@ -1,110 +1,76 @@
+"""Only admins update and delete announcements; unknown ids are 404.
+
+Seam 1: HTTP routes, the in-memory database and a signed-in user.
+"""
+
+from __future__ import annotations
+
 import pytest
-from fastapi.testclient import TestClient
-from main import app
-from core.supabase.client import get_supabase_client
 
-client = TestClient(app)
-
-@pytest.fixture(scope="module", autouse=True)
-def seed_students_announcements_ud():
-    sb = get_supabase_client()
-    for uid, user_id, role, fn, ln in [
-        ("00000000-0000-0000-0000-000000000021", "21111111-0000-0000-0000-000000000021", "student", "Stu", "Dent"),
-        ("00000000-0000-0000-0000-000000000022", "21111111-0000-0000-0000-000000000022", "admin", "Ad", "Min"),
-    ]:
-        sb.table("students").upsert({"id": uid, "user_id": user_id, "role": role, "first_name": fn, "last_name": ln}).execute()
 
 @pytest.fixture(autouse=True)
-def patch_jwt(monkeypatch):
-    from utils import jwt as jwt_module
-    def fake_extract(token: str):
-        mapping = {
-            "tok-student-ann": "00000000-0000-0000-0000-000000000021",
-            "tok-admin-ann": "00000000-0000-0000-0000-000000000022",
-        }
-        return mapping[token]
-    monkeypatch.setattr(jwt_module, "extract_user_id", fake_extract)
-    yield
+def db(announcements_db):
+    return announcements_db
 
-def _create():
-    res = client.post(
-        "/announcements/",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-        json={"title": "U1", "body": "Body"}
-    )
-    assert res.status_code in (200,201), res.text
+
+def _create(login, **extra):
+    res = login("admin").post("/announcements/", json={"title": "U1", "body": "Body", **extra})
+    assert res.status_code == 200, res.text
     return res.json()["id"]
 
 
-def test_update_forbidden_for_student():
-    aid = _create()
-    res = client.put(
-        f"/announcements/{aid}",
-        headers={"Authorization": "Bearer tok-student-ann"},
-        json={"title": "Nope"}
-    )
+def test_update_forbidden_for_student(login, db):
+    aid = _create(login)
+
+    res = login("student").put(f"/announcements/{aid}", json={"title": "Nope"})
+
     assert res.status_code == 403
+    assert db.tables["announcements"][0]["title"] == "U1"
 
 
-def test_update_allowed_for_admin():
-    aid = _create()
-    res = client.put(
-        f"/announcements/{aid}",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-        json={"title": "Updated"}
-    )
+def test_update_allowed_for_admin(login):
+    aid = _create(login)
+
+    res = login("admin").put(f"/announcements/{aid}", json={"title": "Updated"})
+
     assert res.status_code == 200, res.text
     assert res.json()["title"] == "Updated"
 
 
-def test_delete_forbidden_for_student():
-    aid = _create()
-    res = client.delete(
-        f"/announcements/{aid}",
-        headers={"Authorization": "Bearer tok-student-ann"},
-    )
+def test_delete_forbidden_for_student(login, db):
+    aid = _create(login)
+
+    res = login("student").delete(f"/announcements/{aid}")
+
     assert res.status_code == 403
+    assert len(db.tables["announcements"]) == 1
 
 
-def test_delete_allowed_for_admin():
-    aid = _create()
-    res = client.delete(
-        f"/announcements/{aid}",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-    )
+def test_delete_allowed_for_admin(login, db):
+    aid = _create(login)
+
+    res = login("admin").delete(f"/announcements/{aid}")
+
     assert res.status_code == 204, res.text
+    assert db.tables["announcements"] == []
 
 
-def test_update_not_found():
-    res = client.put(
-        "/announcements/11111111-1111-1111-1111-111111111111",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-        json={"title": "X"}
-    )
+def test_update_not_found(login):
+    res = login("admin").put("/announcements/11111111-1111-1111-1111-111111111111", json={"title": "X"})
+
     assert res.status_code == 404
 
 
-def test_delete_not_found():
-    res = client.delete(
-        "/announcements/22222222-2222-2222-2222-222222222222",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-    )
+def test_delete_not_found(login):
+    res = login("admin").delete("/announcements/22222222-2222-2222-2222-222222222222")
+
     assert res.status_code == 404
 
 
-def test_update_tags_add_and_remove():
-    # create with tags
-    res = client.post(
-        "/announcements/",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-        json={"title": "Tagged", "body": "Body", "tags": ["One", "Two"]}
-    )
-    aid = res.json()["id"]
-    up = client.put(
-        f"/announcements/{aid}",
-        headers={"Authorization": "Bearer tok-admin-ann"},
-        json={"tags": ["two", "Three"]}
-    )
+def test_update_tags_add_and_remove(login):
+    aid = _create(login, tags=["One", "Two"])
+
+    up = login("admin").put(f"/announcements/{aid}", json={"tags": ["two", "Three"]})
+
     assert up.status_code == 200, up.text
-    tags = sorted(up.json()["tags"])
-    assert tags == ["three", "two"], tags
+    assert sorted(up.json()["tags"]) == ["three", "two"]

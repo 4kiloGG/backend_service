@@ -19,6 +19,7 @@ class ForumPost(BaseModel):
     tags: List[str] = Field(default_factory=list)
     author_user_id: str
     locked: bool = False
+    comment_count: int = Field(0, description="Visible comments on the post, kept by the database")
     created_at: datetime
     updated_at: datetime
 

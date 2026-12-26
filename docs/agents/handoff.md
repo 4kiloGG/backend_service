@@ -1,0 +1,93 @@
+# Handoff: backend change-report effort (started 2026-12-20)
+
+Read this when you pick up this effort. Update it before you hand off. Keep it to state, not history.
+
+## Where things are
+
+| Thing | Where |
+| --- | --- |
+| Work branch | Branch each task from `origin/dev-main` (`fix/<issue>-<name>`), PR into `dev-main`. `core-architecture` is merged and behind; don't build on it. Merged branches are kept, never deleted. |
+| Task round (22 Dec) | GitHub milestone "Due 22 Dec"; guide issue #23; tasks #24–#30, mobile_app#14. Task doc PDF: `~/Downloads/Backend tasks due 22 Dec.pdf` |
+| Team's original change report | Google Doc "Shared Tasks Documentation" (task split by person + problems per feature area) |
+| Manager-facing proposal doc | Claude Doc "Gibi Gubae backend: what exists, what breaks, what we propose" — https://claude.ai/artifact/H6MK9sPdfh8zyP5Pe72Kf2 |
+| Decisions | `docs/adr/`, `docs/open-decisions.md` (Waiting / Decided tables) |
+| Vocabulary | `GLOSSARY.md` |
+| Mobile app (Expo) | `../mobile_app` (read it to see how the API is really called; mobile fixes are planned separately) |
+
+## How the user wants to work
+
+- **Bugs vs proposals**: bugs found in review get fixed as agreed in chat; they never go in the proposal doc. The proposal doc holds only new features and larger improvements the user brings: research the codebase for each, then write *how it works now / the problem / the proposal*, concise, for a manager.
+- **Decisions**: ask in rounds, numbered questions with a recommended answer each (the `grilling` skill format). Record answers in `docs/open-decisions.md` and terms in `GLOSSARY.md` as they settle.
+- **Scope**: backend only for now; check the mobile app to see whether a backend rule matches what the app does.
+- **Teammate PRs**: when they come in, review (both axes), test (full suite, `tests/local_stack/`, and a live check on the local API), then merge into `dev-main` and close the issue by hand. Update this file with every PR.
+- PRs to `dev-main` only. Their CLAUDE.md asks for agy agents in herdr instead of Claude subagents; if `HERDR_ENV` is unset, do the work in the main session and say so.
+
+## Built (all merged into `dev-main`: PR #22 on 2026-12-20)
+
+- **Local environment**: `Dockerfile` (restored; deleted by accident in `18e1125`), `docker-compose.yml` (api, worker, redis), `.dockerignore`, `supabase/config.jsonc`, `scripts/seed_demo_users.py` (local-only demo accounts), README section, `.env.example` hint.
+- **Migration fixes**: the bootstrap migration (`supabase/migrations/20250819000001_bootstrap_dashboard_tables.sql`) (announcements, events, attendance were dashboard-made, never migrated); the attendance migration (`20251106000001_add_course_offering_to_attendance.sql`) restored (emptied by accident in `ada44e0`).
+- **Course runs** (`supabase/migrations/20261220000000_add_course_runs.sql`, `services/course_runs.py`, `routers/courses/course_runs_router.py`, `schemas/course_runs.py`, `utils/ethiopian_calendar.py`, `utils/qr_image.py`): run = course + optional `batch_year` (the E.C. year its students joined), taught in an `ec_year`; other batches get `wrong_batch`; open/closed/completed; registration QR `run:<id>`; self-registration; `GET /course-runs/open`; old admin enrollment/offering routes attach to the course's current run; `course:` QR no longer records attendance (400 / 410).
+- **Tests**: `tests/fakes/supabase.py`, course-run and calendar tests, `tests/conftest.py` clears the cached `get_settings()` around every test.
+- **Spec and tickets**: `.scratch/backend-change-report/spec.md` and `issues/01`–`15`. Resolved: 01 (migrations in `supabase/migrations/`), 02 (test fixtures, `core/clock.py`), 03 (account status on every request), 04 (signed QR, `services/attendance_qr.py`), 05 (check-in rules, one record per run-week), 10 (blog drafts hidden). Each resolved ticket has an `## Answer` with what was built and what was left.
+- **API check (2026-12-20)**: every Swagger endpoint was run against the local stack (access rules for all routes, then the whole app flow with responses checked against the OpenAPI schemas). The bugs it found are tickets 16–24, all resolved except 22 (forum comments: waits on PR #20's migration). Decided and fixed after it: course managers and qr-moderators can list and open courses, and moderators can list and open offerings (ticket 25); family reads need sign-in (ticket 26); a Course Week counts if released before the attendance window closes. Validation errors (422) use the error envelope too (ticket 27). Still open: students who scan before staff publish the new week still get last week's record.
+
+## Merged since PR #22 (dev-main)
+
+| PR | Issue | What |
+| --- | --- | --- |
+| #31 | T7 #30 | CI (`.github/workflows/tests.yml`) runs `pytest -m "not live_supabase"` on every PR into `dev-main`; 33 old live tests moved to the in-memory fake |
+| #33 | #32 | Unassigned-students filter counts current members only |
+| #34 | T3 #26 | Forum lock admin-only (`lock_admin_only`); bulk enrollment reads in chunks of 100 |
+| #35 | T1 #24 | `GET /events?when=past`, `GET /events/{id}/attendees`, `attended` flag; `utils/cursor.py` timestamp cursors |
+| #36 | T6 #29 | JWKS fetch outside the lock, course-run create race (23505), QR check-in insert-once |
+| #37 | T4 #27 | Family allocation commits in one DB transaction (`commit_family_allocation` RPC) |
+| #39 | #38 | Follow-ups from those reviews: allocation preview and RPC count current members only (a student who left can be placed again); `completed_at` update chunked by 100 |
+| #40 | T2 #25 | `GET /admin/stats` (`services/admin/stats.py`, exact counts) and `GET /courses/quizzes/{id}/attempts/me` |
+| #41 | T5 #28 | Push goes to Expo 100 messages per request (`ExpoPushService.send_push_to_users`, used by the orchestrator and `/push/admin/broadcast`); Firebase code removed; `admin_approve.py` logs instead of printing |
+| #45 | Q25–Q36 | Batches, repeat years, graduation, member IDs, semesters and course dispatch, scorecards, family change requests, event types, reports (another agent; merged unreviewed, reviewed afterwards in #47) |
+| #46 | — | Yearly graduation cron (Sene 30 = 7 July), admin-created students (`POST /admin/students`), report `include_graduated` and bulk attendance report, Telegram linking, inline notifications without Celery |
+| #47 | — | Review of #45: `next_member_id` no longer callable with the anon key (migration `20261224000010`); repeat approval refuses a stale batch (`batch_changed_since_request`); analytics, dispatch and graduation reads page past 1,000 rows (`core/supabase/paging.py`) |
+| #48 | — | Admin warned when a father or mother leaves a family with no other leader of that role (`services/families/leader_gap.py`; `warnings` on change and leave requests); self-chosen batch limited to the program years (`validate_self_selected_batch`, `batch_year_too_old`) |
+| #49 | — | Approving a family change request is one transaction (`approve_family_change_request`, migration `20261224000011`): a failure leaves the student in their old family with the request still pending; a request two admins approve at once is moved once (409 `family_change_request_already_decided`). The fake database now runs `rpc` calls (`tests/fakes/db_functions.py`) |
+| #51 | — | Course invitations by Telegram go out after the admin's reply (FastAPI background task), about 25 a second in parallel, waiting out Telegram's 429s. Each invitation saves `telegram_status` (`queued`/`sent`/`failed`/`skipped`), `telegram_error` and `telegram_sent_at` (migration `20261224000012`); the run's invitation list returns `telegram_counts` and now pages past 1,000 rows |
+| #52 | — | Student list pages show everyone once, and search and `unassigned_only` look past the first page; every remaining whole-list read pages past 1,000 rows (`active_user_ids` in `services/notifications/recipients.py` is the one source for "everyone active"). Deciding a leave request is one transaction (`decide_family_leave_request`, migration `20261224000013`). A scan before this meeting's week is published is refused (409 `week_not_published`) instead of returning last week's record |
+| #56 | — | Copilot's review of PR #50: scheduled jobs and one-time codes claim their row before acting, so overlapping cron runs and repeated webhooks act once; a family-change, repeat-year or leave request decided meanwhile is never overwritten; only students can be graduated; `ENV` is case-insensitive; three cron reads page past 1,000 rows. Event notifications follow the `event_reminders` setting (`NotificationTemplate.preference`); its email default is off, so nobody starts getting event emails. Test helper for races: the `after_next_read` fixture. |
+| #58 | — | Recording comments page by time and id, like the other lists; each page boundary used to skip one comment. |
+
+## Next
+
+1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000013` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
+2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
+3. **Mobile, the current phase (due 1 Jan 2027)**: five issues for the team about logic, state and API work, not UI: 4kiloGG/mobile_app #18–#22, with setup and rules in the pinned #17. Between them they cover every backend feature the app doesn't use yet. mobile_app PR #16 (event reminders, AAU sign-up) is merged into `dev`; it hasn't been tried on a device.
+   - **Claims (26 Dec)**: M1 #18 Habtemariam21and12; M5 #22 Eyob-smax; M2 #19, M3 #20 and M4 #21 are free.
+   - **M5** is done and merged into `dev`: mobile_app #23 (`usePagedList`, cache defaults; adds the native `expo-network`, so rebuild the dev client) and #24 (blog, forum, announcements, library, comments, reactions, home). Checked against the local API, not on a device. Query keys are in `services/cache/keys-content.ts`.
+   - mobile_app #25 (open, into `dev`): the app accepts every notification type the API sends, and `utils/notification-path.ts` maps the API's `action_url` links to app routes. Add a case there when a template gets a new kind of link.
+4. Open review item R3 (login rate limits on the hosted project).
+
+## Traps
+
+- Request handlers and dependencies that call Supabase or `httpx`/`requests` must be plain `def`, so FastAPI runs them in its thread pool; an `async def` with blocking calls stalls the single server process (`tests/authz/test_sign_in_does_not_block.py`). Only `routers/auth/confirmation_router.py` is genuinely async.
+- Tokens are verified locally against `/auth/v1/.well-known/jwks.json` (`utils/jwt.py`, EC or RSA keys, algorithm from the key). Only tokens with no usable key go to Supabase's `/auth/v1/user`. Review of 2026-12-20: `.scratch/backend-change-report/review-2026-12-20.md`.
+- `get_settings()` is `lru_cache`d: a test that changes env vars leaks into later tests unless the cache is cleared (now done in `tests/conftest.py`).
+- New migrations go in `supabase/migrations/` with a 14-digit timestamp after the last file, and must be safe to run twice (`if not exists`, drop-then-add for constraints). Check with `npx supabase db reset`, then apply every file again with `psql` to prove it.
+- `main.py` maps PostgREST error 23505 to a generic 409; services that need a specific message catch `APIError` themselves (see `services/course_runs.py`).
+- Profiles still hold year words (`freshman` … `graduate`) and `students.batch_year` is empty, so `utils/ethiopian_calendar.student_batch_year` works the batch out from `academic_year` (via `normalize_year_of_study`). Remove that fallback once Q25 fills every profile.
+- Port 6379 is taken on the user's machine; compose's Redis has no host port on purpose.
+- Big reads must page past PostgREST's 1,000-row cap: use `read_all` / `read_all_in` from `core/supabase/paging.py` (fresh query per page, ordered by `id`; `in_` lists in chunks of 100). Test with the `row_cap` fixture, which makes the fake return at most 1,000 rows.
+- Postgres lets everyone execute a new function by default: a `SECURITY DEFINER` function must `revoke ... from public, anon, authenticated` and `set search_path = public` in its migration (see `20261224000010`).
+- No Celery worker runs in production: scheduled work goes through `/internal/cron/*` (GitHub Actions + `CRON_SECRET`), and queued notifications send inline when no broker is set.
+- `week_not_published` is decided from QR scans made for that week before the current meeting's window (`_week_used_at_earlier_meeting`), not from the timetable, so a week nobody scanned for (a holiday) can still be used. A week taught over two meetings must be marked by hand at the second.
+- `Closes #N` does not auto-close issues for PRs into `dev-main` (the default branch is `main`): close each issue by hand after merging.
+- The `gh` token lacks the `workflow` scope: pushes that change `.github/workflows/` go over SSH (`git push git@github.com:4kiloGG/backend_service.git <branch>`).
+- CI uses placeholder settings (`SUPABASE_URL=http://127.0.0.1:9`); a test that needs a real Supabase must use `tests/local_stack/` or carry `live_supabase`.
+- `family_members` allows one *current* row per student and family (partial unique index on `left_at is null`); every "is this student in the family" check must filter `left_at is null`.
+- The fake database runs `rpc` calls against in-memory mirrors of the real functions in `tests/fakes/db_functions.py`, rolling every table back if one raises. A new database function needs a mirror there, plus a `tests/local_stack/` test of the real one; a test can swap one out with `db.function(name, fn)`.
+- Teammates' PRs come from forks: fetch with `git fetch origin pull/<n>/head:pr<n>`.
+- The `login` test fixture overrides `get_current_user`; routes using `get_optional_user` (open to anonymous readers) need seam 2 instead, as in `tests/blog/test_blog_drafts_hidden.py`.
+
+## Deploying dev-main
+
+- The dev server (`backend-service-dev.onrender.com`) is believed to deploy from `dev-main`. Every migration in `supabase/migrations/` from `20251213000001` onwards must be on the hosted database (`supabase db push`, by someone with the database password; agents don't touch the hosted project), or attendance, course, event and post routes answer 500.
+- `students.account_verified` defaults to `pending` and every request refuses non-active accounts: check existing users were set `active`.
+- `ATTENDANCE_QR_SECRET` must be set on Render.
+- The current mobile app breaks on expiring QR codes, events without an end and manual marking without a week (mobile_app#14).

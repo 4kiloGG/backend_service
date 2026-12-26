@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Tuple
 from fastapi import HTTPException
 
 from core.supabase.client import get_supabase_client
+from services.course_runs import resolve_run_for_course
 from schemas.course_curriculum import (
     ChapterCreateRequest,
     ChapterSessionCreateRequest,
@@ -104,8 +105,10 @@ def _get_resource_row(sb, resource_id: str) -> Dict[str, Any]:
 
 def create_offering(course_id: str, payload: CourseOfferingCreateRequest) -> CourseOfferingDetail:
     sb = get_supabase_client()
+    run = resolve_run_for_course(sb, course_id, payload.run_id)
     insert_data = {
         "course_id": course_id,
+        "run_id": run["id"],
         "label": payload.label,
         "cohort": payload.cohort,
         "meeting_day": payload.meeting_day,

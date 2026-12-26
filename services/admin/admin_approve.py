@@ -1,12 +1,26 @@
 """Admin services for user management."""
 
+import logging
+
+from datetime import date
+
+from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.registration.account import AccountStatus
 from typing import List, Dict, Any, Optional
 from core.metrics import record_event
 from utils.email import email_service
+from utils.ethiopian_calendar import ethiopian_year, student_year_of_study
+from services.batch import record_batch_change, validate_batch_year
+from services.member_id import ensure_member_id
 from services.notifications.service import NotificationService
 from services.notifications.channels.push_expo import expo_push_service
+from fastapi import HTTPException
+
+from security.authz import invalidate_user_cache
+
+logger = logging.getLogger("admin.approve")
 
 
 class AdminApprove:
@@ -16,27 +30,78 @@ class AdminApprove:
 
     def get_pending_users(self) -> List[Dict[str, Any]]:
         """Fetch all users with pending account status."""
-        resp = (
-            self.supabase.table("students")
-            .select("id,user_id,first_name,last_name,email,phone,department,academic_year,created_at")
+        rows = read_all(
+            lambda: self.supabase.table("students")
+            .select("id,user_id,first_name,last_name,email,phone,department,academic_year,batch_year,joined_on,created_at")
             .eq("account_verified", AccountStatus.PENDING.value)
+        )
+        current_ec = ethiopian_year(clock.now().date())
+        return [
+            {**row, "year_of_study": student_year_of_study(row, current_ec)}
+            for row in rows
+        ]
+
+    def approve_user(
+        self,
+        user_id: str,
+        admin_id: str,
+        batch_year: Optional[int] = None,
+        joined_on: Optional[date] = None,
+    ) -> Dict[str, Any]:
+        """Approve a user account, confirm batch/joined date, and send notification email."""
+        if batch_year is not None:
+            validate_batch_year(batch_year)
+
+        existing_resp = (
+            self.supabase.table("students")
+            .select("id,user_id,first_name,email,batch_year,joined_on")
+            .eq("user_id", user_id)
+            .limit(1)
             .execute()
         )
-        if hasattr(resp, "error") and resp.error:
-            raise ValueError(f"Failed to fetch pending users: {resp.error}")
-        return resp.data or []
+        existing_rows = existing_resp.data or []
+        if not existing_rows:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        existing = existing_rows[0]
 
-    def approve_user(self, user_id: str, admin_id: str) -> Dict[str, Any]:
-        """Approve a user account and send notification email."""
-        # Update status to active
+        confirmed_batch = batch_year if batch_year is not None else existing.get("batch_year")
+        confirmed_joined_on = (
+            joined_on.isoformat()
+            if joined_on is not None
+            else (existing.get("joined_on") or clock.now().date().isoformat())
+        )
+        updates: Dict[str, Any] = {
+            "account_verified": AccountStatus.ACTIVE.value,
+            "joined_on": confirmed_joined_on,
+        }
+        if confirmed_batch is not None:
+            updates["batch_year"] = confirmed_batch
+
         update_resp = (
             self.supabase.table("students")
-            .update({"account_verified": AccountStatus.ACTIVE.value})
+            .update(updates)
             .eq("user_id", user_id)
             .execute()
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to approve user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        invalidate_user_cache(user_id)
+
+        member_id: Optional[str] = None
+        if confirmed_batch is not None and existing.get("id"):
+            previous_batch = existing.get("batch_year")
+            record_batch_change(
+                self.supabase,
+                student_id=str(existing["id"]),
+                from_batch_year=previous_batch if previous_batch != confirmed_batch else None,
+                to_batch_year=int(confirmed_batch),
+                joined_on=confirmed_joined_on,
+                reason="initial",
+                changed_by=admin_id,
+            )
+            member_id = ensure_member_id(self.supabase, str(existing["id"]), int(confirmed_batch))
 
         # Log the action (assuming audit table exists)
         # self._log_admin_action(admin_id, user_id, "approve")
@@ -49,7 +114,7 @@ class AdminApprove:
             try:
                 email_service.send_approval_email(user_data["email"], user_data["first_name"])
             except Exception as e:
-                print(f"[WARN] Failed to send approval email: {e}")
+                logger.warning("approval email failed", exc_info=e)
         # Create in-app notification
         try:
             template_vars = {
@@ -61,27 +126,25 @@ class AdminApprove:
                 template_vars=template_vars
             )
         except Exception as e:
-            print(f"[WARN] Failed to create approval notification: {e}")
+            logger.warning("approval notification failed", exc_info=e)
 
         # Send push notification (Triple Delivery Strategy)
         try:
-            import asyncio
             first_name = user_data.get("first_name", "User") if user_data else "User"
-            push_result = asyncio.run(expo_push_service.send_push_notification(
+            push_result = expo_push_service.send_push_notification(
                 user_id=user_id,
                 title="🎉 Account Approved!",
                 body=f"Welcome to Gibi Gubae, {first_name}! Your account has been approved.",
                 data={"type": "account_approved", "action": "dashboard"},
                 action_url="/dashboard",
                 notification_type="account"
-            ))
-            print(f"[INFO] Push notification result: {push_result['message']}")
+            )
+            logger.info("push result: %s", push_result.get("message"))
         except Exception as e:
-            print(f"[WARN] Failed to send push notification: {e}")
-            print(f"[WARN] Failed to create approval notification: {e}")
+            logger.warning("approval push failed", exc_info=e)
 
         record_event("admin_user_approved")
-        return {"message": "User approved successfully"}
+        return {"message": "User approved successfully", "member_id": member_id}
 
     def reject_user(self, user_id: str, admin_id: str, reason: str = None) -> Dict[str, Any]:
         """Reject a user account and send notification email."""
@@ -93,6 +156,9 @@ class AdminApprove:
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
+        if not update_resp.data:
+            raise HTTPException(status_code=404, detail="user_not_found")
+        invalidate_user_cache(user_id)
 
         # Log the action (method currently commented out)
         # self._log_admin_action(admin_id, user_id, "reject", reason)
@@ -105,7 +171,7 @@ class AdminApprove:
             try:
                 email_service.send_rejection_email(user_data["email"], user_data["first_name"], reason)
             except Exception as e:
-                print(f"[WARN] Failed to send rejection email: {e}")
+                logger.warning("rejection email failed", exc_info=e)
 
         # Create in-app notification
         try:
@@ -118,23 +184,22 @@ class AdminApprove:
                 template_vars=template_vars
             )
         except Exception as e:
-            print(f"[WARN] Failed to create rejection notification: {e}")
+            logger.warning("rejection notification failed", exc_info=e)
 
         # Send push notification (Triple Delivery Strategy)
         try:
-            import asyncio
             rejection_reason = f" Reason: {reason}" if reason else ""
-            push_result = asyncio.run(expo_push_service.send_push_notification(
+            push_result = expo_push_service.send_push_notification(
                 user_id=user_id,
                 title="Account Registration Update",
                 body=f"Unfortunately, your account registration was not approved.{rejection_reason}",
                 data={"type": "account_rejected", "action": "support"},
                 action_url="/support",
                 notification_type="account"
-            ))
-            print(f"[INFO] Push notification result: {push_result['message']}")
+            )
+            logger.info("push result: %s", push_result.get("message"))
         except Exception as e:
-            print(f"[WARN] Failed to send push notification: {e}")
+            logger.warning("rejection push failed", exc_info=e)
 
         record_event("admin_user_rejected")
         return {"message": "User rejected successfully"}
