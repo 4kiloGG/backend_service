@@ -57,6 +57,8 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 1. **Hosted setup** (someone with access; agents don't touch the hosted project): run migrations `20261224000000`–`20261224000013` (`supabase db push`); on Render set `CRON_SECRET`, `ATTENDANCE_QR_SECRET`, and for Telegram `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET`, then run `scripts/set_telegram_webhook.py` once. A repo admin adds the `CRON_SECRET` repository secret.
 2. **Cron only runs from `main`**: GitHub runs scheduled workflows from the default branch, so `scheduled-jobs.yml` (every 15 min) and `yearly-graduation.yml` (7–31 July) start working once `dev-main` reaches `main`.
 3. **Mobile, the current phase (due 1 Jan 2027)**: five issues for the team about logic, state and API work, not UI: 4kiloGG/mobile_app #18–#22, with setup and rules in the pinned #17. Between them they cover every backend feature the app doesn't use yet. mobile_app PR #16 (event reminders, AAU sign-up) is merged into `dev`; it hasn't been tried on a device.
+   - **Claims (26 Dec)**: M1 #18 Habtemariam21and12; M5 #22 Eyob-smax; M2 #19, M3 #20 and M4 #21 are free.
+   - **M5** is built and waits for review in two PRs, in this order: mobile_app #23 (`usePagedList`, cache defaults; adds the native `expo-network`, so rebuild the dev client), then #24 (blog, forum, announcements, library, comments, reactions, home). Checked against the local API, not on a device. Query keys are in `services/cache/keys-content.ts`.
 4. Open review item R3 (login rate limits on the hosted project).
 
 ## Traps
