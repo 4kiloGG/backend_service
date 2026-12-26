@@ -162,3 +162,49 @@ def test_a_course_roster_lists_every_enrollment_newest_first(fake_db, login):
     resp = login("admin").get(f"/courses/{COURSE}/enrollments")
     assert resp.status_code == 200, resp.text
     assert [item["student_id"] for item in resp.json()["items"]] == [sid(n) for n in range(N, 0, -1)]
+
+
+# Scheduled jobs ---------------------------------------------------------------
+
+
+def test_every_expired_run_is_completed(fake_db, clock):
+    from services.course_runs import complete_expired_runs
+
+    clock.set(datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc))
+    fake_db("services.course_runs", tables={"course_runs": [
+        {"id": sid(i), "course_id": COURSE, "status": "open", "ends_on": "2026-12-01"} for i in range(1, N + 1)
+    ]})
+    assert complete_expired_runs().completed_count == N
+
+
+def test_reminders_reach_events_past_the_first_1000(fake_db, clock, monkeypatch):
+    import services.events as events_service
+
+    now = datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)
+    clock.set(now)
+    past, soon = (now - timedelta(days=30)).isoformat(), (now + timedelta(hours=3)).isoformat()
+    fake_db("services.events", tables={
+        "events": [{"id": sid(i), "title": "Old", "starts_at": past} for i in range(1, N)]
+        + [{"id": sid(N), "title": "Soon", "starts_at": soon, "reminder_offsets_minutes": [1440]}],
+        "students": students(1),
+        "event_reminder_logs": [],
+    })
+    sent = []
+    monkeypatch.setattr(events_service.notification_orchestrator, "notify_event_reminder", lambda **kw: sent.append(kw["event_id"]))
+    events_service.send_due_event_reminders()
+    assert sent == [sid(N)]
+
+
+def test_scheduled_reports_past_the_first_1000_run(fake_db, clock):
+    from services.reports.service import run_scheduled_reports
+
+    now = datetime(2026, 12, 24, 9, 0, tzinfo=timezone.utc)
+    clock.set(now)
+    template = {"name": "R", "data_source": "students", "columns": [], "filters": {}, "default_format": "csv",
+                "schedule_enabled": True, "schedule_frequency": "weekly", "include_stamp_footer": False}
+    later = (now + timedelta(days=3)).isoformat()
+    fake_db("services.reports.service", tables={
+        "report_templates": [{**template, "id": sid(i), "next_run_at": later if i < N else None} for i in range(1, N + 1)],
+        "report_archives": [], "students": students(1),
+    })
+    assert run_scheduled_reports().executed_count == 1

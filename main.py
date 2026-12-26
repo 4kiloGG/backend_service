@@ -202,7 +202,7 @@ def health():
 
 @app.get("/metrics", tags=["System"], include_in_schema=False)
 def metrics():
-    if get_settings().environment.strip().lower() == "production":
+    if get_settings().environment == "production":
         raise HTTPException(status_code=404, detail="Not found")
     data, content_type = prometheus_metrics()
     return PlainTextResponse(data, media_type=content_type)

@@ -165,14 +165,15 @@ def test_the_student_is_always_the_caller(db, login, extra):
     assert resp.json()["student_id"] == "s-1"
 
 
-def test_production_refuses_to_start_without_a_qr_secret(monkeypatch):
+@pytest.mark.parametrize("env", ["production", "Production", " PRODUCTION "])
+def test_production_refuses_to_start_without_a_qr_secret(monkeypatch, env):
     from pydantic import ValidationError
 
     from core.config import Settings
 
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:1")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "x")
-    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("ENV", env)
     monkeypatch.delenv("ATTENDANCE_QR_SECRET", raising=False)
     with pytest.raises(ValidationError, match="ATTENDANCE_QR_SECRET"):
         Settings(_env_file=None)

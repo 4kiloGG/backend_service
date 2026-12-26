@@ -199,6 +199,7 @@ def run_graduation(admin_user_id: str, payload: GraduationRunRequest) -> Graduat
             rows = (
                 sb.table("students")
                 .select("id,user_id,account_verified")
+                .eq("role", "student")
                 .in_("id", chunk)
                 .execute()
                 .data
@@ -263,7 +264,7 @@ def graduate_student(student_id: str, ec_year: Optional[int] = None) -> StudentG
     sb = get_supabase_client()
     rows = (
         sb.table("students")
-        .select("id,user_id,account_verified")
+        .select("id,user_id,role,account_verified")
         .eq("id", student_id)
         .limit(1)
         .execute()
@@ -273,6 +274,8 @@ def graduate_student(student_id: str, ec_year: Optional[int] = None) -> StudentG
     if not rows:
         raise HTTPException(status_code=404, detail="student_not_found")
     student = rows[0]
+    if student.get("role") != "student":
+        raise HTTPException(status_code=409, detail="not_a_student")
     status = student.get("account_verified")
     if status == "graduated":
         raise HTTPException(status_code=409, detail="already_graduated")

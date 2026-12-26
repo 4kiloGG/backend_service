@@ -88,3 +88,14 @@ def test_a_request_closed_by_someone_else_meanwhile_is_refused(db, login):
 
     assert res.status_code == 400
     assert "request already closed" in res.text
+
+
+def test_a_request_approved_meanwhile_cannot_be_cancelled(db, login, after_next_read):
+    req_id = ask_to_leave(login, "Changed my mind")
+    row = db.tables["family_leave_requests"][0]
+    after_next_read("family_leave_requests", lambda: row.update(admin_approved=True, resolved_at=STAMP))
+
+    resp = login("student", "u-kid").post(f"/families/leave_requests/{req_id}/cancel")
+
+    assert resp.status_code == 400, resp.text
+    assert row["cancelled_at"] is None

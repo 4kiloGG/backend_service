@@ -7,6 +7,7 @@ from typing import Any, Dict
 from pydantic import BaseModel
 
 from .enums import NotificationPriority, NotificationType
+from .preferences import NotificationPreferenceType
 
 
 class NotificationTemplate(BaseModel):
@@ -15,6 +16,8 @@ class NotificationTemplate(BaseModel):
     message: str
     priority: NotificationPriority = NotificationPriority.MEDIUM
     action_url: str | None = None
+    # The setting that turns this on or off, when it isn't the one for ``type``.
+    preference: NotificationPreferenceType | None = None
 
     def render(self, **kwargs: Any) -> Dict[str, Any]:
         return {
@@ -166,6 +169,7 @@ NOTIFICATION_TEMPLATES: Dict[str, NotificationTemplate] = {
         message="Reminder: '{event_title}' is happening {time_until}. Location: {location}",
         priority=NotificationPriority.MEDIUM,
         action_url="/events/{event_id}",
+        preference=NotificationPreferenceType.EVENT_REMINDERS,
     ),
     "event_cancelled": NotificationTemplate(
         type=NotificationType.ANNOUNCEMENT,
@@ -173,6 +177,7 @@ NOTIFICATION_TEMPLATES: Dict[str, NotificationTemplate] = {
         message="The event '{event_title}' scheduled for {event_date} has been cancelled. {reason}",
         priority=NotificationPriority.HIGH,
         action_url="/events",
+        preference=NotificationPreferenceType.EVENT_REMINDERS,
     ),
     "event_registration_confirmed": NotificationTemplate(
         type=NotificationType.ANNOUNCEMENT,
@@ -180,6 +185,7 @@ NOTIFICATION_TEMPLATES: Dict[str, NotificationTemplate] = {
         message="Your registration for '{event_title}' is confirmed! Event date: {event_date}",
         priority=NotificationPriority.MEDIUM,
         action_url="/events/{event_id}",
+        preference=NotificationPreferenceType.EVENT_REMINDERS,
     ),
     "security_alert": NotificationTemplate(
         type=NotificationType.SECURITY,

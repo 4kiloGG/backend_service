@@ -111,3 +111,13 @@ def test_without_a_bot_the_link_is_unavailable(db, login, monkeypatch):
     get_settings.cache_clear()
 
     assert login("student", "u-1").post("/profile/me/telegram/link").status_code == 503
+
+
+def test_two_deliveries_of_one_code_link_one_chat(db, login, after_next_read):
+    code = link_code(login)
+    after_next_read("telegram_link_codes", lambda: press_start(code, chat_id=111))
+
+    press_start(code, chat_id=222)
+
+    assert student(db, "s-1")["telegram_chat_id"] == "111"
+    assert "expired" in dict(db.replies)[222]

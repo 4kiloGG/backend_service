@@ -147,7 +147,8 @@ class NotificationOrchestrator:
         if not safe_recipients:
             return {}
 
-        preference_type = self._map_preference_type(normalized_payload.get("type"))
+        template = NOTIFICATION_TEMPLATES.get(normalized_payload.get("template_key"))
+        preference_type = (template and template.preference) or self._map_preference_type(normalized_payload.get("type"))
         preference_maps = self._build_preference_maps(safe_recipients, preference_type)
 
         results: Dict[str, Dict[str, Any]] = {uid: {} for uid in safe_recipients}

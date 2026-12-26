@@ -549,12 +549,10 @@ def send_due_event_reminders() -> EventRemindersRunResponse:
     else:
         now_utc = now_utc.astimezone(timezone.utc)
 
-    event_rows = (
-        sb.table("events")
+    event_rows = read_all(
+        lambda: sb.table("events")
         .select("id,title,starts_at,location,reminder_offsets_minutes")
-        .execute()
-        .data
-        or []
+        .gt("starts_at", now_utc.isoformat())
     )
 
     upcoming_events: List[Dict[str, Any]] = []
@@ -576,13 +574,10 @@ def send_due_event_reminders() -> EventRemindersRunResponse:
         return EventRemindersRunResponse(sent_count=0, items=[])
 
     event_ids = [str(ev["id"]) for ev in upcoming_events]
-    existing_logs = (
-        sb.table("event_reminder_logs")
-        .select("event_id,offset_minutes,scheduled_for")
-        .in_("event_id", event_ids)
-        .execute()
-        .data
-        or []
+    existing_logs = read_all_in(
+        lambda: sb.table("event_reminder_logs").select("id,event_id,offset_minutes,scheduled_for"),
+        "event_id",
+        event_ids,
     )
     sent_keys: set[tuple[str, int, str]] = set()
     for log in existing_logs:
@@ -609,25 +604,34 @@ def send_due_event_reminders() -> EventRemindersRunResponse:
             if key in sent_keys:
                 continue
 
+            # Log first: the unique key lets only one of two overlapping runs send it.
+            try:
+                [log] = sb.table("event_reminder_logs").insert(
+                    {
+                        "event_id": event_id,
+                        "offset_minutes": offset_int,
+                        "scheduled_for": scheduled_for.isoformat(),
+                        "recipient_count": len(user_ids),
+                        "sent_at": now_utc.isoformat(),
+                    }
+                ).execute().data
+            except APIError as exc:
+                if getattr(exc, "code", None) == "23505":
+                    continue
+                raise
             if user_ids:
-                notification_orchestrator.notify_event_reminder(
-                    user_ids=user_ids,
-                    event_id=event_id,
-                    event_title=title,
-                    time_until=_format_time_until(starts_utc - now_utc),
-                    location=location,
-                    delivery_mode="queued",
-                )
-
-            sb.table("event_reminder_logs").insert(
-                {
-                    "event_id": event_id,
-                    "offset_minutes": offset_int,
-                    "scheduled_for": scheduled_for.isoformat(),
-                    "recipient_count": len(user_ids),
-                    "sent_at": now_utc.isoformat(),
-                }
-            ).execute()
+                try:
+                    notification_orchestrator.notify_event_reminder(
+                        user_ids=user_ids,
+                        event_id=event_id,
+                        event_title=title,
+                        time_until=_format_time_until(starts_utc - now_utc),
+                        location=location,
+                        delivery_mode="queued",
+                    )
+                except Exception:
+                    sb.table("event_reminder_logs").delete().eq("id", log["id"]).execute()  # try again next run
+                    raise
             sent_keys.add(key)
             record_event("event_scheduled_reminder_sent")
             dispatched.append(

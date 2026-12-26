@@ -173,3 +173,39 @@ def test_scheduled_event_reminders_lifecycle_and_rbac(rem_db):
     r4 = _req("POST", "/events/reminders/run")
     assert r4.status_code == 200
     assert r4.json()["sent_count"] == 0
+
+
+def _due_event(db):
+    db.unique("event_reminder_logs", "event_id", "offset_minutes", "scheduled_for")
+    db.tables["events"].append({
+        "id": "e-1", "title": "Fellowship", "location": None, "reminder_offsets_minutes": [1440],
+        "starts_at": (BASE_NOW + timedelta(hours=20)).isoformat(),
+        "ends_at": (BASE_NOW + timedelta(hours=22)).isoformat(),
+    })
+
+
+def test_overlapping_runs_send_a_reminder_once(rem_db, after_next_read):
+    db, sent, _clock = rem_db
+    _due_event(db)
+    after_next_read("event_reminder_logs", events_service.send_due_event_reminders)
+
+    second = events_service.send_due_event_reminders()
+
+    assert len(sent) == 1
+    assert second.sent_count == 0
+    assert len(db.tables["event_reminder_logs"]) == 1
+
+
+def test_a_reminder_that_could_not_be_sent_is_tried_again(rem_db, monkeypatch):
+    db, _sent, _clock = rem_db
+    _due_event(db)
+
+    def broken(**_kwargs):
+        raise RuntimeError("push service down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(events_service.notification_orchestrator, "notify_event_reminder", broken)
+        with pytest.raises(RuntimeError):
+            events_service.send_due_event_reminders()
+
+    assert events_service.send_due_event_reminders().sent_count == 1

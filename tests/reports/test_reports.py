@@ -414,3 +414,42 @@ def test_more_than_1000_students_are_all_reported(reports_db, row_cap):
     )
 
     assert len(_attendance_rows(reports_db)) == 1100 + 3
+
+
+def _weekly_template(db, next_run_at=None):
+    created = _req("POST", "/admin/reports/templates", json={
+        "name": "Weekly", "data_source": "students", "default_format": "csv",
+        "schedule_frequency": "weekly", "schedule_enabled": True,
+    })
+    assert created.status_code == 201, created.text
+    row = next(t for t in db.tables["report_templates"] if t["id"] == created.json()["id"])
+    row["next_run_at"] = next_run_at
+    return row
+
+
+@pytest.mark.parametrize("next_run_at", [None, STAMP])
+def test_overlapping_scheduled_runs_archive_a_report_once(reports_db, after_next_read, next_run_at):
+    _weekly_template(reports_db, next_run_at)
+    after_next_read("report_templates", celery_run_scheduled_reports)
+
+    second = _req("POST", "/admin/reports/run-scheduled")
+
+    assert second.json()["executed_count"] == 0
+    assert len(reports_db.tables["report_archives"]) == 1
+
+
+def test_a_scheduled_report_that_failed_stays_due(reports_db, monkeypatch):
+    import services.reports.service as reports_service
+
+    row = _weekly_template(reports_db, STAMP)
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("font missing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reports_service, "render_report", broken)
+        with pytest.raises(RuntimeError):
+            reports_service.run_scheduled_reports()
+
+    assert row["next_run_at"] == STAMP
+    assert reports_service.run_scheduled_reports().executed_count == 1
