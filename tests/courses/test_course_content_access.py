@@ -244,3 +244,22 @@ def test_graduated_student_read_only_respects_enrollment(course_db):
     )
     assert cmt.status_code == 403
     assert cmt.json()["error"]["message"] == "account_graduated"
+
+
+def test_paging_recording_comments_shows_every_comment_once(course_db, login):
+    # Two share a timestamp, so the page boundary has to tell them apart.
+    course_db.tables["recording_comments"] = [
+        {"id": f"k{i}", "recording_id": "rec-1", "student_id": "s-enr", "body": f"c{i}", "sentiment": "neutral",
+         "created_at": (NOW + timedelta(minutes=min(i, 3))).isoformat(), "parent_id": None}
+        for i in range(5)
+    ]
+    student = login("student", "u-enr")
+    seen, cursor = [], None
+    while True:
+        params = {"limit": 2, **({"cursor": cursor} if cursor else {})}
+        page = student.get("/courses/recordings/rec-1/comments", params=params).json()
+        seen += [c["id"] for c in page["comments"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert sorted(seen) == ["k0", "k1", "k2", "k3", "k4"]

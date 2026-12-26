@@ -5,6 +5,7 @@ from core import clock
 from core.supabase.client import get_supabase_client
 from core.supabase.paging import read_all
 from services.course_runs import resolve_run_for_course
+from utils.cursor import apply_cursor, decode_timestamp_cursor, encode_timestamp_cursor
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 from .utils import get_student_id_by_userid
 from postgrest.exceptions import APIError
@@ -190,13 +191,17 @@ def list_recording_comments(
     else:
         q = q.eq('parent_id', parent_id)
     if cursor:
-        q = q.lt("created_at", cursor)
-    resp = q.order("created_at", desc=True).limit(limit + 1).execute()
+        before, before_id = decode_timestamp_cursor(cursor)
+        if before_id is None:  # a cursor from before ids were added: time only
+            q = q.lt("created_at", before)
+        else:
+            q = apply_cursor(q, "created_at", "id", before, before_id)
+    resp = q.order("created_at", desc=True).order("id", desc=True).limit(limit + 1).execute()
     data = resp.data or []
     has_more = len(data) > limit
     if has_more:
-        next_cursor = data[-1]["created_at"]
         data = data[:limit]
+        next_cursor = encode_timestamp_cursor(data[-1]["created_at"], data[-1]["id"])
     else:
         next_cursor = None
     # For each comment, fetch reply_count
