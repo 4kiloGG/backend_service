@@ -215,3 +215,18 @@ def test_a_request_decided_by_another_admin_meanwhile_is_refused(fcr_db, login):
                                          json={"decision": "approve", "assigned_family_id": "fam-b"})
     assert res.status_code == 409
     assert "family_change_request_already_decided" in res.text
+
+
+@pytest.mark.parametrize("path,user,body", [
+    ("decide", ("admin", "u-admin"), {"decision": "reject"}),
+    ("cancel", ("student", "u-1"), None),
+])
+def test_a_request_decided_meanwhile_is_not_overwritten(fcr_db, login, after_next_read, path, user, body):
+    req_id = login("student", "u-1").post("/families/change-requests", json={"reason": "Move"}).json()["id"]
+    row = fcr_db.tables["family_change_requests"][0]
+    after_next_read("family_change_requests", lambda: row.update(status="approved"))
+
+    resp = login(*user).post(f"/families/change-requests/{req_id}/{path}", json=body)
+
+    assert resp.status_code == 409, resp.text
+    assert row["status"] == "approved"

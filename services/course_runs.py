@@ -15,6 +15,7 @@ from postgrest.exceptions import APIError
 from core import clock
 from core.metrics import record_event
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.course_runs import (
     CourseRun,
     CourseRunCreateRequest,
@@ -79,7 +80,7 @@ def _auto_complete_if_expired(sb, run: Dict[str, Any]) -> Dict[str, Any]:
 
 def complete_expired_runs() -> AutoCompleteRunsResponse:
     sb = get_supabase_client()
-    rows = sb.table("course_runs").select(RUN_COLUMNS).neq("status", "completed").execute().data or []
+    rows = read_all(lambda: sb.table("course_runs").select(RUN_COLUMNS).neq("status", "completed"))
     completed_ids: List[str] = []
     for row in rows:
         after = _auto_complete_if_expired(sb, row)

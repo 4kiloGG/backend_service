@@ -96,7 +96,12 @@ def handle_update(update: Dict[str, Any]) -> None:
         or []
     )
     row = rows[0] if rows else None
-    if not row or row.get("used_at") or _parse(row["expires_at"]) <= now:
+    usable = bool(row) and not row.get("used_at") and _parse(row["expires_at"]) > now
+    # Use the code up only if nobody has: Telegram may deliver the same message twice at once.
+    if not usable or not (
+        sb.table("telegram_link_codes").update({"used_at": now.isoformat()})
+        .eq("id", row["id"]).is_("used_at", None).execute().data
+    ):
         _reply(chat_id, "This link has expired. Open the app and tap “Link Telegram” again.")
         return
 
@@ -106,7 +111,6 @@ def handle_update(update: Dict[str, Any]) -> None:
         username = normalize_telegram_username((message.get("from") or {}).get("username"))
     except ValueError:
         username = None
-    sb.table("telegram_link_codes").update({"used_at": now.isoformat()}).eq("id", row["id"]).execute()
     # One chat, one student: unlink it from any other account first.
     sb.table("students").update({"telegram_chat_id": None}).eq("telegram_chat_id", chat).execute()
     changes: Dict[str, Any] = {"telegram_chat_id": chat}

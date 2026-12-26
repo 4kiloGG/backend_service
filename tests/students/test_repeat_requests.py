@@ -172,3 +172,47 @@ def test_approving_a_request_whose_batch_has_since_changed_is_refused(repeat_db,
     assert res.json()["error"]["message"] == "batch_changed_since_request"
     assert repeat_db.tables["students"][0]["batch_year"] == 2017
     assert repeat_db.tables["student_batch_history"] == []
+
+
+@pytest.mark.parametrize("path,user,body", [
+    ("/admin/repeat-requests/{}/decide", ("admin", "u-admin"), {"decision": "reject"}),
+    ("/repeat-requests/{}/cancel", ("student", "u-student"), None),
+])
+def test_a_request_approved_meanwhile_is_not_overwritten(repeat_db, login, after_next_read, path, user, body):
+    req_id = login("student", "u-student").post("/repeat-requests", json={"reason": "Missed"}).json()["id"]
+    row = repeat_db.tables["repeat_year_requests"][0]
+    after_next_read("repeat_year_requests", lambda: row.update(status="approved"))
+
+    resp = login(*user).post(path.format(req_id), json=body)
+
+    assert resp.status_code == 409, resp.text
+    assert row["status"] == "approved"
+
+
+def test_approving_a_request_rejected_meanwhile_does_not_move_the_student(repeat_db, login, after_next_read):
+    req_id = login("student", "u-student").post("/repeat-requests", json={"reason": "Missed"}).json()["id"]
+    row = repeat_db.tables["repeat_year_requests"][0]
+    after_next_read("repeat_year_requests", lambda: row.update(status="rejected"))
+
+    resp = login("admin", "u-admin").post(f"/admin/repeat-requests/{req_id}/decide", json={"decision": "approve"})
+
+    assert resp.status_code == 409, resp.text
+    assert row["status"] == "rejected"
+    assert repeat_db.tables["students"][0]["batch_year"] == 2016
+    assert repeat_db.tables["student_batch_history"] == []
+
+
+def test_a_failed_approval_leaves_the_request_pending(repeat_db, login, monkeypatch):
+    import services.repeat_requests as repeat_requests
+
+    req_id = login("student", "u-student").post("/repeat-requests", json={"reason": "Missed"}).json()["id"]
+
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(repeat_requests, "record_batch_change", broken)
+    with pytest.raises(RuntimeError):
+        login("admin", "u-admin").post(f"/admin/repeat-requests/{req_id}/decide", json={"decision": "approve"})
+
+    assert repeat_db.tables["repeat_year_requests"][0]["status"] == "pending"
+    assert repeat_db.tables["students"][0]["batch_year"] == 2016

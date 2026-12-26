@@ -471,3 +471,14 @@ def test_cross_backend_exclusions_and_student_filter(grad_db):
     by_id = {i["id"]: i for i in items}
     assert by_id["s-grad"]["account_status"] == "graduated"
     assert by_id["s-grad"]["graduated_ec_year"] == 2018
+
+
+def test_only_students_can_be_graduated(grad_db):
+    run = _call("u-admin", "post", "/admin/graduation/run", json={"student_ids": ["s-admin", "s-senior"]})
+    assert run.status_code == 200, run.text
+    assert run.json()["graduated_student_ids"] == ["s-senior"]
+    assert run.json()["skipped_student_ids"] == ["s-admin"]
+
+    one = _call("u-admin", "post", "/admin/students/s-admin/graduate")
+    assert one.status_code == 409, one.text
+    assert next(s for s in grad_db.tables["students"] if s["id"] == "s-admin")["account_verified"] == "active"

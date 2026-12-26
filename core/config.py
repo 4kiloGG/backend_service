@@ -1,5 +1,5 @@
 from functools import lru_cache
-from pydantic import AnyHttpUrl, Field, model_validator
+from pydantic import AnyHttpUrl, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 from typing import List
 
@@ -47,6 +47,11 @@ class Settings(BaseSettings):
 		env_file = ".env"
 		case_sensitive = False
 		populate_by_name = True
+
+	@field_validator("environment")
+	@classmethod
+	def _normalize_environment(cls, value: str) -> str:
+		return value.strip().lower()
 
 	@model_validator(mode="after")
 	def _require_production_secrets(self):

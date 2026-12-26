@@ -166,12 +166,14 @@ def cancel_repeat_request(user_id: str, request_id: str) -> RepeatRequestItem:
         sb.table("repeat_year_requests")
         .update({"status": "cancelled", "updated_at": now_iso})
         .eq("id", request_id)
+        .eq("status", "pending")
         .execute()
         .data
         or []
     )
-    updated = updated_rows[0] if updated_rows else {**req, "status": "cancelled", "updated_at": now_iso}
-    return _to_item(updated, student_name=_student_name(student), member_id=student.get("member_id"))
+    if not updated_rows:  # decided after the read above
+        raise HTTPException(status_code=409, detail="repeat_request_not_pending")
+    return _to_item(updated_rows[0], student_name=_student_name(student), member_id=student.get("member_id"))
 
 
 def list_repeat_requests_admin(status: Optional[str] = None) -> RepeatRequestListResponse:
@@ -201,6 +203,30 @@ def list_repeat_requests_admin(status: Optional[str] = None) -> RepeatRequestLis
             for r in rows
         ]
     )
+
+
+def _close_pending(
+    sb, request_id: str, status: str, admin_user_id: str, note: Optional[str], now_iso: str
+) -> Dict[str, Any]:
+    """Set the decision if the request is still pending; 409 if someone decided it first."""
+    rows = (
+        sb.table("repeat_year_requests")
+        .update({
+            "status": status,
+            "decision_note": note,
+            "decided_by": admin_user_id,
+            "decided_at": now_iso,
+            "updated_at": now_iso,
+        })
+        .eq("id", request_id)
+        .eq("status", "pending")
+        .execute()
+        .data
+        or []
+    )
+    if not rows:
+        raise HTTPException(status_code=409, detail="repeat_request_already_decided")
+    return rows[0]
 
 
 def decide_repeat_request(
@@ -242,21 +268,7 @@ def decide_repeat_request(
     note = payload.note.strip() if payload.note and payload.note.strip() else None
 
     if payload.decision == "reject":
-        updated_rows = (
-            sb.table("repeat_year_requests")
-            .update({
-                "status": "rejected",
-                "decision_note": note,
-                "decided_by": admin_user_id,
-                "decided_at": now_iso,
-                "updated_at": now_iso,
-            })
-            .eq("id", request_id)
-            .execute()
-            .data
-            or []
-        )
-        updated = updated_rows[0] if updated_rows else {**req, "status": "rejected", "decision_note": note}
+        updated = _close_pending(sb, request_id, "rejected", admin_user_id, note, now_iso)
         current_ec = ethiopian_year(now.date())
         cur_batch = student.get("batch_year")
         return DecideRepeatRequestResponse(
@@ -275,36 +287,30 @@ def decide_repeat_request(
     validate_batch_year(to_batch)
 
     new_joined = (payload.joined_on or now.date()).isoformat()
-    sb.table("students").update(
-        {"batch_year": to_batch, "joined_on": new_joined}
-    ).eq("id", student["id"]).execute()
-
-    record_batch_change(
-        sb,
-        student_id=str(student["id"]),
-        from_batch_year=from_batch,
-        to_batch_year=to_batch,
-        joined_on=new_joined,
-        reason="repeat",
-        changed_by=admin_user_id,
-        note=note or req.get("reason"),
-    )
-
-    updated_rows = (
-        sb.table("repeat_year_requests")
-        .update({
-            "status": "approved",
-            "decision_note": note,
-            "decided_by": admin_user_id,
-            "decided_at": now_iso,
-            "updated_at": now_iso,
-        })
-        .eq("id", request_id)
-        .execute()
-        .data
-        or []
-    )
-    updated = updated_rows[0] if updated_rows else {**req, "status": "approved", "decision_note": note}
+    # Approve first, so a parallel decision can't also act on the request; undo it if the move fails.
+    updated = _close_pending(sb, request_id, "approved", admin_user_id, note, now_iso)
+    try:
+        sb.table("students").update(
+            {"batch_year": to_batch, "joined_on": new_joined}
+        ).eq("id", student["id"]).execute()
+        record_batch_change(
+            sb,
+            student_id=str(student["id"]),
+            from_batch_year=from_batch,
+            to_batch_year=to_batch,
+            joined_on=new_joined,
+            reason="repeat",
+            changed_by=admin_user_id,
+            note=note or req.get("reason"),
+        )
+    except Exception:
+        sb.table("students").update(
+            {"batch_year": from_batch, "joined_on": student.get("joined_on")}
+        ).eq("id", student["id"]).execute()
+        sb.table("repeat_year_requests").update(
+            {"status": "pending", "decision_note": None, "decided_by": None, "decided_at": None}
+        ).eq("id", request_id).execute()
+        raise
     current_ec = ethiopian_year(now.date())
     return DecideRepeatRequestResponse(
         request=_to_item(updated, student_name=_student_name(student), member_id=student.get("member_id")),

@@ -248,7 +248,7 @@ class NotificationPreferencesService:
             NotificationType.BLOG_UPDATES: {"email": True, "push": True, "in_app": True},
             NotificationType.BLOG_COMMENTS: {"email": True, "push": False, "in_app": True},
             NotificationType.FORUM_COMMENTS: {"email": True, "push": False, "in_app": True},
-            NotificationType.EVENT_REMINDERS: {"email": True, "push": True, "in_app": True},
+            NotificationType.EVENT_REMINDERS: {"email": False, "push": True, "in_app": True},
         }
         return defaults_map.get(notification_type, {"email": True, "push": True, "in_app": True})
 

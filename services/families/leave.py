@@ -164,7 +164,12 @@ def cancel_leave_request(user_id: str, request_id: str) -> LeaveRequestsListResp
     if req["requested_by"] != str(user_id):
         raise HTTPException(status_code=403, detail="cannot cancel others' requests")
     now = clock.now().isoformat()
-    sb.table("family_leave_requests").update({"cancelled_at": now}).eq("id", request_id).execute()
+    cancelled = (
+        sb.table("family_leave_requests").update({"cancelled_at": now})
+        .eq("id", request_id).is_("resolved_at", None).execute().data
+    )
+    if not cancelled:  # an admin decided it after the read above
+        raise HTTPException(status_code=400, detail="request already closed")
     # return updated list for the user
     return list_leave_requests(admin=False, user_id=user_id)
 

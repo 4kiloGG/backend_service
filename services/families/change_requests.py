@@ -227,12 +227,14 @@ def cancel_family_change_request(user_id: str, request_id: str) -> FamilyChangeR
         sb.table("family_change_requests")
         .update({"status": "cancelled", "updated_at": now_iso})
         .eq("id", request_id)
+        .eq("status", "pending")
         .execute()
         .data
         or []
     )
-    updated = updated_rows[0] if updated_rows else {**req, "status": "cancelled", "updated_at": now_iso}
-    return _enrich_items(sb, [updated])[0]
+    if not updated_rows:  # decided after the read above
+        raise HTTPException(status_code=409, detail="family_change_request_not_pending")
+    return _enrich_items(sb, updated_rows)[0]
 
 
 def list_admin_family_change_requests(status: Optional[str] = None) -> FamilyChangeRequestListResponse:
@@ -279,12 +281,14 @@ def decide_family_change_request(
                 "updated_at": now_iso,
             })
             .eq("id", request_id)
+            .eq("status", "pending")
             .execute()
             .data
             or []
         )
-        updated = updated_rows[0] if updated_rows else {**req, "status": "rejected", "decision_note": note}
-        return _enrich_items(sb, [updated])[0]
+        if not updated_rows:  # decided after the read above
+            raise HTTPException(status_code=409, detail="family_change_request_already_decided")
+        return _enrich_items(sb, updated_rows)[0]
 
     # Approve: assign active target family, ending any active membership immediately.
     if not payload.assigned_family_id:

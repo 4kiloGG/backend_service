@@ -12,6 +12,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.reports import (
     ReportArchiveSummary,
     ReportDataSourceMeta,
@@ -266,13 +267,8 @@ def generate_report(
 def run_scheduled_reports() -> ScheduledRunResult:
     sb = get_supabase_client()
     now = _now()
-    templates = (
-        sb.table("report_templates")
-        .select("*")
-        .eq("schedule_enabled", True)
-        .execute()
-        .data
-        or []
+    templates = read_all(
+        lambda: sb.table("report_templates").select("*").eq("schedule_enabled", True)
     )
     archives: List[ReportArchiveSummary] = []
     for tpl in templates:
@@ -282,18 +278,25 @@ def run_scheduled_reports() -> ScheduledRunResult:
         next_run_dt = _parse_dt(tpl.get("next_run_at"))
         if next_run_dt is not None and next_run_dt > now:
             continue
-        archive = generate_report(
-            ReportGenerateRequest(template_id=str(tpl["id"])),
-            actor_id=tpl.get("created_by"),
-            trigger_source="scheduled",
-        )
+        # Move the schedule on first, and only if it hasn't moved: one of two overlapping runs makes the report.
+        due = tpl.get("next_run_at")
+        following = (now + _SCHEDULE_DELTAS[freq]).isoformat()
+        claim = sb.table("report_templates").update({"next_run_at": following}).eq("id", tpl["id"])
+        claim = claim.is_("next_run_at", None) if due is None else claim.eq("next_run_at", due)
+        if not claim.execute().data:
+            continue
+        try:
+            archive = generate_report(
+                ReportGenerateRequest(template_id=str(tpl["id"])),
+                actor_id=tpl.get("created_by"),
+                trigger_source="scheduled",
+            )
+        except Exception:
+            sb.table("report_templates").update({"next_run_at": due}).eq("id", tpl["id"]).execute()  # still due
+            raise
         archives.append(archive)
         sb.table("report_templates").update(
-            {
-                "last_run_at": now.isoformat(),
-                "next_run_at": (now + _SCHEDULE_DELTAS[freq]).isoformat(),
-                "updated_at": now.isoformat(),
-            }
+            {"last_run_at": now.isoformat(), "updated_at": now.isoformat()}
         ).eq("id", tpl["id"]).execute()
 
     return ScheduledRunResult(executed_count=len(archives), archives=archives)

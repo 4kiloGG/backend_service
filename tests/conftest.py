@@ -125,3 +125,21 @@ def row_cap(monkeypatch):
         return resp
 
     monkeypatch.setattr(FakeQuery, "execute", capped)
+
+
+@pytest.fixture
+def after_next_read(monkeypatch):
+    """Run ``change()`` right after the next select on ``table``: what a parallel request does between a read and a write."""
+    from tests.fakes.supabase import FakeQuery
+
+    real_execute = FakeQuery.execute
+    waiting = {}
+
+    def execute(self):
+        resp = real_execute(self)
+        if self._op == "select" and self._table in waiting:
+            waiting.pop(self._table)()
+        return resp
+
+    monkeypatch.setattr(FakeQuery, "execute", execute)
+    return waiting.__setitem__

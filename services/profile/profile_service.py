@@ -75,7 +75,7 @@ class ProfileService:
         if not row:
             return None, False
         complete = self.is_complete(row)
-        return self._decorate_row(row), complete
+        return row, complete
 
     def update_profile(self, user_id: str, updates: dict):
         if not updates:
