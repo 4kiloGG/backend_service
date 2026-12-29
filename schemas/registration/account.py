@@ -10,3 +10,4 @@ class AccountStatus(str, Enum):
     ACTIVE = "active"
     REJECTED = "rejected"
     DISABLED = "disabled"
+    GRADUATED = "graduated"

@@ -21,6 +21,7 @@ class CourseOfferingBase(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="ignore")
     id: str
     course_id: str
+    run_id: str | None = None
     label: str | None = None
     cohort: str | None = None
     meeting_day: MeetingDay

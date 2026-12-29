@@ -31,6 +31,7 @@ class FakeQuery:
         self._in_filters: list[tuple[str, set[str]]] = []
         self._orderings: list[tuple[str, bool]] = []
         self._want_single = False
+        self._limit: int | None = None
 
     def select(self, columns: str):
         self._selected_columns = columns
@@ -52,6 +53,10 @@ class FakeQuery:
         self._want_single = True
         return self
 
+    def limit(self, count: int):
+        self._limit = count
+        return self
+
     def execute(self):
         rows = list(self._rows)
         for column, value in self._filters:
@@ -60,6 +65,8 @@ class FakeQuery:
             rows = [row for row in rows if row.get(column) in allowed]
         for column, desc in reversed(self._orderings):
             rows = sorted(rows, key=lambda row: row.get(column), reverse=desc)
+        if self._limit is not None:
+            rows = rows[: self._limit]
         if self._selected_columns and self._selected_columns.strip() not in {"", "*"}:
             cols = [col.strip() for col in self._selected_columns.replace("\n", "").split(",") if col.strip()]
             rows = [{col: row.get(col) for col in cols} for row in rows]
@@ -78,6 +85,10 @@ class FakeSupabaseClient:
 
 def build_fake_tables() -> dict[str, list[dict[str, object]]]:
     return {
+        "students": [{"id": "student-123", "user_id": "user-123"}],
+        "course_enrollments": [
+            {"id": "enr-1", "course_id": "course-001", "student_id": "student-123"}
+        ],
         "course_offerings": [
             {
                 "id": OFFERING_ID,
@@ -297,5 +308,19 @@ def test_admin_can_fetch_unreleased_week_detail():
         payload = response.json()
         assert payload["week"]["id"] == SCHEDULED_WEEK_ID
         assert payload["sessions"][0]["session"]["id"] == SESSION_TWO_ID
+    finally:
+        clear_user_override()
+
+
+def test_unregistered_student_cannot_fetch_curriculum():
+    tables = build_fake_tables()
+    tables["course_enrollments"] = []
+    reader_module.get_supabase_client = lambda: FakeSupabaseClient(tables)
+    set_user_role("student")
+    client = TestClient(app)
+    try:
+        response = client.get(f"/courses/offerings/{OFFERING_ID}/curriculum")
+        assert response.status_code == 403
+        assert response.json()["error"]["message"] == "not_registered"
     finally:
         clear_user_override()

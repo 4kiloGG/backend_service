@@ -5,7 +5,10 @@ from typing import List, Dict, Any
 from datetime import datetime
 import random, hashlib
 from fastapi import HTTPException
+from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year
 from schemas.family import (
     ShufflePreviewRequest,
     ShufflePreviewResponse,
@@ -34,8 +37,7 @@ def preview_shuffle(req: ShufflePreviewRequest) -> ShufflePreviewResponse:
         raise HTTPException(status_code=400, detail=f"overlapping ids in leader/apostle lists: {sorted(list(overlaps))}")
     _validate_students_exist(req.mother_ids + req.father_ids + req.apostle_ids)
     sb = get_supabase_client()
-    resp = sb.table("families").select("id").execute()
-    existing_count = len(resp.data or [])
+    existing_count = len(read_all(lambda: sb.table("families").select("id")))
     shells = _build_family_shells(req.mother_ids, req.father_ids, existing_count)
     if not shells:
         raise HTTPException(status_code=400, detail="at least one leader (mother or father) required to form families")
@@ -43,13 +45,16 @@ def preview_shuffle(req: ShufflePreviewRequest) -> ShufflePreviewResponse:
     pool = _fetch_students_pool(exclude)
     buckets = _group_students(pool)
     _distribute_students(shells, buckets, seed)
+    current_ec = ethiopian_year(clock.now().date())
     previews: List[ShuffleFamilyPreview] = []
     for shell in shells:
         dept_mix: Dict[str, int] = {}
         year_mix: Dict[str, int] = {}
         for m in shell["members"]:
             dept_mix[m.get("department") or "unknown"] = dept_mix.get(m.get("department") or "unknown", 0) + 1
-            year_mix[m.get("academic_year") or "unknown"] = year_mix.get(m.get("academic_year") or "unknown", 0) + 1
+            batch = student_batch_year(m, current_ec)
+            label = f"Batch {batch}" if batch is not None else (m.get("academic_year") or "unknown")
+            year_mix[label] = year_mix.get(label, 0) + 1
         projected_size = len(shell["members"]) + (1 if shell.get("mother_id") else 0) + (1 if shell.get("father_id") else 0)
         previews.append(ShuffleFamilyPreview(
             temp_code=shell["temp_code"],
@@ -64,8 +69,7 @@ def preview_shuffle(req: ShufflePreviewRequest) -> ShufflePreviewResponse:
 
 def commit_shuffle(req: ShuffleCommitRequest, executed_by_user_id: str):
     sb = get_supabase_client()
-    resp = sb.table("families").select("id").execute()
-    existing_count = len(resp.data or [])
+    existing_count = len(read_all(lambda: sb.table("families").select("id")))
     preview_hash = _hash_preview_input(req, existing_count)
     if preview_hash != req.accepted_preview_hash:
         raise HTTPException(status_code=400, detail="preview hash mismatch; refresh preview")

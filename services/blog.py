@@ -1,32 +1,17 @@
-from typing import Optional, Tuple, List, Dict, Any
+from typing import Optional, List, Dict, Any
 from fastapi import BackgroundTasks, HTTPException
-import base64
 from core.supabase.client import get_supabase_client
 from schemas.blog import BlogPost, BlogPostCreate, BlogPostUpdate, BlogListResponse, ImageItem
 from services.media import build_media_url
 from datetime import datetime
 import uuid
 from utils.uuid_utils import ensure_uuid
+from utils.cursor import encode_cursor, decode_cursor, apply_cursor
 from services.notifications.orchestrator import notification_orchestrator
-
-CURSOR_SEP = "|"
+from services.notifications.recipients import active_user_ids
 
 def _collect_active_user_ids(sb, exclude: Optional[str] = None) -> List[str]:
-    response = (
-        sb.table("students")
-        .select("user_id")
-        .eq("account_verified", "active")
-    )
-    rows = response.execute().data or []
-    user_ids = []
-    for row in rows:
-        uid = row.get("user_id")
-        if not uid:
-            continue
-        if exclude and uid == exclude:
-            continue
-        user_ids.append(uid)
-    return user_ids
+    return [uid for uid in active_user_ids(sb) if uid != exclude]
 
 
 def _build_blog_preview(post: BlogPost) -> str:
@@ -60,18 +45,6 @@ def _queue_blog_publish_notification(
     )
 
 
-def _encode_cursor(created_at: str, id_: str) -> str:
-    raw = f"{created_at}{CURSOR_SEP}{id_}".encode()
-    return base64.urlsafe_b64encode(raw).decode()
-
-def _decode_cursor(cursor: str) -> Tuple[str, str]:
-    try:
-        raw = base64.urlsafe_b64decode(cursor.encode()).decode()
-        created_at, id_ = raw.split(CURSOR_SEP, 1)
-        return created_at, id_
-    except Exception:
-        raise HTTPException(status_code=400, detail="invalid cursor")
-
 def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str = "published") -> BlogListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
@@ -82,8 +55,9 @@ def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str =
     elif status == "all":
         query = query.is_("deleted_at", None)
     if cursor:
-        created_at_val, id_val = _decode_cursor(cursor)
-        query = query.lt("created_at", created_at_val)
+        created_at_val, id_val = decode_cursor(cursor)
+        # Tiebreak on id so rows with the same created_at are not skipped or repeated
+        query = apply_cursor(query, "created_at", "id", created_at_val, id_val)
     resp = query.execute()
     rows = resp.data or []
     items: List[BlogPost] = []
@@ -97,13 +71,17 @@ def list_blog_posts(limit: int = 20, cursor: Optional[str] = None, status: str =
     next_cursor = None
     if len(rows) > limit:
         last = rows[limit - 1]
-        next_cursor = _encode_cursor(last["created_at"], last["id"])
+        next_cursor = encode_cursor(last["created_at"], last["id"])
     return BlogListResponse(items=items, next_cursor=next_cursor)
 
-def get_blog_post(slug: str) -> BlogPost:
+def get_blog_post(slug: str, include_drafts: bool = False) -> BlogPost:
+    """A post by slug; drafts only when ``include_drafts`` (admins), else 404."""
     sb = get_supabase_client()
     # Avoid .single() because PostgREST returns 406 when zero rows which bubbles as 500.
-    resp = sb.table("blog_posts").select("*").eq("slug", slug).is_("deleted_at", None).limit(1).execute()
+    query = sb.table("blog_posts").select("*").eq("slug", slug).is_("deleted_at", None)
+    if not include_drafts:
+        query = query.eq("status", "published")
+    resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
         raise HTTPException(status_code=404, detail="blog_post_not_found")
@@ -114,9 +92,13 @@ def get_blog_post(slug: str) -> BlogPost:
         row["images"] = []
     return BlogPost(**row)
 
-def get_blog_post_by_id(post_id: str) -> BlogPost:
+def get_blog_post_by_id(post_id: str, include_drafts: bool = False) -> BlogPost:
+    """A post by id; drafts only when ``include_drafts`` (admins), else 404, like ``get_blog_post``."""
     sb = get_supabase_client()
-    resp = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None).limit(1).execute()
+    query = sb.table("blog_posts").select("*").eq("id", post_id).is_("deleted_at", None)
+    if not include_drafts:
+        query = query.eq("status", "published")
+    resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
         raise HTTPException(status_code=404, detail="blog_post_not_found")

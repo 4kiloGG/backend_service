@@ -33,12 +33,12 @@ def _preview(text: str, limit: int = 140) -> str:
     return f"{stripped[:limit - 3]}..."
 
 
-def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Optional[str] = None, limit: int = 50) -> BlogCommentsListResponse:
+def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Optional[str] = None, limit: int = 50, include_drafts: bool = False) -> BlogCommentsListResponse:
     limit = min(max(limit, 1), 100)
     sb = get_supabase_client()
     # Verify post exists (avoid leaking by timing differences)
     try:
-        get_blog_post_by_id(post_id)
+        get_blog_post_by_id(post_id, include_drafts=include_drafts)
     except HTTPException as e:
         if e.status_code == 404:
             raise
@@ -86,10 +86,10 @@ def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Op
     return BlogCommentsListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
 
 
-def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCommentRequest) -> BlogComment:
+def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCommentRequest, include_drafts: bool = False) -> BlogComment:
     # Verify post exists and capture metadata
     try:
-        post = get_blog_post_by_id(post_id)
+        post = get_blog_post_by_id(post_id, include_drafts=include_drafts)
     except HTTPException as e:
         if e.status_code == 404:
             raise

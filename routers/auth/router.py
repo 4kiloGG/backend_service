@@ -1,7 +1,10 @@
+import logging
 from fastapi import APIRouter, HTTPException
 from schemas.auth.auth import AuthLoginRequest, AuthLoginResponse
 from services.auth.auth_service import AuthService
 from fastapi import Body
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 service = AuthService()
@@ -19,6 +22,7 @@ def login(credentials: AuthLoginRequest):
         raise HTTPException(status_code=401, detail=str(e))
     except Exception as e:
         # 500 for unexpected errors
+        logger.exception("login failed unexpectedly: %s", e)
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -31,5 +35,13 @@ def refresh(refresh_token: str = Body(..., embed=True)):
     try:
         result = service.refresh(refresh_token)
         return AuthLoginResponse(**result)
-    except Exception as e:
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
+    except RuntimeError as e:
+        logger.warning("auth refresh could not verify account status: %s", e, exc_info=True)
+        raise HTTPException(status_code=503, detail="Unable to verify account status.")
+    except Exception as e:
+        logger.exception("auth refresh failed unexpectedly: %s", e)
+        raise HTTPException(status_code=500, detail="Internal server error")

@@ -40,6 +40,19 @@ from services.families import (
     auto_shuffle_preview,
     auto_shuffle_commit,
 )
+from services.families.change_requests import (
+    cancel_family_change_request,
+    create_family_change_request,
+    decide_family_change_request,
+    list_admin_family_change_requests,
+    list_my_family_change_requests,
+)
+from schemas.family_change_requests import (
+    CreateFamilyChangeRequestPayload,
+    DecideFamilyChangeRequestPayload,
+    FamilyChangeRequestItem,
+    FamilyChangeRequestListResponse,
+)
 from services.families.leave import (
     create_leave_request,
     list_leave_requests,
@@ -55,7 +68,7 @@ router = APIRouter(prefix="/families", tags=["Families"])
 
 # --- Static subpaths FIRST (avoid capture by '/{family_id}') ---
 
-@router.get("/", response_model=FamiliesListResponse)
+@router.get("/", response_model=FamiliesListResponse, dependencies=[Depends(get_current_user)])
 def families_list_route(
     apostle_id: str | None = Query(None, description="Filter by apostle id"),
     search: str | None = Query(None, description="Case-insensitive search over code/name"),
@@ -117,6 +130,37 @@ def leader_decide_leave_request_route(request_id: str, payload: LeaderApproveLea
     # Use leader path to set father_approved/mother_approved based on leader role
     return leader_decide_leave_request(user.user_id, request_id, payload)
 
+# --- Family change request endpoints (Q33) ---
+@router.post("/change-requests", response_model=FamilyChangeRequestItem)
+def create_family_change_request_route(
+    payload: CreateFamilyChangeRequestPayload,
+    user: UserContext = Depends(get_current_user),
+):
+    return create_family_change_request(user.user_id, payload)
+
+@router.get("/change-requests/me", response_model=FamilyChangeRequestListResponse)
+def list_my_family_change_requests_route(user: UserContext = Depends(get_current_user)):
+    return list_my_family_change_requests(user.user_id)
+
+@router.post("/change-requests/{request_id}/cancel", response_model=FamilyChangeRequestItem)
+def cancel_family_change_request_route(
+    request_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    return cancel_family_change_request(user.user_id, request_id)
+
+@router.get("/change-requests", response_model=FamilyChangeRequestListResponse, dependencies=[Depends(require_role("admin"))])
+def list_admin_family_change_requests_route(status: str | None = Query(None)):
+    return list_admin_family_change_requests(status=status)
+
+@router.post("/change-requests/{request_id}/decide", response_model=FamilyChangeRequestItem, dependencies=[Depends(require_role("admin"))])
+def decide_family_change_request_route(
+    request_id: str,
+    payload: DecideFamilyChangeRequestPayload,
+    user: UserContext = Depends(require_role("admin")),
+):
+    return decide_family_change_request(user.user_id, request_id, payload)
+
 # --- Auto-shuffle endpoints ---
 @router.post("/auto-shuffle/preview", response_model=ShufflePreviewResponse, dependencies=[Depends(require_role("admin"))])
 def auto_shuffle_preview_route(payload: dict = {}):
@@ -157,11 +201,11 @@ def assign_new_student_route(payload: AssignNewStudentRequest):
 
 """Ordering note: keep all static paths defined above. Dynamic family routes below."""
 
-@router.get("/{family_id}/members", response_model=FamilyMembersResponse)
+@router.get("/{family_id}/members", response_model=FamilyMembersResponse, dependencies=[Depends(get_current_user)])
 def family_members_route(family_id: str):
     return get_family_members(family_id)
 
-@router.get("/{family_id}", response_model=FamilyResponse)
+@router.get("/{family_id}", response_model=FamilyResponse, dependencies=[Depends(get_current_user)])
 def get_family_route(family_id: str):
     return get_family(family_id)
 

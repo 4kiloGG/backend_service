@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List
 
-from security.authz import get_current_user, require_role
+from security.authz import get_current_user, require_role, UserContext
 from services.notifications.broadcast import broadcast_service
 from schemas.notification import (
     BroadcastHistory,
@@ -13,13 +13,13 @@ from schemas.notification import (
     BroadcastTargetType,
 )
 
-router = APIRouter(prefix="/admin/broadcast", tags=["Admin Broadcasting"])
+router = APIRouter(prefix="/broadcast", tags=["Admin Broadcasting"])
 
 
 @router.post("/send", response_model=BroadcastResponse)
-async def send_broadcast_notification(
+def send_broadcast_notification(
     request: BroadcastNotificationRequest,
-    current_user: dict = Depends(get_current_user),
+    current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
     """
@@ -34,7 +34,7 @@ async def send_broadcast_notification(
     - Active users (last 30 days)
     """
     try:
-        admin_user_id = current_user["id"]
+        admin_user_id = current_user.user_id
         
         # Validate specific user IDs if provided
         if request.target_type == BroadcastTargetType.SPECIFIC_USERS:
@@ -65,9 +65,9 @@ async def send_broadcast_notification(
 
 
 @router.get("/history", response_model=List[BroadcastHistory])
-async def get_broadcast_history(
+def get_broadcast_history(
     limit: int = 50,
-    current_user: dict = Depends(get_current_user),
+    current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
     """
@@ -76,7 +76,7 @@ async def get_broadcast_history(
     Returns the most recent broadcast notifications sent by this admin.
     """
     try:
-        admin_user_id = current_user["id"]
+        admin_user_id = current_user.user_id
         history = broadcast_service.get_broadcast_history(admin_user_id, limit)
         return history
         
@@ -88,8 +88,8 @@ async def get_broadcast_history(
 
 
 @router.get("/stats", response_model=BroadcastStats)
-async def get_broadcast_stats(
-    current_user: dict = Depends(get_current_user),
+def get_broadcast_stats(
+    current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
     """
@@ -98,7 +98,7 @@ async def get_broadcast_stats(
     Returns metrics like total broadcasts sent, success rates, channel usage, etc.
     """
     try:
-        admin_user_id = current_user["id"]
+        admin_user_id = current_user.user_id
         stats = broadcast_service.get_broadcast_stats(admin_user_id)
         return stats
         
@@ -110,9 +110,9 @@ async def get_broadcast_stats(
 
 
 @router.get("/preview-targets/{target_type}")
-async def preview_broadcast_targets(
+def preview_broadcast_targets(
     target_type: BroadcastTargetType,
-    current_user: dict = Depends(get_current_user),
+    current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
     """
@@ -138,11 +138,11 @@ async def preview_broadcast_targets(
 
 
 @router.post("/quick-send")
-async def quick_broadcast(
+def quick_broadcast(
     title: str,
     message: str,
     target_type: BroadcastTargetType = BroadcastTargetType.ALL_USERS,
-    current_user: dict = Depends(get_current_user),
+    current_user: UserContext = Depends(get_current_user),
     _: None = Depends(require_role("admin"))
 ):
     """
@@ -160,7 +160,7 @@ async def quick_broadcast(
             channels={"email": True, "push": True, "in_app": True}
         )
         
-        admin_user_id = current_user["id"]
+        admin_user_id = current_user.user_id
         result = broadcast_service.send_broadcast_notification(request, admin_user_id)
         
         return {

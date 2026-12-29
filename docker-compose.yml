@@ -1,0 +1,55 @@
+# Local development: the API, the notification worker and Redis.
+#
+# Supabase (database, auth, storage) is not in this file. Start it first with the
+# Supabase CLI, which runs its own Docker containers:
+#
+#   npx supabase start
+#   docker compose up --build
+#
+# Secrets come from .env (never committed). SUPABASE_URL is overridden below so the
+# containers reach the Supabase stack running on your machine.
+
+x-backend: &backend
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    SUPABASE_URL: ${DOCKER_SUPABASE_URL:-http://host.docker.internal:54321}
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    ENV: development
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *backend
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  worker:
+    <<: *backend
+    command: celery -A services.notifications.celery_app worker -Q notifications --loglevel=info
+    volumes:
+      - .:/app
+
+  redis:
+    image: redis:7-alpine
+    # No host port: only the api and worker containers talk to it.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

@@ -24,6 +24,7 @@ class BlogPost(BaseModel):
     author_user_id: str
     status: str
     published_at: Optional[datetime] = None
+    comment_count: int = Field(0, description="Visible comments on the post, kept by the database")
     created_at: datetime
     updated_at: datetime
 

@@ -463,6 +463,16 @@ def submit_quiz_attempt(quiz_id: str, payload: QuizAttemptSubmitRequest, user_id
     )
 
 
+def list_my_quiz_attempts(quiz_id: str, user_id: str) -> QuizAttemptListResponse:
+    """The caller's own attempts at a quiz, newest first."""
+    sb = get_supabase_client()
+    student_id = get_student_id_by_userid(user_id)
+    if not student_id:
+        raise HTTPException(status_code=404, detail="student_not_found")
+    _load_quiz_by_id(sb, quiz_id)
+    return QuizAttemptListResponse(attempts=list(reversed(_get_attempts(sb, quiz_id, student_id))))
+
+
 def list_quiz_attempts(quiz_id: str, role: str) -> QuizAttemptListResponse:
     _ensure_admin(role)
     sb = get_supabase_client()

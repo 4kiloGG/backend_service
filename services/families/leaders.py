@@ -4,6 +4,7 @@ Leader candidate upsert and fetch logic.
 from typing import List
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
 from schemas.family import LeaderCandidatesUpsertRequest, LeaderCandidatesResponse
 from .core import _validate_students_exist
 
@@ -27,11 +28,11 @@ def upsert_leader_candidates(payload: LeaderCandidatesUpsertRequest, submitted_b
 
 def get_leader_candidates() -> LeaderCandidatesResponse:
     sb = get_supabase_client()
-    resp = sb.table("leader_candidate_submissions").select("student_id,type").execute()
+    rows = read_all(lambda: sb.table("leader_candidate_submissions").select("student_id,type"))
     mothers: List[str] = []
     fathers: List[str] = []
     apostles: List[str] = []
-    for r in (resp.data or []):
+    for r in rows:
         t = r.get("type")
         sid = r.get("student_id")
         if t == 'mother': mothers.append(sid)

@@ -2,13 +2,21 @@
 Utility functions for family shuffling and allocation.
 """
 from typing import List, Dict, Any, Tuple
+from core import clock
 from core.supabase.client import get_supabase_client
+from core.supabase.paging import read_all
+from utils.ethiopian_calendar import ethiopian_year, student_batch_year
+
+_INACTIVE_STATUSES = {"graduated", "pending", "rejected", "disabled"}
+
 
 def _fetch_students_pool(exclude_ids: List[str]) -> List[Dict[str, Any]]:
     sb = get_supabase_client()
-    resp = sb.table("students").select("id,department,academic_year").execute()
-    rows = resp.data or []
-    pool = [r for r in rows if r["id"] not in exclude_ids]
+    rows = read_all(lambda: sb.table("students").select("id,department,academic_year,batch_year,account_verified"))
+    pool = [
+        r for r in rows
+        if r["id"] not in exclude_ids and r.get("account_verified") not in _INACTIVE_STATUSES
+    ]
     pool.sort(key=lambda r: r["id"])
     return pool
 
@@ -26,10 +34,12 @@ def _build_family_shells(mothers: List[str], fathers: List[str], existing_count:
     return shells
 
 def _group_students(pool: List[Dict[str, Any]]) -> Dict[Tuple[str, str], List[Dict[str, Any]]]:
+    current_ec = ethiopian_year(clock.now().date())
     buckets: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for r in pool:
         dept = r.get("department") or "unknown"
-        year = r.get("academic_year") or "unknown"
+        batch = student_batch_year(r, current_ec)
+        year = f"Batch {batch}" if batch is not None else (r.get("academic_year") or "unknown")
         key = (dept, year)
         buckets.setdefault(key, []).append(r)
     return buckets

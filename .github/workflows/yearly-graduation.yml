@@ -1,0 +1,36 @@
+name: Yearly Graduation
+
+# Graduates students who finished their program length (5 years by default), once a year
+# from Sene 30 (always 7 July). It runs each morning until 31 July; the backend acts only on the
+# first successful call of the E.C. year, so a missed or failed day is caught up the next morning.
+on:
+  schedule:
+    - cron: '0 3 7-31 7 *' # 06:00 Addis Ababa time
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: yearly-graduation
+  cancel-in-progress: false
+
+jobs:
+  graduate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Trigger /internal/cron/graduation
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BACKEND_URL: ${{ vars.BACKEND_URL || 'https://backend-service-0duc.onrender.com' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::CRON_SECRET GitHub secret is not set; graduation did not run."
+            exit 1
+          fi
+          # Render may be asleep: retry while it wakes up.
+          curl -fsS --max-time 120 --retry 5 --retry-delay 30 --retry-all-errors \
+            -X POST \
+            -H "X-Cron-Secret: ${CRON_SECRET}" \
+            "${BACKEND_URL%/}/internal/cron/graduation"

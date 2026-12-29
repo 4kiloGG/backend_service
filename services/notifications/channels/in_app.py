@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Dict, List, Optional
 
 from schemas.notification import (
@@ -37,16 +36,14 @@ def send(
             notification_type = _coerce_type(payload.get("type"))
             priority = _coerce_priority(payload.get("priority"))
 
-            notif = asyncio.run(
-                _service.create_notification(
-                    user_id=uid,
-                    title=payload.get("title"),
-                    message=payload.get("message"),
-                    notification_type=notification_type,
-                    priority=priority,
-                    metadata=payload.get("metadata"),
-                    action_url=payload.get("action_url"),
-                )
+            notif = _service.create_notification(
+                user_id=uid,
+                title=payload.get("title"),
+                message=payload.get("message"),
+                notification_type=notification_type,
+                priority=priority,
+                metadata=payload.get("metadata"),
+                action_url=payload.get("action_url"),
             )
             results[uid] = {"success": True, "data": notif}
         except Exception as exc:  # pragma: no cover
