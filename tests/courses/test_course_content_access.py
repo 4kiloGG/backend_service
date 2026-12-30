@@ -30,7 +30,7 @@ def course_db(fake_db, clock, monkeypatch):
             "students": [
                 {"id": "s-admin", "user_id": "u-admin", "role": "admin", "account_verified": "active"},
                 {"id": "s-mgr", "user_id": "u-mgr", "role": "course_manager", "account_verified": "active"},
-                {"id": "s-enr", "user_id": "u-enr", "role": "student", "account_verified": "active", "batch_year": 2017},
+                {"id": "s-enr", "user_id": "u-enr", "role": "student", "account_verified": "active", "batch_year": 2017, "first_name": "Abebe", "last_name": "Kebede"},
                 {"id": "s-unenr", "user_id": "u-unenr", "role": "student", "account_verified": "active", "batch_year": 2017},
                 {"id": "s-grad-enr", "user_id": "u-grad-enr", "role": "student", "account_verified": "graduated", "batch_year": 2014},
                 {"id": "s-grad-unenr", "user_id": "u-grad-unenr", "role": "student", "account_verified": "graduated", "batch_year": 2014},
@@ -263,3 +263,29 @@ def test_paging_recording_comments_shows_every_comment_once(course_db, login):
         if not cursor:
             break
     assert sorted(seen) == ["k0", "k1", "k2", "k3", "k4"]
+
+
+def test_recording_comments_include_author_name(course_db, login):
+    course_db.tables["recording_comments"].append({
+        "id": "cmt-admin",
+        "recording_id": "rec-1",
+        "student_id": "s-admin",
+        "body": "Admin note",
+        "sentiment": "neutral",
+        "created_at": (NOW + timedelta(minutes=1)).isoformat(),
+        "parent_id": None,
+    })
+    student = login("student", "u-enr")
+
+    listed = student.get("/courses/recordings/rec-1/comments")
+    assert listed.status_code == 200
+    by_id = {c["id"]: c for c in listed.json()["comments"]}
+    assert by_id["cmt-1"]["author_name"] == "Abebe Kebede"
+    assert by_id["cmt-admin"]["author_name"] is None
+
+    created = student.post(
+        "/courses/recordings/rec-1/comments",
+        json={"body": "Follow-up", "sentiment": "neutral"},
+    )
+    assert created.status_code == 200
+    assert created.json()["comment"]["author_name"] == "Abebe Kebede"

@@ -3,7 +3,7 @@ from typing import List, Optional, Dict
 
 from core import clock
 from core.supabase.client import get_supabase_client
-from core.supabase.paging import read_all
+from core.supabase.paging import read_all, read_all_in
 from services.course_runs import resolve_run_for_course
 from utils.cursor import apply_cursor, decode_timestamp_cursor, encode_timestamp_cursor
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
@@ -171,6 +171,26 @@ def create_course_resource(course_id: str, payload: CreateCourseResourceRequest,
 
 
 
+def _student_names_by_id(sb, student_ids: list[str]) -> Dict[str, str | None]:
+    unique_ids = list(dict.fromkeys(sid for sid in student_ids if sid))
+    if not unique_ids:
+        return {}
+    rows = read_all_in(
+        lambda: sb.table("students").select("id,first_name,last_name"),
+        "id",
+        unique_ids,
+    )
+    names: Dict[str, str | None] = {}
+    for row in rows:
+        sid = row.get("id")
+        if not sid:
+            continue
+        first = (row.get("first_name") or "").strip()
+        last = (row.get("last_name") or "").strip()
+        names[sid] = f"{first} {last}".strip() or None
+    return names
+
+
 def list_recording_comments(
     recording_id: str,
     parent_id: Optional[str] = None,
@@ -214,6 +234,8 @@ def list_recording_comments(
             pid = row.get("parent_id")
             if pid in reply_counts:
                 reply_counts[pid] += 1
+    # Fetch author names for the returned page
+    author_names = _student_names_by_id(sb, [c.get("student_id") for c in data])
     # Compose response
     comments = []
     for c in data:
@@ -221,6 +243,7 @@ def list_recording_comments(
             id=c["id"],
             recording_id=c["recording_id"],
             student_id=c["student_id"],
+            author_name=author_names.get(c["student_id"]),
             body=c["body"],
             sentiment=c["sentiment"],
             created_at=c["created_at"],
@@ -261,7 +284,8 @@ def create_recording_comment(
             raise HTTPException(status_code=400, detail="invalid_parent_id")
         insert_payload["parent_id"] = payload.parent_id
     rec = sb.table("recording_comments").insert(insert_payload).execute().data[0]
-    return CreateRecordingCommentResponse(comment=rec)
+    author_names = _student_names_by_id(sb, [student_id] if student_id else [])
+    return CreateRecordingCommentResponse(comment={**rec, "author_name": author_names.get(student_id)})
 
 
 def get_course_resource(
