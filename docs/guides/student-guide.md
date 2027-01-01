@@ -23,7 +23,7 @@ Open **Hub**, then **Register for a Course**. Choose a course from the list or t
 
 ## Check in to a class or event
 
-1. Open **Hub** and tap the QR button at the top.
+1. Open **Hub**, tap the QR button at the top, then **Start Scanning**.
 2. Point the camera at the code on the screen in the room. Wait for **Attendance Marked!**
 
 The code changes about every 20 seconds, so a photo of it will not work.
