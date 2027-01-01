@@ -9,7 +9,8 @@ For admins, course managers and QR moderators. Open **More → Admin Dashboard**
 | Show a class QR | Yes | Yes | Yes |
 | Show an event QR | Yes | No | Yes |
 | Create events | Yes | No | No |
-| Mark attendance by hand in the app | Yes | No | No |
+| Mark class attendance by hand | Yes | Yes | Yes |
+| Mark event attendance by hand | Yes | No | Yes |
 | Approve students, families, graduation, reports | Yes | No | No |
 
 ## Set up a course
@@ -20,14 +21,14 @@ Follow this order. Doing it in another order can connect a class to the wrong ba
 2. **Course** (admin): Course Manager → New.
 3. **Run:** Runs tab → Create Run. Choose the batch, or leave it open to all batches.
 4. **Offering:** Overview tab → New Offering. This is the weekly class: its run, day and time. Times use the 24-hour clock, so 8:00 in the afternoon on the Ethiopian clock is 14:00. You also choose how long before class check-in opens, and how long it stays open after the start (at most 180 minutes).
-5. **Weeks:** Curriculum tab. Add a week, then its lessons. A week can also have a quiz: tap the right answer for each question, and give the pass mark in **points**, not percent.
+5. **Weeks:** Curriculum tab. Add a week, then its lessons. A week can also have a quiz: tap the right answer for each question, and give the pass mark as a percentage, for example 60. 0 means there is no pass mark.
 6. **Students:** Runs tab → Show registration QR, or invite students. An admin can also add them in the Enrollments tab by member ID, for example `GG-2017-0001`.
 
 ## Every week
 
 1. **Before class, publish the week** in the Curriculum tab. If you forget, students see "Week Not Published".
 2. In class, open Attendance → Generate Offering QR and show it on a big screen. Keep it open, because the code changes about every 20 seconds; a saved or sent copy will not work. The phone's screen stays on by itself. Close it to see who checked in.
-3. If a phone does not work, an admin can use Manual Attendance. A wrong record can be undone.
+3. If a student cannot scan, tap **Manual Attendance**, choose the week and the student, then **Mark Attendance**. Only students registered for the course are listed. A wrong record can be undone.
 
 ## Events
 
@@ -45,4 +46,4 @@ Creating an event that starts within 7 days tells every active student about it 
 | When needed | Admin Broadcast: a message to all students or a group. Use **Preview recipients** before sending; it cannot be taken back |
 | End of Sene | Check Graduation; students who finished are graduated automatically |
 
-If a student forgets their password, they will contact you.
+Students reset a forgotten password themselves, with **Forgot Password?** on the sign-in page. If the email never arrives, check that they use the email of their account.

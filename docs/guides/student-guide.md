@@ -15,7 +15,7 @@ The app does not update itself. When a new version is posted, install it over th
 3. Log in. You will see **Account Pending Approval** until an admin approves you. **Check Approval Status** takes you to log in again; if you get in, you are approved.
 4. Complete your profile.
 
-Forgot your password? Contact an admin.
+Forgot your password? On the sign-in page tap **Forgot Password?**, enter your student email and tap **Send Code**. Type the code from the email, choose a new password, and sign in with it. If no email comes after a few minutes, check your spam folder, then tell an admin.
 
 ## Register for a course
 
