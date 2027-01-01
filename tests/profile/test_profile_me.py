@@ -1,7 +1,7 @@
+import pytest
 from fastapi.testclient import TestClient
 from main import app
 
-# Monkeypatch extract_user_id and ProfileService used in router
 import routers.profile.router as profile_router_module  # type: ignore
 
 class DummyProfileService:
@@ -22,9 +22,11 @@ class DummyProfileService:
         complete = all(row.get(k) for k in ("phone","academic_year","department"))
         return row, complete
 
-service = DummyProfileService()
-profile_router_module.service = service
-profile_router_module.extract_user_id = lambda token: token  # echo token as user_id
+@pytest.fixture(autouse=True)
+def dummy_profiles(monkeypatch):
+    monkeypatch.setattr(profile_router_module, "service", DummyProfileService())
+    monkeypatch.setattr(profile_router_module, "extract_user_id", lambda token: token)  # the token is the user id
+
 
 client = TestClient(app)
 

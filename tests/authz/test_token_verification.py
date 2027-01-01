@@ -14,7 +14,10 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
+from fastapi.testclient import TestClient
+
 import utils.jwt as jwt_module
+from main import app
 
 SUPABASE = "http://supabase.test"
 JWKS_URL = f"{SUPABASE}/auth/v1/.well-known/jwks.json"
@@ -44,6 +47,7 @@ class FakeNetwork:
     def __init__(self):
         self.calls: list[str] = []
         self.jwks_status = 200
+        self.user_status: int | None = 200  # None: the connection fails
         self.user_id = "u-from-supabase"
 
     def client(self, *args, **kwargs):
@@ -61,7 +65,9 @@ class FakeNetwork:
                 if url == JWKS_URL:
                     return _Response(network.jwks_status, JWKS)
                 if url == USER_URL:
-                    return _Response(200, {"id": network.user_id})
+                    if network.user_status is None:
+                        raise ConnectionError("no route to host")
+                    return _Response(network.user_status, {"id": network.user_id})
                 return _Response(404, {})
 
         return _Client()
@@ -138,6 +144,15 @@ def test_when_keys_cannot_be_fetched_supabase_checks_and_the_failure_is_remember
     assert jwt_module.extract_user_id(token("u-2")) == "u-from-supabase"
     assert network.calls.count(JWKS_URL) == 1
     assert network.calls.count(USER_URL) == 2
+
+
+@pytest.mark.parametrize("path", ["/profile/me", "/attendance/me"])
+@pytest.mark.parametrize(("user_status", "expected"), [(None, 503), (502, 503), (429, 503), (401, 401), (403, 401)])
+def test_an_outage_is_503_and_only_a_refused_token_is_401(network, path, user_status, expected):
+    network.jwks_status = 500
+    network.user_status = user_status
+    response = TestClient(app).get(path, headers={"Authorization": f"Bearer {token('u-1')}"})
+    assert response.status_code == expected
 
 
 def test_an_unknown_key_id_refetches_the_keys_once(network):

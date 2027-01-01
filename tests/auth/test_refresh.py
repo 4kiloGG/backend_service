@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from supabase import AuthError
+from supabase import AuthApiError, AuthError, AuthRetryableError, AuthUnknownError
 
 import routers.auth.router as auth_router_module
 from main import app
@@ -72,6 +72,29 @@ def test_refresh_auth_error_returns_401(monkeypatch):
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "401"
     assert "Invalid or expired refresh token" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        AuthRetryableError("connection refused", 0),
+        AuthRetryableError("bad gateway", 502),
+        AuthApiError("Request rate limit reached", 429, "over_request_rate_limit"),
+        AuthApiError("Database error", 500, "unexpected_failure"),
+        AuthUnknownError("not json", ValueError()),
+    ],
+)
+def test_refresh_when_supabase_does_not_answer_is_503_not_401(monkeypatch, error):
+    # The app signs the user out on 401, so an outage must not look like a refused token.
+    _stub_refresh_session(monkeypatch, error=error)
+
+    assert client.post("/auth/refresh", json={"refresh_token": "R1"}).status_code == 503
+
+
+def test_refresh_token_refused_by_supabase_is_401(monkeypatch):
+    _stub_refresh_session(monkeypatch, error=AuthApiError("Invalid Refresh Token", 400, "refresh_token_not_found"))
+
+    assert client.post("/auth/refresh", json={"refresh_token": "BAD"}).status_code == 401
 
 
 def test_refresh_response_error_returns_401(monkeypatch):

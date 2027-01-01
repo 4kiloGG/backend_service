@@ -55,6 +55,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #58 | — | Recording comments page by time and id, like the other lists; each page boundary used to skip one comment. |
 | #62 | — | Recording comments (`GET`/`POST /courses/recordings/{recording_id}/comments`) include `author_name` via batched profile lookup. |
 | #65 | — | Event times are converted to UTC on create and update (a mix with and without an offset answered 500); the staff attendance list returns `student_name` and `member_id` |
+| #69 | — | `/auth/refresh` and the token check answer 503 when Supabase is unreachable, rate-limited or failing, and 401 only when it refuses the token. The app signs users out on 401, so never answer 401 for an outage. App side: mobile_app #57 (each request belongs to its session) and #58 (stay signed in when a refresh gets no answer) |
 
 ## Next
 
