@@ -66,7 +66,7 @@ def test_login_pending_account():
         auth_router_module.service = original_service
 
 def test_login_maps_supabase_auth_errors():
-    from supabase import AuthApiError
+    from supabase import AuthApiError, AuthRetryableError
     from services.auth.auth_service import AuthService
 
     class FakeAuth:
@@ -83,6 +83,9 @@ def test_login_maps_supabase_auth_errors():
     cases = [
         (AuthApiError("Invalid login credentials", 400, "invalid_credentials"), 401),
         (AuthApiError("Email not confirmed", 400, "email_not_confirmed"), 403),
+        # An outage must not tell the user that the password is wrong.
+        (AuthRetryableError("connection refused", 0), 503),
+        (AuthApiError("Request rate limit reached", 429, "over_request_rate_limit"), 503),
     ]
     try:
         for exc, expected in cases:
@@ -92,5 +95,7 @@ def test_login_maps_supabase_auth_errors():
             auth_router_module.service = svc
             resp = client.post("/auth/login", json={"email": "a@example.com", "password": "pw"})
             assert resp.status_code == expected, resp.text
+            if expected == 503:
+                assert "not available right now" in resp.json()["error"]["message"]
     finally:
         auth_router_module.service = original_service

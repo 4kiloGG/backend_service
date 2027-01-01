@@ -46,6 +46,15 @@ def test_leave_request_flow_admin_override(db, login):
     assert db.tables["family_members"][0]["left_at"] is not None
 
 
+def test_the_list_says_who_asks_and_which_family(db, login):
+    db.tables["students"][0].update(first_name="Abel", last_name="Tadesse", member_id="GG-2017-0015")
+    ask_to_leave(login, "Need to pause")
+
+    [item] = login("admin").get("/families/leave_requests").json()["items"]
+
+    assert (item["student_name"], item["student_member_id"], item["family_name"]) == ("Abel Tadesse", "GG-2017-0015", "LV01")
+
+
 def test_leave_request_cancel(db, login):
     req_id = ask_to_leave(login, "Testing cancel")
 

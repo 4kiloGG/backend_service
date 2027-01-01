@@ -2,6 +2,7 @@ import logging
 from fastapi import APIRouter, HTTPException
 from schemas.auth.auth import AuthLoginRequest, AuthLoginResponse
 from services.auth.auth_service import AuthService
+from utils.jwt import AuthUnavailable
 from fastapi import Body
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,9 @@ def login(credentials: AuthLoginRequest):
     except ValueError as e:
         # 401 Unauthorized for invalid credentials
         raise HTTPException(status_code=401, detail=str(e))
+    except AuthUnavailable as e:
+        logger.warning("login: Supabase did not answer: %s", e.__cause__)
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         # 500 for unexpected errors
         logger.exception("login failed unexpectedly: %s", e)
