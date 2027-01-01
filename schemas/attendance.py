@@ -55,6 +55,28 @@ class ManualMarkResult(BaseModel):
     record: Optional[AttendanceResponse] = None
 
 
+class RosterStudent(BaseModel):
+    id: str
+    full_name: Optional[str] = None
+    member_id: Optional[str] = None
+    batch_year: Optional[int] = None
+    year_of_study: Optional[int] = None
+    already_marked: bool = Field(False, description="Already counts for this week or event")
+
+
+class RosterWeek(BaseModel):
+    id: str
+    week_number: int
+    title: Optional[str] = None
+
+
+class MarkingRosterResponse(BaseModel):
+    """Who can be marked by hand, and for an offering, its weeks."""
+
+    students: List[RosterStudent]
+    weeks: List[RosterWeek]
+
+
 class AttendanceQueryResponse(BaseModel):
     records: List[AttendanceResponse]
     next_cursor: Optional[str] = None

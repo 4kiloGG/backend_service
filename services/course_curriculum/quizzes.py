@@ -434,7 +434,7 @@ def submit_quiz_attempt(quiz_id: str, payload: QuizAttemptSubmitRequest, user_id
         if _grade_question(question, response_map.get(question.id)):
             score += question.points
     max_score = _compute_max_score(questions)
-    passed_flag = score >= quiz_row.get("passing_score", 0)
+    passed_flag = score * 100 >= quiz_row.get("passing_score", 0) * max_score  # the pass mark is a percentage
     attempt_number = len(attempts) + 1
     insert_data = {
         "quiz_id": quiz_id,

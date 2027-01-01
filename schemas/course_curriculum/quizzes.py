@@ -13,7 +13,7 @@ class CourseWeekQuiz(BaseModel):
     week_id: str
     title: str
     description: str | None = None
-    passing_score: int = Field(ge=0)
+    passing_score: int = Field(ge=0, description="Pass mark: percent of the quiz's points")
     time_limit_minutes: int | None = Field(default=None, gt=0)
     max_attempts: int = Field(default=1, gt=0)
     published: bool
@@ -32,7 +32,7 @@ class CourseWeekQuizSummary(BaseModel):
 class WeekQuizCreateRequest(BaseModel):
     title: str
     description: str | None = None
-    passing_score: int = Field(default=0, ge=0)
+    passing_score: int = Field(default=0, ge=0, le=100, description="Pass mark: percent of the quiz's points")
     time_limit_minutes: int | None = Field(default=None, gt=0)
     max_attempts: int = Field(default=1, gt=0)
 
@@ -40,7 +40,7 @@ class WeekQuizCreateRequest(BaseModel):
 class WeekQuizUpdateRequest(BaseModel):
     title: str | None = None
     description: str | None = None
-    passing_score: int | None = Field(default=None, ge=0)
+    passing_score: int | None = Field(default=None, ge=0, le=100, description="Pass mark: percent of the quiz's points")
     time_limit_minutes: int | None = Field(default=None, gt=0)
     max_attempts: int | None = Field(default=None, gt=0)
     published: bool | None = None
