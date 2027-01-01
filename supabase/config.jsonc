@@ -271,6 +271,15 @@
       // Number of seconds before the email OTP expires (defaults to 1 hour).
       "otp_expiry": 3600,
 
+      // The app asks for the code from this email. The hosted project needs the same template:
+      // Dashboard > Authentication > Emails > Reset password.
+      "template": {
+        "recovery": {
+          "subject": "Your Gibi Gubae password code",
+          "content_path": "./supabase/templates/recovery.html"
+        }
+      },
+
       // Use a production-ready SMTP server
       // "smtp": {
       //   "enabled": true,
