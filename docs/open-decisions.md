@@ -7,6 +7,12 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | # | Topic | How it works now | Recommendation |
 | --- | --- | --- | --- |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
+| Q37 | iPhone users | The app is an Android file on Telegram, and iPhones cannot install it | Decide before sharing: staff mark iPhone students by hand for now |
+| Q38 | Forgotten passwords | The app says to contact an admin, but names nobody | Name one contact person and put them in the student guide |
+| Q39 | Guide language | English only | Translate the student guide to Amharic, checked by a native speaker |
+| Q40 | Manual marking | The backend lets course managers and moderators mark by hand, but they cannot read the student list, so the app offers it to admins only | Let them search the students registered in their run |
+| Q41 | First testers | Nobody is named | Two staff and about ten students from two batches, for one week |
+| Q42 | Quiz pass mark | Staff type it in points, so 60 on a 1-point quiz means nobody can pass (the app warns about it) | Use a percentage instead |
 
 ## Decided
 
