@@ -1,6 +1,6 @@
-from pydantic import BaseModel, field_validator, model_validator, Field
-from typing import List, Literal, Optional
-from datetime import datetime, timedelta
+from pydantic import AfterValidator, BaseModel, field_validator, model_validator, Field
+from typing import Annotated, List, Literal, Optional
+from datetime import datetime, timedelta, timezone
 
 # The event QR opens this long before the start unless the admin picks a time.
 QR_OPENS_BEFORE_START = timedelta(hours=12)
@@ -11,6 +11,14 @@ DEFAULT_REMINDER_OFFSETS_MINUTES = [1440]
 MIN_REMINDER_OFFSET_MINUTES = 5
 MAX_REMINDER_OFFSET_MINUTES = 43200  # 30 days
 MAX_REMINDER_OFFSETS = 5
+
+
+def _to_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+# A time sent by a client. Without an offset it is read as UTC, so event times can always be compared.
+UtcDatetime = Annotated[datetime, AfterValidator(_to_utc)]
 
 
 def normalize_reminder_offsets(values: Optional[List[int]]) -> List[int]:
@@ -135,10 +143,10 @@ class EventCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     description: Optional[str] = Field(default=None, description="Optional markdown description")
     event_type_id: Optional[str] = None
-    starts_at: datetime
-    ends_at: datetime
-    qr_opens_at: Optional[datetime] = Field(default=None, description="Default: 12 hours before the start")
-    qr_closes_at: Optional[datetime] = Field(default=None, description="Default: the end; never after it")
+    starts_at: UtcDatetime
+    ends_at: UtcDatetime
+    qr_opens_at: Optional[UtcDatetime] = Field(default=None, description="Default: 12 hours before the start")
+    qr_closes_at: Optional[UtcDatetime] = Field(default=None, description="Default: the end; never after it")
     location: Optional[str] = Field(default=None, max_length=160)
     image_path: Optional[str] = None
     image_alt: Optional[str] = Field(default=None, max_length=140)
@@ -177,10 +185,10 @@ class EventUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     event_type_id: Optional[str] = None
-    starts_at: Optional[datetime] = None
-    ends_at: Optional[datetime] = None
-    qr_opens_at: Optional[datetime] = None
-    qr_closes_at: Optional[datetime] = None
+    starts_at: Optional[UtcDatetime] = None
+    ends_at: Optional[UtcDatetime] = None
+    qr_opens_at: Optional[UtcDatetime] = None
+    qr_closes_at: Optional[UtcDatetime] = None
     location: Optional[str] = None
     image_path: Optional[str] = None
     image_alt: Optional[str] = None

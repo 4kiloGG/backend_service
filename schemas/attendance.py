@@ -39,6 +39,8 @@ class AttendanceResponse(BaseModel):
     timestamp: datetime
     method: AttendanceMethod
     recorded_by: Optional[str] = None
+    student_name: Optional[str] = Field(None, description="Only on the staff list")
+    member_id: Optional[str] = Field(None, description="Only on the staff list")
 
 ManualOutcome = Literal['marked', 'already_marked', 'not_registered', 'student_not_found']
 
