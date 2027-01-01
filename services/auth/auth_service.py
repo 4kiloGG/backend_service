@@ -5,6 +5,7 @@ from schemas.auth.auth import AuthLoginRequest
 from security.authz import VALID_ROLES
 from typing import Any
 from core.metrics import record_event
+from utils.jwt import AuthUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ class AuthService:
             record_event('auth_login_failure')
             if "email not confirmed" in msg or code == "email_not_confirmed":
                 raise PermissionError("Email not verified. Please check your inbox.")
+            if _supabase_unavailable(e):
+                raise AuthUnavailable("Login is not available right now. Please try again in a few minutes.") from e
             raise ValueError("Invalid email or password.")
 
         session = _get(resp, "session")
