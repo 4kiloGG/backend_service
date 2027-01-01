@@ -56,25 +56,6 @@ def _format_time_until(delta: timedelta) -> str:
     return "soon"
 
 
-def _format_time_description(delta: timedelta) -> str:
-    if delta >= timedelta(0):
-        return _format_time_until(delta)
-
-    past = abs(delta)
-    days = past.days
-    if days > 1:
-        return f"{days} days ago"
-    if days == 1:
-        return "1 day ago"
-    hours = past.seconds // 3600
-    if hours >= 1:
-        return f"{hours} hour{'s' if hours != 1 else ''} ago"
-    minutes = (past.seconds % 3600) // 60
-    if minutes >= 1:
-        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
-    return "just now"
-
-
 def _queue_event_notifications(
     event: Event,
     sb,
@@ -89,9 +70,8 @@ def _queue_event_notifications(
 
     now_utc = clock.now()
     horizon = timedelta(days=7)
-    tolerance = timedelta(hours=6)
     delta = starts_at_utc - now_utc
-    if not (-tolerance <= delta <= horizon):
+    if delta > horizon or event.ends_at is None or event.ends_at <= now_utc:
         return
 
     user_ids = active_user_ids(sb)
@@ -102,8 +82,8 @@ def _queue_event_notifications(
         user_ids=user_ids,
         event_id=event.id,
         event_title=event.title,
-        time_until=_format_time_description(delta),
-        location=event.location or "TBD",
+        time_until=_format_time_until(delta) if delta > timedelta(0) else "now",
+        location=event.location,
         delivery_mode="queued",
         background_tasks=background_tasks,
     )
@@ -596,7 +576,7 @@ def send_due_event_reminders() -> EventRemindersRunResponse:
     for ev in upcoming_events:
         event_id = str(ev["id"])
         title = str(ev.get("title") or "")
-        location = ev.get("location") or "TBD"
+        location = ev.get("location")
         starts_utc: datetime = ev["_starts_utc"]
         for offset in ev["_offsets"]:
             offset_int = int(offset)
