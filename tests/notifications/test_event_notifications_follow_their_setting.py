@@ -56,3 +56,16 @@ def test_announcements_still_follow_the_announcement_setting(sent):
         user_ids=["u-no-events", "u-no-announcements"], announcement_id="a-1", title="Hello", preview="Hi",
     )
     assert sent["in_app"] == ["u-no-events"]
+
+
+@pytest.mark.parametrize("location, message", [
+    ("Hall", "Reminder: 'Fellowship' is happening now. Location: Hall"),
+    (None, "Reminder: 'Fellowship' is happening now."),
+])
+def test_a_reminder_names_the_place_only_if_there_is_one(sent, monkeypatch, location, message):
+    messages = []
+    monkeypatch.setattr(in_app._service, "create_notification", lambda **kw: messages.append(kw["message"]))
+    orchestrator.notification_orchestrator.notify_event_reminder(
+        user_ids=["u-default"], event_id="e-1", event_title="Fellowship", time_until="now", location=location,
+    )
+    assert messages == [message]

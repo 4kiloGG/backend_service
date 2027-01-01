@@ -166,7 +166,7 @@ NOTIFICATION_TEMPLATES: Dict[str, NotificationTemplate] = {
     "event_reminder": NotificationTemplate(
         type=NotificationType.ANNOUNCEMENT,
         title="📅 Event Reminder",
-        message="Reminder: '{event_title}' is happening {time_until}. Location: {location}",
+        message="Reminder: '{event_title}' is happening {time_until}.{location_line}",
         priority=NotificationPriority.MEDIUM,
         action_url="/events/{event_id}",
         preference=NotificationPreferenceType.EVENT_REMINDERS,
