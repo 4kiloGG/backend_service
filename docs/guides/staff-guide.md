@@ -21,7 +21,7 @@ Follow this order. Doing it in another order can connect a class to the wrong ba
 3. **Run:** Runs tab → Create Run. Choose the batch, or leave it open to all batches.
 4. **Offering:** Overview tab → New Offering. This is the weekly class: its run, day and time. Times use the 24-hour clock, so 8:00 in the afternoon on the Ethiopian clock is 14:00. You also choose how long before class check-in opens, and how long it stays open after the start (at most 180 minutes).
 5. **Weeks:** Curriculum tab. Add a week, then its lessons. A week can also have a quiz: tap the right answer for each question, and give the pass mark in **points**, not percent.
-6. **Students:** Runs tab → Show registration QR, or invite students.
+6. **Students:** Runs tab → Show registration QR, or invite students. An admin can also add them in the Enrollments tab by member ID, for example `GG-2017-0001`.
 
 ## Every week
 
