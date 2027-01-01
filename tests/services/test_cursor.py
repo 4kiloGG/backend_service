@@ -275,7 +275,7 @@ def test_events_tiebreak_pages_ascending(monkeypatch):
             "title": "e",
             "description": None,
             "starts_at": starts_at,
-            "ends_at": None,
+            "ends_at": (datetime.fromisoformat(starts_at) + timedelta(hours=2)).isoformat(),
             "location": None,
             "created_at": starts_at,
             "updated_at": starts_at,
