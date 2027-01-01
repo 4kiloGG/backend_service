@@ -113,3 +113,37 @@ def test_marking_many_existing_rows_completed_stays_under_the_url_limit(
     assert max(sizes) <= 100
     marked = [r for r in db.tables["course_enrollments"] if r["id"].startswith("m-")]
     assert all(r.get("completed_at") for r in marked)
+
+
+def _with_member_ids(db):
+    db.tables["students"] = [
+        {"id": "s-1", "member_id": "GG-2017-0001"},
+        {"id": "s-9", "member_id": "GG-2017-0009"},
+    ]
+
+
+def test_students_can_be_added_by_the_member_id_staff_see(db, admin):
+    _with_member_ids(db)
+
+    resp = admin.post(
+        f"/courses/{COURSE}/enrollments",
+        # s-1 is already in the course, and s-9 is named twice
+        json={"student_ids": ["GG-2017-0001", "gg-2017-0009", "s-9"], "run_id": RUN},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"added": 1, "already": 2, "marked_completed": 0}
+    assert db.tables["course_enrollments"][-1]["student_id"] == "s-9"
+
+
+def test_an_unknown_member_id_is_named_and_nobody_is_added(db, admin):
+    _with_member_ids(db)
+
+    resp = admin.post(
+        f"/courses/{COURSE}/enrollments",
+        json={"student_ids": ["GG-2017-0009", "GG-2017-9999"], "run_id": RUN},
+    )
+
+    assert resp.status_code == 404
+    assert "GG-2017-9999" in resp.text and "GG-2017-0009" not in resp.text
+    assert len(db.tables["course_enrollments"]) == 5
