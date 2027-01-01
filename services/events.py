@@ -292,7 +292,10 @@ def list_events(
     user_id: Optional[str] = None,
     event_type_id: Optional[str] = None,
 ) -> EventListResponse:
-    """Upcoming (soonest first) or past (newest first) events, paged by ``timestamp|id`` cursor."""
+    """Upcoming (soonest first) or past (newest first) events, paged by ``timestamp|id`` cursor.
+
+    An event in progress is still upcoming: that is when people look for it to check in.
+    """
     limit = max(1, min(limit, 100))
     sb = get_supabase_client()
     now = clock.now()
@@ -301,9 +304,9 @@ def list_events(
     if event_type_id:
         query = query.eq("event_type_id", event_type_id)
     if past:
-        query = query.lt("starts_at", now.isoformat())
+        query = query.lt("ends_at", now.isoformat())
     else:
-        query = query.gte("starts_at", now.isoformat())
+        query = query.gte("ends_at", now.isoformat())
         if days is not None:
             upper = (now + timedelta(days=days)).isoformat()
             query = query.lt("starts_at", upper)
