@@ -26,7 +26,8 @@ Any failure here stops the release.
 | 8 | Student in another batch | Scan the same offering QR | "Not Registered" |
 | 9 | Student | Scan an event QR while the event is on | Checked in |
 | 10 | Admin | Mark a student by hand, then undo it | The record appears, then disappears |
-| 11 | Student | Get a notification with the app closed, and tap it | It arrives and opens the right screen |
+| 11 | Everyone | Press the phone's back button while the scanner or a QR code is open | It closes, and the app stays open |
+| 12 | Student | Get a notification with the app closed, and tap it | It arrives and opens the right screen |
 
 ## Should pass
 

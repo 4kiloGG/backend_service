@@ -12,19 +12,19 @@ The app does not update itself. When a new version is posted, install it over th
 
 1. Tap sign up. Enter your full name, your AAU email (`@aau.edu.et`) and a password. You can also choose your batch, which is the Ethiopian year you joined.
 2. Open the confirmation link sent to your email.
-3. Log in. You will see **Account Pending Approval** until an admin approves you. Tap **Check Approval Status** to look again.
+3. Log in. You will see **Account Pending Approval** until an admin approves you. **Check Approval Status** takes you to log in again; if you get in, you are approved.
 4. Complete your profile.
 
 Forgot your password? Contact an admin.
 
 ## Register for a course
 
-Open **Hub**, then **Register for a Course**. Choose a course from the list or tap **Scan registration QR**. Your courses are in **My Courses**. If staff invited you, answer in **Course Invitations**.
+Open **Hub**, then **Register for a Course**. Choose a course from the list or tap **Scan registration QR**. Your courses are in **My Courses**. The same scanner also reads registration codes. If staff invited you, answer in **Course Invitations**.
 
 ## Check in to a class or event
 
 1. Open **Hub** and tap the QR button at the top.
-2. Point the camera at the code on the screen in the room.
+2. Point the camera at the code on the screen in the room. Wait for **Attendance Marked!**
 
 The code changes about every 20 seconds, so a photo of it will not work.
 
@@ -41,6 +41,8 @@ The code changes about every 20 seconds, so a photo of it will not work.
 | To | Go to |
 | --- | --- |
 | See your attendance | Hub → Attendance Scorecard |
+| Find an event that is on now | Events → Upcoming; it stays there until it ends |
+| Read messages from the staff | More → Notifications |
 | Ask for a family, or change it | Hub → My Family |
 | Ask to repeat a year | More → Settings → Profile & Account |
 | Link Telegram to get messages there | More → Settings → Profile & Account |
