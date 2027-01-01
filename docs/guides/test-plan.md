@@ -6,7 +6,7 @@ For the people who try the app before it is shared with students on Telegram.
 
 1. **Server.** Someone with access confirms that the database migrations are applied and that `ATTENDANCE_QR_SECRET` is set. Without them, check-in fails for everyone.
 2. **Test accounts.** Create new ones: one admin, one course manager, one QR moderator and two students in different batches. Change the old demo passwords, because they are public.
-3. **Test data.** An admin sets the semester dates, then a course manager creates a course called "TEST", a run, an offering that meets today, and a published week.
+3. **Test data.** An admin sets the semester dates and creates a course called "TEST". A course manager then adds a run, an offering that meets today, and a published week.
 4. **Install** the app on at least two Android phones: one to show the QR code and one to scan it.
 5. **Run the tests below.** Write down every failure using the form at the end.
 

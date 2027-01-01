@@ -4,7 +4,8 @@ For admins, course managers and QR moderators. Open **More → Admin Dashboard**
 
 | | Admin | Course manager | QR moderator |
 | --- | --- | --- | --- |
-| Set up courses | Yes | Yes | No |
+| Create a course | Yes | No | No |
+| Set up its runs, offerings and weeks | Yes | Yes | No |
 | Show a class QR | Yes | Yes | Yes |
 | Show an event QR | Yes | No | Yes |
 | Create events | Yes | No | No |
@@ -16,7 +17,7 @@ For admins, course managers and QR moderators. Open **More → Admin Dashboard**
 Follow this order. Doing it in another order can connect a class to the wrong batch, and students are then refused at check-in.
 
 1. **Semester dates** (admin): Semesters.
-2. **Course:** Course Manager → New.
+2. **Course** (admin): Course Manager → New.
 3. **Run:** Runs tab → Create Run. Choose the batch, or leave it open to all batches.
 4. **Offering:** Overview tab → New Offering. This is the weekly class: its run, day and time. Times use the 24-hour clock, so 8:00 in the afternoon on the Ethiopian clock is 14:00.
 5. **Weeks:** Curriculum tab. Add the weeks and their lessons.
