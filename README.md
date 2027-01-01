@@ -170,6 +170,12 @@ Add domain in Render settings; point DNS CNAME to Render-provided target; wait f
 	Or upload SQL via Supabase dashboard if CLI is not available.
 3. (Optional) Manually apply seed file in prod only if needed (not recommended for real data).
 
+### Password reset emails (hosted project)
+`POST /auth/password-reset` makes Supabase email a code, and the app asks for that code. In the Supabase dashboard:
+1. Under Authentication > Emails, set the "Reset password" template to `supabase/templates/recovery.html`. The default template has only a link, which the app cannot use.
+2. Set up [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp). Without it, Supabase emails only the project's own team members, two messages per hour, so students get nothing.
+3. Raise the email limit under Rate Limits if many students may reset at once (custom SMTP starts at 30 per hour).
+
 ### Dev deployment for testing
 The dev Render service is `https://backend-service-dev.onrender.com`.
 
