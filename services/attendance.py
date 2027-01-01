@@ -472,7 +472,21 @@ def list_attendance(
     # The next page starts after the last record returned, ties broken by id.
     next_cursor = encode_timestamp_cursor(rows[-1]["timestamp"], rows[-1]["id"]) if has_more else None
 
-    records = [_attendance_response(row, method=row.get("method", "manual")) for row in rows]
+    students = {
+        str(row["id"]): row
+        for row in read_all_in(
+            lambda: sb.table("students").select("id,first_name,last_name,member_id"),
+            "id",
+            [row["student_id"] for row in rows],
+        )
+    }
+    records = []
+    for row in rows:
+        record = _attendance_response(row, method=row.get("method", "manual"))
+        student = students.get(record.student_id, {})
+        name = f"{student.get('first_name') or ''} {student.get('last_name') or ''}".strip()
+        record.student_name, record.member_id = name or None, student.get("member_id")
+        records.append(record)
     return AttendanceQueryResponse(records=records, next_cursor=next_cursor, has_more=has_more)
 
 
