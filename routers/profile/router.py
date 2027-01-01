@@ -6,7 +6,7 @@ from security.authz import UserContext, get_current_user
 from services import telegram_link
 from services.batch import list_my_batch_history
 from services.profile.profile_service import ProfileService
-from utils.jwt import extract_user_id, JWTError
+from utils.jwt import AuthUnavailable, extract_user_id, JWTError
 
 router = APIRouter(prefix="/profile", tags=["Profile"])
 service = ProfileService()
@@ -20,6 +20,8 @@ def get_current_user_id(
         raise HTTPException(status_code=401, detail="Invalid authorization header")
     try:
         return extract_user_id(credentials.credentials)
+    except AuthUnavailable:
+        raise HTTPException(status_code=503, detail="auth_unavailable")
     except JWTError as e:
         raise HTTPException(status_code=401, detail=str(e))
 

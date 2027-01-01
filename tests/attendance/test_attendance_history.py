@@ -302,6 +302,19 @@ def test_staff_list_a_runs_attendance(listed, login, role):
     assert (records[0]["run_id"], records[0]["week_number"], records[0]["week_id"]) == (RUN, 2, "w-mon-2")
 
 
+def test_the_staff_list_names_each_student(listed, login):
+    listed.tables["students"] = [
+        {"id": "s-1", "first_name": "Sara", "last_name": "Bekele", "member_id": "GG-2016-0042"},
+    ]
+
+    records = login("course_manager").get("/attendance", params={"run_id": RUN}).json()["records"]
+
+    assert [(r["student_id"], r["student_name"], r["member_id"]) for r in records] == [
+        ("s-2", None, None),  # no such student any more: the record is still listed
+        ("s-1", "Sara Bekele", "GG-2016-0042"),
+    ]
+
+
 def test_students_cannot_use_the_staff_list(listed, login):
     assert login("student").get("/attendance", params={"run_id": RUN}).status_code == 403
 

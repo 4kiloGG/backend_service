@@ -12,6 +12,7 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 
 | Date | Topic | Decision |
 | --- | --- | --- |
+| 2027-01-01 | App distribution | No app stores for now: the Android app is packaged as an APK and shared on Telegram. Store-only work (Expo SDK upgrade for store rules, account deletion, listing, privacy forms) waits until a store release is decided. |
 | 2026-12-20 | Agent instructions file (Q1) | Create `AGENTS.md`. |
 | 2026-12-20 | Staff finding courses | course_manager and qr-moderator can list and open courses; qr-moderator can also list and open offerings. |
 | 2026-12-20 | Family reads | Public reading of families and their members is not intended: all family reads need sign-in. |

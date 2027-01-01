@@ -5,7 +5,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from core.supabase.client import get_supabase_client
 from core.metrics import record_event
-from utils.jwt import extract_user_id, JWTError
+from utils.jwt import AuthUnavailable, extract_user_id, JWTError
 from core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -58,6 +58,9 @@ def _now() -> float:
 def _resolve_user_id(access_token: str) -> str:
     try:
         return extract_user_id(access_token)
+    except AuthUnavailable:
+        # Not 401: the app signs the user out on that.
+        raise HTTPException(status_code=503, detail="auth_unavailable")
     except JWTError:
         raise HTTPException(status_code=401, detail="invalid_token")
     except Exception:

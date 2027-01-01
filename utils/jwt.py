@@ -39,6 +39,10 @@ class JWTError(Exception):
     pass
 
 
+class AuthUnavailable(Exception):
+    """Supabase could not be asked about the token. It may still be valid, so this is not a refusal."""
+
+
 class _CannotCheckLocally(Exception):
     """The token is well-formed but we have no key to check it with."""
 
@@ -204,7 +208,11 @@ def _ask_supabase(token: str) -> str:
 
     except Exception as exc:
         record_event("jwt_extract_userid_fallback_fail")
-        raise JWTError(f"Unable to reach Supabase: {exc}")
+        raise AuthUnavailable(f"Unable to reach Supabase: {exc}") from exc
+
+    if resp.status_code == 429 or resp.status_code >= 500:
+        record_event("jwt_extract_userid_fallback_http_error")
+        raise AuthUnavailable(f"User lookup failed: {resp.status_code}")
 
     if resp.status_code != 200:
         record_event("jwt_extract_userid_fallback_http_error")

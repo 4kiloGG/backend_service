@@ -125,3 +125,30 @@ def test_a_title_change_leaves_the_times_alone(db, admin):
     resp = admin.put("/events/ev-1", json={"title": "Timket 2019"})
     assert resp.status_code == 200
     assert datetime.fromisoformat(resp.json()["ends_at"]) == END
+
+
+# Time zones ------------------------------------------------------------------
+
+def test_times_with_and_without_an_offset_can_be_mixed(db, admin):
+    """A time without an offset is UTC, so a form that mixes both is still checked and saved."""
+    resp = admin.post("/events/", json={
+        "title": "Fasika",
+        "starts_at": "2027-01-10T10:00",
+        "ends_at": "2027-01-10T15:00:00+03:00",
+    })
+    assert resp.status_code == 200
+    saved = db.tables["events"][-1]
+    assert saved["starts_at"] == "2027-01-10T10:00:00+00:00"
+    assert saved["ends_at"] == "2027-01-10T12:00:00+00:00"
+
+
+def test_an_update_without_an_offset_is_checked_against_the_stored_times(db, admin):
+    resp = admin.put("/events/ev-1", json={"ends_at": "2027-01-10T13:00"})
+    assert resp.status_code == 200
+    assert db.tables["events"][0]["ends_at"] == "2027-01-10T13:00:00+00:00"
+
+
+def test_addis_ababa_times_are_saved_as_the_same_moment_in_utc(db, admin):
+    resp = admin.put("/events/ev-1", json={"ends_at": "2027-01-10T16:30:00+03:00"})
+    assert resp.status_code == 200
+    assert db.tables["events"][0]["ends_at"] == "2027-01-10T13:30:00+00:00"

@@ -1,5 +1,5 @@
 import logging
-from supabase import AuthError
+from supabase import AuthError, AuthRetryableError, AuthUnknownError
 from core.supabase.client import get_supabase_client, get_auth_client
 from schemas.auth.auth import AuthLoginRequest
 from security.authz import VALID_ROLES
@@ -14,6 +14,14 @@ def _get(obj: Any, key: str, default=None):
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
+
+def _supabase_unavailable(exc: AuthError) -> bool:
+    """No answer, a server error or a rate limit, as opposed to Supabase refusing the token."""
+    if isinstance(exc, (AuthRetryableError, AuthUnknownError)):
+        return True
+    status = getattr(exc, "status", None)
+    return isinstance(status, int) and (status == 429 or status >= 500)
+
 
 class AuthService:
     def __init__(self):
@@ -98,6 +106,8 @@ class AuthService:
             resp = self.auth_client.auth.refresh_session(refresh_token)  # type: ignore[attr-defined]
         except AuthError as exc:
             record_event("auth_refresh_failure")
+            if _supabase_unavailable(exc):
+                raise RuntimeError("Supabase did not answer the refresh.") from exc
             raise ValueError("Invalid or expired refresh token.") from exc
         error = _get(resp, "error")
         if error:
