@@ -29,6 +29,7 @@ class RecordingComment(BaseModel):
     id: str
     recording_id: str
     student_id: str
+    author_name: str | None = None
     body: str
     sentiment: str
     created_at: datetime
