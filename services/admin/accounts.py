@@ -77,8 +77,10 @@ def change_account(
     reason: Optional[str] = None,
 ) -> AccountResponse:
     """``status`` is "disabled" or "enabled". Asking for what is already so changes nothing."""
+    sb = get_supabase_client()
+    target = sb.table("students").select("user_id").eq("id", student_id).limit(1).execute().data
     try:
-        changed = get_supabase_client().rpc("change_account", {
+        changed = sb.rpc("change_account", {
             "p_student_id": student_id,
             "p_actor": admin_user_id,
             "p_role": role,
@@ -90,9 +92,9 @@ def change_account(
         if exc.message in _REFUSALS:
             raise HTTPException(status_code=_REFUSALS[exc.message], detail=exc.message) from exc
         raise
-    account = get_account(student_id, admin_user_id)
     if changed:
-        invalidate_user_cache(account.user_id)
+        # Before anything else can fail: until this runs, the person keeps their old access.
+        invalidate_user_cache(target[0]["user_id"])
         record_event("admin_account_changed")
         logger.info("admin %s changed account %s: role=%s status=%s", admin_user_id, student_id, role, status)
-    return account
+    return get_account(student_id, admin_user_id)
