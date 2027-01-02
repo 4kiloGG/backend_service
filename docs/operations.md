@@ -126,14 +126,13 @@ In the app, an admin opens Pending User Approvals. Check that the person is a re
 
 ### Change a role or disable an account
 
-There is no screen for this yet, so someone with database access uses the Supabase SQL Editor. The change can take up to 5 minutes to work. The roles are `student`, `qr-moderator`, `course_manager` and `admin`.
+In the app, an admin opens Admin Dashboard → Students, chooses the person, and changes the role or disables the account there. To find staff, filter the list by role. Each change is logged, and [some are refused](roles-and-permissions.md#changing-a-role-or-an-account).
+
+Use the Supabase SQL Editor only for what the app can't do. These changes skip the log and can take up to 5 minutes to work.
 
 ```sql
--- give a role (this is also how the first admin is made, after signing up in the app)
-update public.students set role = 'course_manager', account_verified = 'active' where email = 'person@aau.edu.et';
-
--- disable an account; 'active' switches it on again
-update public.students set account_verified = 'disabled' where email = 'person@aau.edu.et';
+-- make the first admin, after they sign up in the app
+update public.students set role = 'admin', account_verified = 'active' where email = 'person@aau.edu.et';
 
 -- disable every test account
 update public.students set account_verified = 'disabled' where email like 'team.mailbox+gg-%@gmail.com';

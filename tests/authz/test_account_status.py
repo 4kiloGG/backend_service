@@ -104,7 +104,7 @@ def test_approval_takes_effect_on_the_next_request(admin_service):
     assert call("u-pending").status_code == 200
 
 
-def test_rejection_takes_effect_on_the_next_request(admin_service):
-    assert call("u-active").status_code == 200  # status now cached as active
-    assert call("u-admin", "/admin/users/u-active/reject", "post").status_code == 200
-    assert call("u-active").json()["error"]["message"] == "account_not_active"
+def test_rejection_forgets_the_remembered_status(admin_service):
+    assert call("u-pending").status_code == 403  # status now cached as pending
+    assert call("u-admin", "/admin/users/u-pending/reject", "post").status_code == 200
+    assert "u-pending" not in authz._CACHE

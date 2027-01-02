@@ -150,6 +150,7 @@ class StudentSummary(BaseModel):
     year_of_study: Optional[int] = None
     account_status: Optional[str] = None
     graduated_ec_year: Optional[int] = None
+    role: Optional[str] = None
 
 class StudentsListResponse(BaseModel):
     items: List[StudentSummary]

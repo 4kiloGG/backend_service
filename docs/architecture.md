@@ -202,7 +202,6 @@ The in-memory database is `tests/fakes/supabase.py`; the fixtures `fake_db`, `lo
 
 ## Known limits
 
-- **Roles and disabling accounts have no endpoint**; they are changed with SQL ([how](operations.md#change-a-role-or-disable-an-account)).
 - **One server process.** The role cache, rate limits and wrong-code counter are in memory. With two processes, a role change could take up to 5 minutes to reach the other, and limits would be counted separately. Move these to Redis or Postgres first.
 - **Large broadcasts run inside the API** and are lost if it restarts halfway.
 - **Report files live in the database** and make it grow.

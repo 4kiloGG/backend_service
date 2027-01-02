@@ -85,8 +85,45 @@ def decide_family_leave_request(db, params: Dict[str, Any]) -> List[Dict[str, An
     return decided
 
 
+def change_account(db, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Mirror of ``change_account`` (migration 20261224000017)."""
+    def refuse(message: str):
+        raise APIError({"message": message, "code": "P0001", "hint": None, "details": None})
+
+    students = db.tables.get("students", [])
+    actor, role, status = params["p_actor"], params["p_role"], params["p_status"]
+    if not any(s["user_id"] == actor and s["role"] == "admin" and s["account_verified"] == "active" for s in students):
+        refuse("insufficient_role")
+    student = next((s for s in students if s["id"] == params["p_student_id"]), None)
+    if student is None:
+        refuse("student_not_found")
+    if student["user_id"] == actor:
+        refuse("cannot_change_own_account")
+    old = (student["role"], student["account_verified"])
+    new_role, new_status = old
+    if role is not None:
+        if new_status != "active":
+            refuse("role_needs_active_account")
+        new_role = role
+    if status is not None:
+        if new_status in ("pending", "rejected"):
+            refuse("account_not_approved_yet")
+        if status == "disabled":
+            new_status = "disabled"
+        elif new_status == "disabled":
+            new_status = "graduated" if student.get("graduated_ec_year") else "active"
+    if (new_role, new_status) == old:
+        return []
+    db.table("students").update({"role": new_role, "account_verified": new_status}).eq("id", student["id"]).execute()
+    return db.table("account_changes").insert({
+        "student_id": student["id"], "changed_by": actor, "from_role": old[0], "to_role": new_role,
+        "from_status": old[1], "to_status": new_status, "reason": params["p_reason"], "created_at": params["p_at"],
+    }).execute().data
+
+
 DATABASE_FUNCTIONS: Dict[str, Callable[[Any, Dict[str, Any]], Any]] = {
     "next_member_id": next_member_id,
     "approve_family_change_request": approve_family_change_request,
     "decide_family_leave_request": decide_family_leave_request,
+    "change_account": change_account,
 }

@@ -12,6 +12,7 @@ For admins, course managers and QR moderators. Open **More → Admin Dashboard**
 | Mark class attendance by hand | Yes | Yes | Yes |
 | Mark event attendance by hand | Yes | No | Yes |
 | Approve students, families, graduation, reports | Yes | No | No |
+| Change roles, disable accounts | Yes | No | No |
 
 ## Set up a course
 
@@ -44,6 +45,9 @@ Creating an event that starts within 7 days tells every active student about it 
 | Every week | Family Change Requests, Family Leave Requests, Repeat Requests |
 | Each Ethiopian year | Set the semester dates |
 | When needed | Admin Broadcast: a message to all students or a group. Use **Preview recipients** before sending; it cannot be taken back |
+| Someone joins or leaves the staff | Students → choose the person → change their role, or disable the account |
 | End of Sene | Check Graduation; students who finished are graduated automatically |
+
+**Roles and accounts:** a new role works at once, but the person may need to close and reopen the app to see their new tools. A disabled person can only see their own profile until an admin enables the account again. You cannot change your own account; another admin has to do it.
 
 Students reset a forgotten password themselves, with **Forgot Password?** on the sign-in page. If the email never arrives, check that they use the email of their account.
