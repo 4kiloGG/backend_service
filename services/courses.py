@@ -5,6 +5,7 @@ from core import clock
 from core.supabase.client import get_supabase_client
 from core.supabase.paging import read_all, read_all_in
 from services.course_runs import resolve_run_for_course
+from services.member_id import student_ids_from_member_ids
 from utils.cursor import apply_cursor, decode_timestamp_cursor, encode_timestamp_cursor
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 from .utils import get_student_id_by_userid
@@ -339,23 +340,6 @@ def update_course(course_id: str, payload: UpdateCourseRequest, role: str) -> Up
     return UpdateCourseResponse(course=data)
 
 
-def _student_ids_from_member_ids(sb, ids: list[str]) -> list[str]:
-    """Staff only ever see GG-... member IDs, so those are accepted next to the database ids."""
-    wanted = {sid: sid.strip().upper() for sid in ids if sid.strip().upper().startswith("GG-")}
-    if not wanted:
-        return ids
-    rows = read_all_in(
-        lambda: sb.table("students").select("id,member_id"),
-        "member_id",
-        list(wanted.values()),
-    )
-    by_member_id = {row["member_id"]: row["id"] for row in rows}
-    unknown = [member_id for member_id in dict.fromkeys(wanted.values()) if member_id not in by_member_id]
-    if unknown:
-        raise HTTPException(status_code=404, detail=f"No student with the ID {', '.join(unknown)}")
-    return [by_member_id[wanted[sid]] if sid in wanted else sid for sid in ids]
-
-
 def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: str) -> EnrollmentUpsertResponse:
     if not _has_course_admin_privileges(role):
         raise HTTPException(status_code=403, detail="forbidden")
@@ -367,7 +351,7 @@ def upsert_enrollments(course_id: str, payload: EnrollmentUpsertRequest, role: s
     # Some batches can be large, so read existing rows in chunks the same way
     # other enrollment queries do. Duplicate ids in one chunk are collapsed by
     # the dict.fromkeys above.
-    student_ids = list(dict.fromkeys(_student_ids_from_member_ids(sb, payload.student_ids)))
+    student_ids = list(dict.fromkeys(student_ids_from_member_ids(sb, payload.student_ids)))
     existing_rows = []
     for start in range(0, len(student_ids), 100):
         chunk = student_ids[start:start + 100]
