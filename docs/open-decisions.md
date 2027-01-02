@@ -7,12 +7,12 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | # | Topic | How it works now | Recommendation |
 | --- | --- | --- | --- |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
-| Q43 | Changing roles and disabling accounts | Only with SQL in Supabase; there is no endpoint and no screen. | Add both for admins: change a role, disable and enable an account, each written to a log. Refuse when it would leave no admin. |
 
 ## Decided
 
 | Date | Topic | Decision |
 | --- | --- | --- |
+| 2027-01-02 | Roles and accounts (Q43) | Admins change roles and disable or enable accounts in the app. Each change is logged, nobody changes their own account, and an admin always remains. |
 | 2027-01-01 | iPhone users (Q37) | A separate Telegram mini app, published later. Not started. |
 | 2027-01-01 | Forgotten passwords (Q38) | The student resets it alone: enter the student email, verify with an emailed code, choose a new password. Built: `POST /auth/password-reset` and `/auth/password-reset/confirm`. |
 | 2027-01-01 | Guide language (Q39) | English is the main language. An Amharic student guide is a draft the team reviews: `docs/guides/student-guide-am.md`. |
