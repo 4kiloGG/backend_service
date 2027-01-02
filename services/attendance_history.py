@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -11,7 +12,8 @@ from core import clock
 from core.supabase.client import get_supabase_client
 from schemas.attendance import AttendanceWeek, EventAttendance, MyAttendanceResponse, RunAttendance
 from schemas.course_curriculum import CourseOfferingDetail, CourseWeekDetail
-from services.course_curriculum.reader import held_week_numbers
+from services.attendance_start import add_held, counted_weeks
+from services.course_curriculum.reader import held_weeks
 from services.utils import get_student_id_by_userid
 
 _OFFERING_COLUMNS = (
@@ -24,28 +26,31 @@ _WEEK_COLUMNS = "id,offering_id,week_number,title,notes,is_published,released_at
 def my_attendance(user_id: str, run_id: Optional[str] = None) -> MyAttendanceResponse:
     """The caller's attendance in every run they're registered in (or one run), plus events.
 
-    A week appears once it is held (see held_week_numbers) or once the student has a record
-    for it; it counts once per run-week whichever offering the student attended.
+    A week appears once it is held (see held_weeks), if the student was registered by then,
+    or once the student has a record for it; it counts once per run-week whichever offering the student attended.
     """
     student_id = get_student_id_by_userid(user_id)
     if not student_id:
         raise HTTPException(status_code=404, detail="student_profile_not_found")
 
     sb = get_supabase_client()
-    enrollments = sb.table("course_enrollments").select("run_id").eq("student_id", student_id).execute().data or []
-    run_ids = sorted({row["run_id"] for row in enrollments if row.get("run_id")})
+    enrollments = sb.table("course_enrollments").select("run_id,enrolled_at").eq("student_id", student_id).execute().data or []
+    registered_at = {row["run_id"]: row.get("enrolled_at") for row in enrollments if row.get("run_id")}
+    run_ids = sorted(registered_at)
     if run_id is not None:
         if run_id not in run_ids:
             raise HTTPException(status_code=404, detail="not_registered")
         run_ids = [run_id]
 
     records = sb.table("attendance").select("*").eq("student_id", student_id).execute().data or []
-    runs = _runs(sb, run_ids, [row for row in records if row.get("run_id") in run_ids])
+    runs = _runs(sb, registered_at, run_ids, [row for row in records if row.get("run_id") in run_ids])
     events = [] if run_id is not None else _events(sb, [row for row in records if row.get("event_id")])
     return MyAttendanceResponse(runs=runs, events=events)
 
 
-def _runs(sb, run_ids: List[str], records: List[Dict[str, Any]]) -> List[RunAttendance]:
+def _runs(
+    sb, registered_at: Dict[str, Any], run_ids: List[str], records: List[Dict[str, Any]]
+) -> List[RunAttendance]:
     if not run_ids:
         return []
     runs = sb.table("course_runs").select("id,course_id,ec_year,batch_year,status").in_("id", run_ids).execute().data or []
@@ -71,11 +76,11 @@ def _runs(sb, run_ids: List[str], records: List[Dict[str, Any]]) -> List[RunAtte
             weeks_by_offering[row["offering_id"]].append(CourseWeekDetail(**row))
 
     now = clock.now()
-    held: Dict[str, set[int]] = defaultdict(set)
+    held: Dict[str, Dict[int, datetime]] = defaultdict(dict)
     titles_by_week: Dict[tuple[str, int], Optional[str]] = {}
     for offering in offerings:
         weeks = weeks_by_offering.get(offering.id, [])
-        held[offering.run_id] |= held_week_numbers(offering, weeks, now)
+        add_held(held[offering.run_id], held_weeks(offering, weeks, now))
         for week in weeks:
             # The first offering (by creation) with a title names the week.
             if titles_by_week.get((offering.run_id, week.week_number)) is None:
@@ -89,7 +94,7 @@ def _runs(sb, run_ids: List[str], records: List[Dict[str, Any]]) -> List[RunAtte
     result: List[RunAttendance] = []
     for run in runs:
         rid = run["id"]
-        numbers = held[rid] | {number for (r, number) in present if r == rid}
+        numbers = counted_weeks(held[rid], registered_at.get(rid)) | {number for (r, number) in present if r == rid}
         weeks_out: List[AttendanceWeek] = []
         for number in sorted(numbers):
             row = present.get((rid, number))

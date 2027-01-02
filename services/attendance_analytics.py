@@ -32,7 +32,8 @@ from schemas.attendance_analytics import (
 )
 from schemas.course_curriculum import CourseOfferingDetail, CourseWeekDetail
 from services.attendance_history import _OFFERING_COLUMNS, _WEEK_COLUMNS, _events as _history_events, _runs as _history_runs
-from services.course_curriculum.reader import held_week_numbers
+from services.attendance_start import add_held, counted_weeks, parse_dt, started_by
+from services.course_curriculum.reader import held_weeks
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 
 
@@ -49,23 +50,8 @@ def _full_name(student: Optional[Dict[str, Any]]) -> Optional[str]:
     return full or None
 
 
-def _parse_dt(value: Any) -> Optional[datetime]:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    text = str(value).strip()
-    if not text:
-        return None
-    try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
-        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
-
-
 def _event_ec_year(row: Dict[str, Any], fallback_ec: int) -> int:
-    dt = _parse_dt(row.get("starts_at")) or _parse_dt(row.get("timestamp"))
+    dt = parse_dt(row.get("starts_at")) or parse_dt(row.get("timestamp"))
     return ethiopian_year(dt.date()) if dt else fallback_ec
 
 
@@ -79,9 +65,10 @@ def _build_scorecard_for_student(
     current_ec = ethiopian_year(now.date())
 
     enrollments = read_all(
-        lambda: sb.table("course_enrollments").select("id,run_id,course_id,completed_at").eq("student_id", student_id)
+        lambda: sb.table("course_enrollments").select("id,run_id,course_id,completed_at,enrolled_at").eq("student_id", student_id)
     )
-    run_ids = sorted({str(e["run_id"]) for e in enrollments if e.get("run_id")})
+    registered_at = {str(e["run_id"]): e.get("enrolled_at") for e in enrollments if e.get("run_id")}
+    run_ids = sorted(registered_at)
     completed_by_run = {
         str(e["run_id"]): e.get("completed_at")
         for e in enrollments
@@ -89,23 +76,25 @@ def _build_scorecard_for_student(
     }
 
     records = read_all(lambda: sb.table("attendance").select("*").eq("student_id", student_id))
-    run_histories = _history_runs(sb, run_ids, [r for r in records if str(r.get("run_id")) in set(run_ids)])
+    run_histories = _history_runs(sb, registered_at, run_ids, [r for r in records if str(r.get("run_id")) in set(run_ids)])
     event_histories = _history_events(sb, [r for r in records if r.get("event_id")])
 
     all_events = read_all(lambda: sb.table("events").select("id,title,starts_at"))
+    attended_event_ids = {str(ev.event_id) for ev in event_histories}
     held_events_by_year: Dict[int, int] = defaultdict(int)
     event_years: Set[int] = set()
     for ev in all_events:
-        starts_dt = _parse_dt(ev.get("starts_at"))
+        starts_dt = parse_dt(ev.get("starts_at"))
         if starts_dt is not None and starts_dt <= now:
             yr = ethiopian_year(starts_dt.date())
-            held_events_by_year[yr] += 1
-            event_years.add(yr)
+            if str(ev["id"]) in attended_event_ids or started_by(student.get("created_at"), starts_dt):
+                held_events_by_year[yr] += 1
+                event_years.add(yr)
 
     run_years = {r.ec_year for r in run_histories}
     attended_event_years = set()
     for ev in event_histories:
-        dt = _parse_dt(ev.starts_at) or _parse_dt(ev.timestamp)
+        dt = parse_dt(ev.starts_at) or parse_dt(ev.timestamp)
         if dt:
             attended_event_years.add(ethiopian_year(dt.date()))
 
@@ -140,7 +129,7 @@ def _build_scorecard_for_student(
 
     filtered_events = []
     for ev in event_histories:
-        dt = _parse_dt(ev.starts_at) or _parse_dt(ev.timestamp)
+        dt = parse_dt(ev.starts_at) or parse_dt(ev.timestamp)
         ev_yr = ethiopian_year(dt.date()) if dt else current_ec
         if ec_year is None or ev_yr == ec_year:
             filtered_events.append(
@@ -182,7 +171,7 @@ def get_my_scorecard(user_id: str, ec_year: Optional[int] = None) -> StudentScor
     sb = get_supabase_client()
     rows = (
         sb.table("students")
-        .select("id,user_id,member_id,first_name,last_name,academic_year,batch_year,account_verified")
+        .select("id,user_id,member_id,first_name,last_name,academic_year,batch_year,account_verified,created_at")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
@@ -201,7 +190,7 @@ def get_student_scorecard_by_student_id(
     sb = get_supabase_client()
     rows = (
         sb.table("students")
-        .select("id,user_id,member_id,first_name,last_name,academic_year,batch_year,account_verified")
+        .select("id,user_id,member_id,first_name,last_name,academic_year,batch_year,account_verified,created_at")
         .eq("id", student_id)
         .limit(1)
         .execute()
@@ -221,8 +210,9 @@ def _compute_run_analytics(
     current_ec: int,
 ) -> RunAttendanceAnalyticsResponse:
     rid = str(run["id"])
-    enrollments = read_all(lambda: sb.table("course_enrollments").select("id,student_id").eq("run_id", rid))
-    enrolled_ids = list({str(e["student_id"]) for e in enrollments if e.get("student_id")})
+    enrollments = read_all(lambda: sb.table("course_enrollments").select("id,student_id,enrolled_at").eq("run_id", rid))
+    registered_at = {str(e["student_id"]): e.get("enrolled_at") for e in enrollments if e.get("student_id")}
+    enrolled_ids = list(registered_at)
     enrolled_set = set(enrolled_ids)
 
     student_map: Dict[str, Dict[str, Any]] = {}
@@ -263,11 +253,11 @@ def _compute_run_analytics(
         for row in week_rows:
             weeks_by_offering[row["offering_id"]].append(CourseWeekDetail(**row))
 
-    held: Set[int] = set()
+    held: Dict[int, datetime] = {}
     titles_by_week: Dict[int, Optional[str]] = {}
     for offering in offerings:
         weeks = weeks_by_offering.get(offering.id, [])
-        held |= held_week_numbers(offering, weeks, now)
+        add_held(held, held_weeks(offering, weeks, now))
         for week in weeks:
             if titles_by_week.get(week.week_number) is None:
                 titles_by_week[week.week_number] = week.title
@@ -279,14 +269,21 @@ def _compute_run_analytics(
         wnum = row.get("week_number")
         if sid in enrolled_set and wnum is not None:
             present_pairs.add((sid, int(wnum)))
-            held.add(int(wnum))
+            held.setdefault(int(wnum), now)  # a class still going on
 
     week_numbers = sorted(held)
     present_by_week: Dict[int, int] = defaultdict(int)
-    present_by_student: Dict[str, int] = defaultdict(int)
+    present_by_student: Dict[str, Set[int]] = defaultdict(set)
     for sid, wnum in present_pairs:
         present_by_week[wnum] += 1
-        present_by_student[sid] += 1
+        present_by_student[sid].add(wnum)
+
+    # Who each week counts for: someone who registered in week 8 wasn't absent in week 1.
+    counted = {sid: counted_weeks(held, registered_at[sid]) | present_by_student[sid] for sid in enrolled_ids}
+    expected_by_week: Dict[int, int] = defaultdict(int)
+    for numbers in counted.values():
+        for wnum in numbers:
+            expected_by_week[wnum] += 1
 
     registered_count = len(enrolled_ids)
     held_count = len(week_numbers)
@@ -297,8 +294,8 @@ def _compute_run_analytics(
             week_number=wn,
             title=titles_by_week.get(wn),
             present_count=present_by_week.get(wn, 0),
-            registered_count=registered_count,
-            attendance_rate_pct=_rate_pct(present_by_week.get(wn, 0), registered_count),
+            registered_count=expected_by_week[wn],
+            attendance_rate_pct=_rate_pct(present_by_week.get(wn, 0), expected_by_week[wn]),
         )
         for wn in week_numbers
     ]
@@ -309,9 +306,9 @@ def _compute_run_analytics(
             member_id=(student_map.get(sid) or {}).get("member_id"),
             student_name=_full_name(student_map.get(sid)),
             batch_year=student_batch_year(student_map[sid], current_ec) if sid in student_map else None,
-            present_count=present_by_student.get(sid, 0),
-            held_count=held_count,
-            attendance_rate_pct=_rate_pct(present_by_student.get(sid, 0), held_count),
+            present_count=len(present_by_student[sid]),
+            held_count=len(counted[sid]),
+            attendance_rate_pct=_rate_pct(len(present_by_student[sid]), len(counted[sid])),
         )
         for sid in enrolled_ids
     ]
@@ -328,7 +325,7 @@ def _compute_run_analytics(
         registered_count=registered_count,
         held_weeks=held_count,
         total_checkins=total_checkins,
-        average_attendance_rate_pct=_rate_pct(total_checkins, registered_count * held_count),
+        average_attendance_rate_pct=_rate_pct(total_checkins, sum(len(numbers) for numbers in counted.values())),
         weeks=week_turnout,
         students=student_items,
     )

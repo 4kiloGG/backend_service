@@ -11,3 +11,7 @@ An Offering meets once a week, so we count course attendance as one Attendance R
 ## Revision (2026-12-20): one record per run-week
 
 A registered student may check in at any Offering of their Course Run, so a Course Week is identified across the run by its week number. Attendance counts once per Student per Course Run per week number: a second check-in that week, at the same or another Offering, returns the existing record. A student's history has one row per held week of each run they are registered in, present or absent.
+
+## Revision (2027-01-02): counting starts when the student does
+
+A held week counts for a student only if its check-in was still open when they registered in the run, so someone who joins in week 8 doesn't start with 7 absences. Events count from the moment the account was created. Anything they did attend always counts as present, whenever it was. The rule lives in `services/attendance_start.py` and applies to the history, the scorecard, the yearly wrap, the run analytics and the attendance report. In the run analytics, each week is measured against the students who had registered by then.

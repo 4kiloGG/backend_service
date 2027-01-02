@@ -198,6 +198,33 @@ def test_a_skipped_week_is_not_held(db, login, clock):
     assert sorted(weeks_of(my_history(login).json(), RUN)) == [2]
 
 
+@pytest.mark.parametrize(
+    "registered, expected",
+    [
+        (utc(13, 9, 59), [1, 2]),  # week 1's check-in was still open
+        (utc(13, 10, 1), [2]),
+        (utc(20, 12), [2]),  # after Sunday's class, before Monday's for the same week
+        (utc(21, 16, 30), []),
+    ],
+)
+def test_weeks_count_from_the_day_the_student_registered(db, login, registered, expected):
+    db.tables["course_enrollments"][0]["enrolled_at"] = registered
+
+    run = run_of(my_history(login).json(), RUN)
+
+    assert [w["week_number"] for w in run["weeks"]] == expected
+    assert run["week_count"] == len(expected)
+
+
+def test_a_week_attended_before_registering_still_counts(db, login):
+    db.tables["course_enrollments"][0]["enrolled_at"] = utc(14, 0)
+    db.tables["attendance"].append(record("a-1", "s-1", run=RUN, week_number=1, offering_id=SUN, method="manual"))
+
+    run = run_of(my_history(login).json(), RUN)
+
+    assert (run["present_count"], run["week_count"]) == (1, 2)
+
+
 def test_other_students_records_do_not_count(db, login):
     db.tables["attendance"].append(record("a-x", "s-2", run=RUN, week_number=1, offering_id=SUN))
 
