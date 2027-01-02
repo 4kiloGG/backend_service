@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from services.utils import get_student_id_by_userid
 from schemas.course_curriculum import (
     CourseCurriculumResponse,
     CourseOfferingDetail,
@@ -217,22 +218,29 @@ def _load_offering(offering_id: str) -> CourseOfferingDetail:
     return CourseOfferingDetail(**data)
 
 
-def list_offerings_for_course(course_id: str) -> list[CourseOfferingDetail]:
-    """Return all offerings for a course.
-
-    Exposes minimal fields required by mobile to select an offering.
-    """
+def list_offerings_for_course(course_id: str, registered_user_id: str | None = None) -> list[CourseOfferingDetail]:
+    """The course's offerings. With `registered_user_id`, only those of the runs that person is registered in."""
     sb = get_supabase_client()
-    resp = (
+    query = (
         sb.table("course_offerings")
         .select(
             "id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
         )
         .eq("course_id", course_id)
-        .order("created_at")
-        .execute()
     )
-    rows = resp.data or []
+    if registered_user_id is not None:
+        student_id = get_student_id_by_userid(registered_user_id)
+        if not student_id:
+            return []
+        enrollments = (
+            sb.table("course_enrollments").select("run_id").eq("course_id", course_id).eq("student_id", student_id).execute().data
+            or []
+        )
+        run_ids = [row["run_id"] for row in enrollments if row.get("run_id")]
+        if not run_ids:
+            return []
+        query = query.in_("run_id", run_ids)
+    rows = query.order("created_at").execute().data or []
     return [CourseOfferingDetail(**row) for row in rows]
 
 
