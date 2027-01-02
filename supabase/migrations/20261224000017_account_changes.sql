@@ -18,6 +18,8 @@ comment on table public.account_changes is 'Who changed whose role or switched w
 
 -- p_role: the new role, or null. p_status: 'disabled', 'enabled' or null.
 -- Returns the log row, or nothing when the account already was that way.
+-- students.role and students.account_verified are enums in production and text in a database built from these
+-- migrations. So both are read as text, and written through variables that have the column's own type.
 create or replace function public.change_account(
     p_student_id uuid, p_actor uuid, p_role text, p_status text, p_reason text, p_at timestamptz
 ) returns setof public.account_changes
@@ -28,6 +30,8 @@ declare
     v_student students%rowtype;
     v_role text;
     v_status text;
+    v_new_role students.role%type;
+    v_new_status students.account_verified%type;
 begin
     -- One change at a time, and only by someone who is an admin right now. As nobody can change their own
     -- account, the admin making the change is always left, even when two admins remove each other at once.
@@ -44,8 +48,8 @@ begin
         raise exception 'cannot_change_own_account';
     end if;
 
-    v_role := v_student.role;
-    v_status := v_student.account_verified;
+    v_role := v_student.role::text;
+    v_status := v_student.account_verified::text;
     if p_role is not null then
         if p_role not in ('student', 'qr-moderator', 'course_manager', 'admin') then
             raise exception 'unknown_role';
@@ -69,13 +73,15 @@ begin
         end if;
     end if;
 
-    if v_role is not distinct from v_student.role and v_status = v_student.account_verified then
+    if v_role is not distinct from v_student.role::text and v_status = v_student.account_verified::text then
         return;
     end if;
-    update students set role = v_role, account_verified = v_status where id = p_student_id;
+    v_new_role := v_role;
+    v_new_status := v_status;
+    update students set role = v_new_role, account_verified = v_new_status where id = p_student_id;
     return query
     insert into account_changes (student_id, changed_by, from_role, to_role, from_status, to_status, reason, created_at)
-    values (p_student_id, p_actor, v_student.role, v_role, v_student.account_verified, v_status, p_reason, p_at)
+    values (p_student_id, p_actor, v_student.role::text, v_role, v_student.account_verified::text, v_status, p_reason, p_at)
     returning *;
 end;
 $$;

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 
 from security import authz
 
@@ -77,6 +78,18 @@ def test_a_graduate_is_a_graduate_again_after_enabling(admin, db):
 def test_the_change_works_on_the_persons_next_request(admin, db, monkeypatch):
     authz._CACHE["u-abel"] = ("student", "active", authz._now())
     admin.post("/admin/students/abel/disable")
+    assert "u-abel" not in authz._CACHE
+
+
+def test_old_access_ends_even_when_reading_the_account_back_fails(admin, db, monkeypatch):
+    authz._CACHE["u-abel"] = ("student", "active", authz._now())
+
+    def unavailable(*_):
+        raise HTTPException(status_code=503, detail="database_unavailable")
+
+    monkeypatch.setattr("services.admin.accounts.get_account", unavailable)
+    assert admin.post("/admin/students/abel/disable").status_code == 503
+    assert row(db, "abel")["account_verified"] == "disabled"
     assert "u-abel" not in authz._CACHE
 
 

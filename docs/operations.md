@@ -59,6 +59,7 @@ Each change to the database is one file in `supabase/migrations/`, named `<14-di
 3. Turn on row level security for every new table, and never grant a table to `anon` or `authenticated`: Supabase would serve it to anyone with the public key, past the API's rules. A new function needs `set search_path = public` and its `execute` right taken from `public, anon, authenticated`.
 4. Check it: `npx supabase db reset`, then run your file a second time.
 5. If a function changed, update `tests/fakes/db_functions.py` and add a test in `tests/local_stack/`.
+6. **Production differs from a local database**: there `students.role` and `students.account_verified` are enums, here they are text. In SQL functions read them with `::text` and write them through a variable declared `students.role%type`. `tests/local_stack/check_enum_columns.sh` runs `change_account` on enum columns and rolls back.
 
 **To apply them to the hosted database**, someone with access either runs `supabase db push` or pastes the new files into the SQL Editor, in name order. The pull request must say whether the migration goes before, after or together with the code.
 
