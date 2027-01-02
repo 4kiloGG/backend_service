@@ -100,4 +100,4 @@ def get_family_for_user(user_id: str) -> Dict[str, Any]:
                 name_map[s["id"]] = full
     for m in members:
         m["student_full_name"] = name_map.get(m["student_id"])  # optional
-    return {"family": fam_resp.data, "members": members}
+    return {"family": fam_resp.data, "members": members, "my_role": mem_resp.data[0]["role"]}
