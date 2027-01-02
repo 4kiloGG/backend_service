@@ -67,3 +67,50 @@ def test_a_pass_mark_outside_0_to_100_is_refused(db, login, bad):
     assert staff.patch("/courses/quizzes/q-1", json={"passing_score": bad}).status_code == 422
     assert staff.post("/courses/weeks/w-1/quiz", json={"title": "x", "passing_score": bad}).status_code == 422
     assert db.tables["course_week_quizzes"][0]["passing_score"] == 50
+
+
+# A published quiz is worth at least one point: with none, 0 >= 0 passed everyone, even at 100%.
+
+def _draft(db):
+    db.tables["course_week_quizzes"][0]["published"] = False
+
+
+@pytest.mark.parametrize("points", [[], [0], [0, 0]])
+def test_a_quiz_worth_no_points_cannot_be_published(db, login, points):
+    quiz(db, 100, points)
+    _draft(db)
+    resp = login("course_manager").patch("/courses/quizzes/q-1", json={"published": True})
+    assert (resp.status_code, resp.json()["error"]["message"]) == (400, "quiz_needs_points")
+    assert db.tables["course_week_quizzes"][0]["published"] is False
+
+
+def test_a_quiz_with_one_scored_question_can_be_published(db, login):
+    quiz(db, 100, [0, 1])
+    _draft(db)
+    assert login("course_manager").patch("/courses/quizzes/q-1", json={"published": True}).status_code == 200
+
+
+def test_the_last_points_of_a_published_quiz_cannot_be_taken_away(db, login):
+    quiz(db, 100, [0, 1])
+    staff = login("course_manager")
+    for resp in (staff.patch("/courses/quizzes/questions/qq-2", json={"points": 0}),
+                 staff.delete("/courses/quizzes/questions/qq-2")):
+        assert (resp.status_code, resp.json()["error"]["message"]) == (400, "quiz_needs_points")
+    assert [q["points"] for q in db.tables["course_week_quiz_questions"]] == [0, 1]
+    assert staff.delete("/courses/quizzes/questions/qq-1").status_code in (200, 204)  # worth nothing: fine
+
+
+def test_a_draft_quiz_can_lose_all_its_points(db, login):
+    quiz(db, 100, [1, 1])
+    _draft(db)
+    staff = login("course_manager")
+    assert staff.patch("/courses/quizzes/questions/qq-1", json={"points": 0}).status_code == 200
+    assert staff.delete("/courses/quizzes/questions/qq-2").status_code in (200, 204)
+
+
+def test_a_zero_point_quiz_published_earlier_cannot_be_passed(db, login):
+    quiz(db, 100, [0])
+    resp = login("student").post("/courses/quizzes/q-1/attempts",
+                                 json={"responses": [{"question_id": "qq-1", "value": "false"}]})
+    assert (resp.status_code, resp.json()["error"]["message"]) == (400, "quiz_needs_points")
+    assert db.tables["course_week_quiz_attempts"] == []
