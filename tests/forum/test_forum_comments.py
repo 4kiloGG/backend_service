@@ -28,6 +28,16 @@ class FakeQuery:
     def limit(self, _n):
         return self
 
+    def in_(self, col, values):
+        self.filters.append((col, "in", values))
+        return self
+
+    def order(self, _col):
+        return self
+
+    def range(self, _start, _end):
+        return self
+
     def insert(self, data):
         self._insert = data
         return self
@@ -35,6 +45,8 @@ class FakeQuery:
     def _matches(self, row):
         for col, op, value in self.filters:
             if op == "eq" and row.get(col) != value:
+                return False
+            if op == "in" and row.get(col) not in value:
                 return False
             if op == "is" and value is None and row.get(col) is not None:
                 return False

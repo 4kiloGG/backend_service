@@ -78,6 +78,10 @@ class FakeQuery:
         self.max_rows = n
         return self
 
+    def range(self, start, end):
+        assert start == 0, "these tests have less than one page"
+        return self.limit(end + 1)
+
     def execute(self):
         rows = [r for r in self.rows if all(f(r) for f in self.filters)]
         for col, desc in reversed(self.orders):

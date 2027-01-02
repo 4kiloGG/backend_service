@@ -96,6 +96,7 @@ class BlogComment(BaseModel):
     id: str
     post_id: str
     author_user_id: str
+    author_name: Optional[str] = None
     body_markdown: str
     created_at: datetime
     updated_at: datetime
