@@ -3,6 +3,7 @@ from supabase import AuthError, AuthRetryableError, AuthUnknownError
 from core.supabase.client import get_supabase_client, get_auth_client
 from schemas.auth.auth import AuthLoginRequest
 from security.authz import VALID_ROLES
+from services.profile.completeness import PROFILE_FIELDS, is_profile_complete
 from typing import Any
 from core.metrics import record_event
 from utils.jwt import AuthUnavailable
@@ -62,7 +63,7 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,batch_year,department,account_verified,role")
+                .select(",".join((*PROFILE_FIELDS, "account_verified", "role")))
                 .eq("user_id", user_id)
                 .single()
                 .execute()
@@ -71,10 +72,7 @@ class AuthService:
             db_role = data.get("role")
             if db_role in VALID_ROLES:
                 role = db_role
-            has_year_or_batch = data.get("batch_year") is not None or bool(str(data.get("academic_year") or "").strip())
-            profile_complete = has_year_or_batch and all(
-                v is not None and str(v).strip() != "" for v in [data.get("phone"), data.get("department")]
-            )
+            profile_complete = is_profile_complete(data)
             account_status = data.get("account_verified", "active")
         except Exception as exc:
             logger.warning("auth login students lookup failed for user %s: %s", user_id, exc)
@@ -130,7 +128,7 @@ class AuthService:
         try:
             prof_resp = (
                 self.supabase.table("students")
-                .select("phone,academic_year,batch_year,department,account_verified,role")
+                .select(",".join((*PROFILE_FIELDS, "account_verified", "role")))
                 .eq("user_id", user_id)
                 .maybe_single()
                 .execute()
@@ -146,10 +144,7 @@ class AuthService:
         db_role = data.get("role")
         if db_role in VALID_ROLES:
             role = db_role
-        has_year_or_batch = data.get("batch_year") is not None or bool(str(data.get("academic_year") or "").strip())
-        profile_complete = has_year_or_batch and all(
-            v is not None and str(v).strip() != "" for v in [data.get("phone"), data.get("department")]
-        )
+        profile_complete = is_profile_complete(data)
 
         account_status = data.get("account_verified")
         if account_status not in ("active", "graduated"):
