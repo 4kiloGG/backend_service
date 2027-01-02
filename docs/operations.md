@@ -26,6 +26,7 @@ Set these in `.env` locally and under Environment in Render. They are defined in
 | `SUPABASE_SERVICE_ROLE_KEY` | Always | Full database access. **Secret**: only ever on the server |
 | `ENV` | Live | `production` on the live server. Turns on the strict checks and hides `/metrics` |
 | `ATTENDANCE_QR_SECRET` | Live | Signs attendance QR codes. The server won't start in production without it |
+| `APP_LATEST_VERSION`, `APP_DOWNLOAD_URL` | Optional | The newest shared APK, like `1.1.0`, and the `https://` link to its Telegram post. Older apps then show an update notice. Change both after sharing a new APK |
 | `CRON_SECRET` | Live | Lets GitHub Actions run the scheduled jobs. Must equal the repository secret |
 | `SENDER_EMAIL`, `SENDER_PASSWORD` | For email | The mailbox notifications are sent from |
 | `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USE_SSL`, `SMTP_TIMEOUT` | Optional | Default to Gmail on port 587. For port 465 set `SMTP_USE_SSL=true` |
