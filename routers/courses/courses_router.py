@@ -113,7 +113,7 @@ from services.course_curriculum.quizzes import (
     list_quiz_attempts,
     list_my_quiz_attempts,
 )
-from security.authz import get_current_user, UserContext, require_role
+from security.authz import get_current_user, UserContext, require_role, require_min_role
 from services.reactions import set_reaction as svc_set_reaction, remove_reaction as svc_remove_reaction, get_reaction_summary as svc_get_summary
 from schemas.reactions import ReactionRequest, ReactionSummaryResponse
 from fastapi import HTTPException
@@ -124,12 +124,12 @@ router = APIRouter(prefix="/courses", tags=["Courses"])
 COURSE_FINDERS = ("admin", "course_manager", "qr-moderator")
 
 
-@router.get("/my", response_model=MyCoursesResponse, dependencies=[Depends(require_role("student", "admin"))])
+@router.get("/my", response_model=MyCoursesResponse, dependencies=[Depends(require_min_role("student"))])
 def my_courses_route(user: UserContext = Depends(get_current_user)):
     return list_my_courses(user.user_id)
 
 
-@router.get("/{course_id}/recordings", response_model=CourseRecordingsListResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/{course_id}/recordings", response_model=CourseRecordingsListResponse, dependencies=[Depends(require_min_role("student"))])
 def course_recordings_route(course_id: str, user: UserContext = Depends(get_current_user)):
     return list_course_recordings(course_id, user_id=user.user_id, user_role=user.role)
 
@@ -140,7 +140,7 @@ def create_recording_route(course_id: str, payload: CreateRecordingRequest, user
 
 
 
-@router.get("/{course_id}/resources", response_model=CourseResourcesListResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/{course_id}/resources", response_model=CourseResourcesListResponse, dependencies=[Depends(require_min_role("student"))])
 def course_resources_route(course_id: str, user: UserContext = Depends(get_current_user)):
     return list_course_resources(course_id, user_id=user.user_id, user_role=user.role)
 
@@ -150,12 +150,12 @@ def create_course_resource_route(course_id: str, payload: CreateCourseResourceRe
     return create_course_resource(course_id, payload, user.role)
 
 
-@router.get("/resources/{resource_id}", response_model=ResourceDetailResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/resources/{resource_id}", response_model=ResourceDetailResponse, dependencies=[Depends(require_min_role("student"))])
 def course_resource_detail_route(resource_id: str, user: UserContext = Depends(get_current_user)):
     return get_course_resource(resource_id, user_id=user.user_id, user_role=user.role)
 
 
-@router.get("/recordings/{recording_id}/comments", response_model=RecordingCommentsListResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/recordings/{recording_id}/comments", response_model=RecordingCommentsListResponse, dependencies=[Depends(require_min_role("student"))])
 def list_recording_comments_route(
     recording_id: str,
     parent_id: str | None = Query(None),
@@ -173,7 +173,7 @@ def list_recording_comments_route(
     )
 
 
-@router.post("/recordings/{recording_id}/comments", response_model=CreateRecordingCommentResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.post("/recordings/{recording_id}/comments", response_model=CreateRecordingCommentResponse, dependencies=[Depends(require_min_role("student"))])
 def create_recording_comment_route(recording_id: str, payload: CreateRecordingCommentRequest, user: UserContext = Depends(get_current_user)):
     return create_recording_comment(recording_id, user.user_id, payload, user_role=user.role)
 
@@ -188,7 +188,7 @@ def upsert_enrollments_route(course_id: str, payload: EnrollmentUpsertRequest, u
     return upsert_enrollments(course_id, payload, user.role)
 
 
-@router.get("/recordings/{recording_id}", response_model=RecordingDetailResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/recordings/{recording_id}", response_model=RecordingDetailResponse, dependencies=[Depends(require_min_role("student"))])
 def recording_detail_route(recording_id: str, user: UserContext = Depends(get_current_user)):
     return get_recording(recording_id, user_id=user.user_id, user_role=user.role)
 
@@ -319,7 +319,7 @@ def delete_quiz_question_route(question_id: str, user: UserContext = Depends(get
 @router.get(
     "/weeks/{week_id}/quiz/learner",
     response_model=WeekQuizLearnerResponse,
-    dependencies=[Depends(require_role("student", "admin", "course_manager"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def get_week_quiz_learner_route(week_id: str, user: UserContext = Depends(get_current_user)):
     return get_week_quiz_for_student(week_id, user.user_id, user.role)
@@ -328,7 +328,7 @@ def get_week_quiz_learner_route(week_id: str, user: UserContext = Depends(get_cu
 @router.post(
     "/quizzes/{quiz_id}/attempts",
     response_model=QuizAttemptSummary,
-    dependencies=[Depends(require_role("student", "admin", "course_manager"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def submit_week_quiz_attempt_route(
     quiz_id: str,
@@ -390,7 +390,7 @@ def _ensure_comment_course_access(sb, comment_id: str, user: UserContext) -> Non
     ensure_course_content_access(sb, str(rec_rows[0]["course_id"]), user.user_id, user.role)
 
 
-@router.put("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.put("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_min_role("student"))])
 def put_recording_comment_reaction(comment_id: str, payload: ReactionRequest, user: UserContext = Depends(get_current_user)):
     from core.supabase.client import get_supabase_client
     sb = get_supabase_client()
@@ -399,7 +399,7 @@ def put_recording_comment_reaction(comment_id: str, payload: ReactionRequest, us
     return ReactionSummaryResponse(**summary)
 
 
-@router.delete("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.delete("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_min_role("student"))])
 def delete_recording_comment_reaction(comment_id: str, user: UserContext = Depends(get_current_user)):
     from core.supabase.client import get_supabase_client
     sb = get_supabase_client()
@@ -408,7 +408,7 @@ def delete_recording_comment_reaction(comment_id: str, user: UserContext = Depen
     return ReactionSummaryResponse(**summary)
 
 
-@router.get("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_role("student", "course_manager", "admin"))])
+@router.get("/recordings/comments/{comment_id}/reactions", response_model=ReactionSummaryResponse, dependencies=[Depends(require_min_role("student"))])
 def get_recording_comment_reaction_summary(comment_id: str, user: UserContext = Depends(get_current_user)):
     from core.supabase.client import get_supabase_client
     sb = get_supabase_client()
@@ -440,7 +440,7 @@ def update_offering_route(offering_id: str, payload: CourseOfferingUpdateRequest
 @router.get(
     "/{course_id}/offerings",
     response_model=list[CourseOfferingDetail],
-    dependencies=[Depends(require_role("student", "course_manager", "admin", "qr-moderator"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def list_offerings_route(course_id: str, user: UserContext = Depends(get_current_user)):
     return list_offerings_for_course(course_id)
@@ -449,7 +449,7 @@ def list_offerings_route(course_id: str, user: UserContext = Depends(get_current
 @router.get(
     "/offerings/{offering_id}",
     response_model=CourseOfferingDetail,
-    dependencies=[Depends(require_role("student", "course_manager", "admin", "qr-moderator"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def get_offering_route(offering_id: str, user: UserContext = Depends(get_current_user)):
     return get_offering_detail(offering_id)
@@ -588,7 +588,7 @@ def delete_resource_route(resource_id: str):
 @router.get(
     "/offerings/{offering_id}/curriculum",
     response_model=CourseCurriculumResponse,
-    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def get_curriculum_route(offering_id: str, user: UserContext = Depends(get_current_user)):
     return get_offering_curriculum(offering_id, user_role=user.role, user_id=user.user_id)
@@ -597,7 +597,7 @@ def get_curriculum_route(offering_id: str, user: UserContext = Depends(get_curre
 @router.get(
     "/offerings/{offering_id}/sessions/current",
     response_model=CurrentSessionWindowResponse,
-    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def get_current_session_route(offering_id: str, user: UserContext = Depends(get_current_user)):
     return get_current_session_window(offering_id, user_role=user.role, user_id=user.user_id)
@@ -606,7 +606,7 @@ def get_current_session_route(offering_id: str, user: UserContext = Depends(get_
 @router.get(
     "/weeks/{week_id}/curriculum",
     response_model=CourseWeekWithSessionsResponse,
-    dependencies=[Depends(require_role("student", "course_manager", "admin"))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def get_week_curriculum_route(week_id: str, user: UserContext = Depends(get_current_user)):
     return get_week_with_sessions(week_id, user_role=user.role, user_id=user.user_id)

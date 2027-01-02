@@ -32,12 +32,12 @@ from services.attendance_analytics import (
 )
 from services.attendance_history import my_attendance
 from services.attendance_roster import marking_roster
-from security.authz import get_current_user, UserContext, require_role
+from security.authz import get_current_user, UserContext, require_role, require_min_role
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
 
 
-@router.post("/qr", response_model=AttendanceResponse, dependencies=[Depends(require_role("student", "admin", "qr-moderator"))])
+@router.post("/qr", response_model=AttendanceResponse, dependencies=[Depends(require_min_role("student"))])
 def mark_qr(payload: AttendanceCreateQRRequest, user: UserContext = Depends(get_current_user)):
     # The caller is the student being marked present.
     return mark_attendance_qr(user.user_id, payload)
