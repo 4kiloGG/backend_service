@@ -162,6 +162,18 @@ def _compute_max_score(questions: List[QuizQuestion]) -> int:
     return sum(q.points for q in questions)
 
 
+def _require_points(questions: List[QuizQuestion]) -> None:
+    """A quiz students can take is worth at least one point; with none, 0 of 0 would pass any mark."""
+    if _compute_max_score(questions) == 0:
+        raise HTTPException(status_code=400, detail="quiz_needs_points")
+
+
+def _keep_points_if_published(sb, question: Dict[str, Any]) -> None:
+    """Refuse to take the points of this question away when a published quiz has no others."""
+    if _load_quiz_by_id(sb, question["quiz_id"]).get("published"):
+        _require_points([q for q in _list_questions(sb, question["quiz_id"]) if q.id != str(question["id"])])
+
+
 def _grade_question(question: QuizQuestion, response_value: Any) -> bool:
     if response_value is None:
         return False
@@ -231,6 +243,8 @@ def update_week_quiz(quiz_id: str, payload: WeekQuizUpdateRequest, role: str, us
         quiz = _quiz_from_row(quiz_row)
         questions = _list_questions(sb, quiz.id)
         return QuizQuestionAdminResponse(quiz=quiz, questions=questions)
+    if update_data.get("published"):
+        _require_points(_list_questions(sb, quiz_id))
     update_data["updated_at"] = _now().isoformat()
     update_data["updated_by"] = user_id
     sb.table("course_week_quizzes").update(update_data).eq("id", quiz_id).execute()
@@ -293,6 +307,8 @@ def update_quiz_question(question_id: str, payload: QuizQuestionUpdateRequest, r
     update_data = payload.model_dump(exclude_unset=True)
     if not update_data:
         return _question_from_row(current)
+    if update_data.get("points") == 0 and current["points"]:
+        _keep_points_if_published(sb, current)
     sb.table("course_week_quiz_questions").update(update_data).eq("id", question_id).execute()
     refreshed = (
         sb.table("course_week_quiz_questions")
@@ -307,6 +323,9 @@ def update_quiz_question(question_id: str, payload: QuizQuestionUpdateRequest, r
 def delete_quiz_question(question_id: str, role: str) -> None:
     _ensure_admin(role)
     sb = get_supabase_client()
+    rows = sb.table("course_week_quiz_questions").select("id,quiz_id,points").eq("id", question_id).execute().data
+    if rows and rows[0]["points"]:
+        _keep_points_if_published(sb, rows[0])
     sb.table("course_week_quiz_questions").delete().eq("id", question_id).execute()
 
 
@@ -422,6 +441,7 @@ def submit_quiz_attempt(quiz_id: str, payload: QuizAttemptSubmitRequest, user_id
     questions = _list_questions(sb, quiz_id)
     if not questions:
         raise HTTPException(status_code=400, detail="quiz_missing_questions")
+    _require_points(questions)
     attempts = _get_attempts(sb, quiz_id, student_id)
     passed = next((a for a in attempts if a.passed), None)
     if passed:
@@ -434,7 +454,7 @@ def submit_quiz_attempt(quiz_id: str, payload: QuizAttemptSubmitRequest, user_id
         if _grade_question(question, response_map.get(question.id)):
             score += question.points
     max_score = _compute_max_score(questions)
-    passed_flag = score >= quiz_row.get("passing_score", 0)
+    passed_flag = score * 100 >= quiz_row.get("passing_score", 0) * max_score  # the pass mark is a percentage
     attempt_number = len(attempts) + 1
     insert_data = {
         "quiz_id": quiz_id,

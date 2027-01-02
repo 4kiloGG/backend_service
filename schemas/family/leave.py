@@ -8,6 +8,9 @@ class LeaveRequest(BaseModel):
     family_id: str
     member_id: str
     student_id: str
+    student_name: Optional[str] = Field(default=None, description="Filled in on the list, so a decision is never made on an id alone")
+    student_member_id: Optional[str] = Field(default=None, description="The student's GG-... ID; member_id is the family membership")
+    family_name: Optional[str] = Field(default=None, description="The family's name, or its code when it has no name")
     requested_by: str
     requested_at: datetime
     description: Optional[str] = None

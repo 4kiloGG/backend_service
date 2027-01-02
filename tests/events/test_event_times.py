@@ -152,3 +152,23 @@ def test_addis_ababa_times_are_saved_as_the_same_moment_in_utc(db, admin):
     resp = admin.put("/events/ev-1", json={"ends_at": "2027-01-10T16:30:00+03:00"})
     assert resp.status_code == 200
     assert db.tables["events"][0]["ends_at"] == "2027-01-10T13:30:00+00:00"
+
+
+# The notice sent when an event is created ------------------------------------
+
+@pytest.mark.parametrize("starts, ends, expected", [
+    (timedelta(hours=3), timedelta(hours=5), "in 3 hours"),
+    (timedelta(minutes=-5), timedelta(hours=2), "now"),
+    (timedelta(hours=-3), timedelta(hours=-1), None),   # already over: nobody is told
+])
+def test_the_notice_says_when_the_event_is(db, admin, clock, monkeypatch, starts, ends, expected):
+    db.tables["students"] = [{"id": "s-1", "user_id": "u-1", "role": "student", "account_status": "active",
+                              "account_verified": True}]
+    told = []
+    monkeypatch.setattr(events_module, "active_user_ids", lambda _sb: ["u-1"])
+    monkeypatch.setattr(events_module.notification_orchestrator, "notify_event_reminder", lambda **kw: told.append(kw))
+    now = clock.now()
+    resp = admin.post("/events/", json={"title": "Fasika", "starts_at": iso(now + starts), "ends_at": iso(now + ends)})
+    assert resp.status_code == 200, resp.text
+    assert [kw["time_until"] for kw in told] == ([expected] if expected else [])
+    assert all(kw["location"] is None for kw in told)

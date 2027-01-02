@@ -6,6 +6,7 @@ from schemas.attendance import (
     AttendanceResponse,
     AttendanceQueryResponse,
     ManualMarkResult,
+    MarkingRosterResponse,
     MyAttendanceResponse,
     QRCodeResponse,
 )
@@ -30,6 +31,7 @@ from services.attendance_analytics import (
     get_student_scorecard_by_student_id,
 )
 from services.attendance_history import my_attendance
+from services.attendance_roster import marking_roster
 from security.authz import get_current_user, UserContext, require_role
 
 router = APIRouter(prefix="/attendance", tags=["Attendance"])
@@ -50,6 +52,21 @@ def mark_manual(payload: AttendanceCreateManualRequest, user: UserContext = Depe
     """Mark students present by hand: one week of an offering (admin, qr-moderator, course_manager)
     or an event (admin, qr-moderator). Every student is listed with an outcome."""
     return mark_attendance_manual(user, payload)
+
+
+@router.get(
+    "/roster",
+    response_model=MarkingRosterResponse,
+    dependencies=[Depends(require_role("admin", "qr-moderator", "course_manager"))],
+)
+def marking_roster_route(
+    course_offering_id: Optional[str] = Query(None, description="Students registered in this offering's run"),
+    week_id: Optional[str] = Query(None, description="With an offering: show who already counts for this week"),
+    event_id: Optional[str] = Query(None, description="Active students, for an event (admin, qr-moderator)"),
+    user: UserContext = Depends(get_current_user),
+):
+    """The students to choose from when marking by hand: names, member IDs and batches only."""
+    return marking_roster(user, course_offering_id=course_offering_id, week_id=week_id, event_id=event_id)
 
 
 @router.get("/me", response_model=MyAttendanceResponse)

@@ -72,6 +72,34 @@ def _led_family_id(sb, user_id: str) -> Optional[str]:
     return None
 
 
+def _names(sb, rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Who asks to leave, and which family, by request id."""
+    student_ids = list({str(r["student_id"]) for r in rows})
+    family_ids = list({str(r["family_id"]) for r in rows})
+    students = {str(s["id"]): s for s in read_all_in(
+        lambda: sb.table("students").select("id,member_id,first_name,last_name"), "id", student_ids)}
+    families = {str(f["id"]): f for f in read_all_in(
+        lambda: sb.table("families").select("id,code,name"), "id", family_ids)}
+    names = {}
+    for r in rows:
+        student = students.get(str(r["student_id"]), {})
+        family = families.get(str(r["family_id"]), {})
+        full_name = " ".join(filter(None, ((student.get(k) or "").strip() for k in ("first_name", "last_name"))))
+        names[r["id"]] = {
+            "student_name": full_name or None,
+            "student_member_id": student.get("member_id"),
+            "family_name": family.get("name") or family.get("code"),
+        }
+    return names
+
+
+def _list_items(sb, rows: List[Dict[str, Any]]) -> List[LeaveRequest]:
+    if not rows:
+        return []
+    names = _names(sb, rows)
+    return [item.model_copy(update=names[item.id]) for item in _with_leader_warnings(sb, rows)]
+
+
 def _with_leader_warnings(sb, rows: List[Dict[str, Any]]) -> List[LeaveRequest]:
     """Open requests from a father or mother carry a warning when no other leader of that role remains."""
     open_ids = [str(r["member_id"]) for r in rows if not r.get("resolved_at") and not r.get("cancelled_at") and r.get("member_id")]
@@ -92,14 +120,14 @@ def list_leave_requests(admin: bool, user_id: str) -> LeaveRequestsListResponse:
         rows = read_all(
             lambda: sb.table("family_leave_requests").select("*").order("requested_at", desc=True)
         )
-        return LeaveRequestsListResponse(items=_with_leader_warnings(sb, rows))
+        return LeaveRequestsListResponse(items=_list_items(sb, rows))
     rows = sb.table("family_leave_requests").select("*").eq("requested_by", str(user_id)).execute().data or []
     family_id = _led_family_id(sb, str(user_id))
     if family_id:
         rows += sb.table("family_leave_requests").select("*").eq("family_id", family_id).execute().data or []
     unique = {r["id"]: r for r in rows}
     ordered = sorted(unique.values(), key=lambda r: str(r.get("requested_at") or ""), reverse=True)
-    return LeaveRequestsListResponse(items=_with_leader_warnings(sb, ordered))
+    return LeaveRequestsListResponse(items=_list_items(sb, ordered))
 
 def admin_decide_leave_request(request_id: str, payload: AdminDecideLeaveRequestRequest) -> AdminDecideLeaveRequestResponse:
     # normalize in case calling code passed raw string

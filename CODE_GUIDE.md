@@ -1,6 +1,6 @@
 # Project Code Structure & Quality Principles
 
-This document serves as a guiding reference for all contributors. Always follow these principles to ensure a maintainable, scalable, and high-quality codebase.
+General principles for all contributors. The rules specific to this project, such as paging, time, races and database functions, are in [Architecture](docs/architecture.md#rules-for-writing-code-here); where the two differ, that page wins. Always follow these principles to ensure a maintainable, scalable, and high-quality codebase.
 
 ## 1. Separation of Concerns
 - Keep business logic, data access, and presentation layers strictly separated.

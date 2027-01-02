@@ -7,11 +7,18 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | # | Topic | How it works now | Recommendation |
 | --- | --- | --- | --- |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
+| Q43 | Changing roles and disabling accounts | Only with SQL in Supabase; there is no endpoint and no screen. | Add both for admins: change a role, disable and enable an account, each written to a log. Refuse when it would leave no admin. |
 
 ## Decided
 
 | Date | Topic | Decision |
 | --- | --- | --- |
+| 2027-01-01 | iPhone users (Q37) | A separate Telegram mini app, published later. Not started. |
+| 2027-01-01 | Forgotten passwords (Q38) | The student resets it alone: enter the student email, verify with an emailed code, choose a new password. Built: `POST /auth/password-reset` and `/auth/password-reset/confirm`. |
+| 2027-01-01 | Guide language (Q39) | English is the main language. An Amharic student guide is a draft the team reviews: `docs/guides/student-guide-am.md`. |
+| 2027-01-01 | Manual marking (Q40) | Course managers and QR moderators mark by hand in the app too. They choose from the students registered in the run (`GET /attendance/roster`), never from the full student list. Events stay with admins and QR moderators. |
+| 2027-01-01 | First testers (Q41) | About 5 to 10 people. The team helps them and gives them test accounts. |
+| 2027-01-01 | Quiz pass mark (Q42) | A percentage of the quiz's points, 0 to 100. Migration `20261224000015` converts existing quizzes. |
 | 2027-01-01 | App distribution | No app stores for now: the Android app is packaged as an APK and shared on Telegram. Store-only work (Expo SDK upgrade for store rules, account deletion, listing, privacy forms) waits until a store release is decided. |
 | 2026-12-20 | Agent instructions file (Q1) | Create `AGENTS.md`. |
 | 2026-12-20 | Staff finding courses | course_manager and qr-moderator can list and open courses; qr-moderator can also list and open offerings. |

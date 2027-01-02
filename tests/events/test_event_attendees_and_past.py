@@ -257,3 +257,17 @@ def test_anonymous_event_reads_are_unattended(attended_db):
     listing = _get("/events?when=past").json()["items"]
     assert {item["attended"] for item in listing} == {False}
     assert _get("/events/ev-attended").json()["attended"] is False
+
+
+def test_an_event_in_progress_is_upcoming_until_it_ends(fake_db, clock):
+    start = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
+    fake_db(events_module, tables={"events": [event_row("running", start)], "attendance": [], "students": []})
+    client = TestClient(app)
+
+    def ids(when):
+        return [e["id"] for e in client.get("/events", params={"when": when}).json()["items"]]
+
+    clock.set(start + timedelta(hours=1))
+    assert (ids("upcoming"), ids("past")) == (["running"], [])
+    clock.set(start + timedelta(hours=2, minutes=1))
+    assert (ids("upcoming"), ids("past")) == ([], ["running"])
