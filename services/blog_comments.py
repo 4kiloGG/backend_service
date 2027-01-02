@@ -2,6 +2,7 @@ from typing import Optional, List
 from fastapi import HTTPException
 from core.supabase.client import get_supabase_client
 from schemas.blog import BlogCommentsListResponse, BlogComment, CreateBlogCommentRequest, UpdateBlogCommentRequest
+from services.authors import add_author_names
 from services.blog import get_blog_post_by_id
 from services.notifications.orchestrator import notification_orchestrator
 
@@ -83,7 +84,7 @@ def list_blog_comments(post_id: str, parent_id: Optional[str] = None, cursor: Op
             reply_count=counts.get(r["id"], 0),
         ))
     comments = sorted(comments, key=lambda c: c.created_at)
-    return BlogCommentsListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
+    return BlogCommentsListResponse(comments=add_author_names(sb, comments), next_cursor=next_cursor, has_more=has_more)
 
 
 def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCommentRequest, include_drafts: bool = False) -> BlogComment:
@@ -118,6 +119,7 @@ def create_blog_comment(post_id: str, author_user_id: str, payload: CreateBlogCo
         parent_id=row.get("parent_id"),
         reply_count=0,
     )
+    add_author_names(sb, [comment])
     try:
         commenter_name = _get_user_name(sb, author_user_id)
         if post.author_user_id != author_user_id:
@@ -172,7 +174,7 @@ def update_blog_comment(comment_id: str, author_user_id: str, payload: UpdateBlo
     data = {k: v for k, v in payload.model_dump().items() if v is not None}
     if not data:
         # No updates; return current state as BlogComment
-        return BlogComment(
+        return add_author_names(sb, [BlogComment(
             id=comment_id,
             post_id=row0["post_id"],
             author_user_id=row0["author_user_id"],
@@ -181,7 +183,7 @@ def update_blog_comment(comment_id: str, author_user_id: str, payload: UpdateBlo
             updated_at=row0["updated_at"],
             parent_id=row0.get("parent_id"),
             reply_count=0,
-        )
+        )])[0]
     try:
         upd = sb.table("blog_comments").update(data).eq("id", comment_id).execute()
         upd_row = upd.data[0] if isinstance(upd.data, list) and upd.data else None
@@ -189,7 +191,7 @@ def update_blog_comment(comment_id: str, author_user_id: str, payload: UpdateBlo
         upd_row = None
     if not upd_row:
         raise HTTPException(status_code=500, detail="blog_comment_update_failed")
-    return BlogComment(
+    return add_author_names(sb, [BlogComment(
         id=comment_id,
         post_id=upd_row["post_id"],
         author_user_id=upd_row["author_user_id"],
@@ -198,7 +200,7 @@ def update_blog_comment(comment_id: str, author_user_id: str, payload: UpdateBlo
         updated_at=upd_row["updated_at"],
         parent_id=upd_row.get("parent_id"),
         reply_count=0,
-    )
+    )])[0]
 
 
 def delete_blog_comment(comment_id: str, author_user_id: str, is_admin: bool) -> None:
