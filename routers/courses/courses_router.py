@@ -442,8 +442,13 @@ def update_offering_route(offering_id: str, payload: CourseOfferingUpdateRequest
     response_model=list[CourseOfferingDetail],
     dependencies=[Depends(require_min_role("student"))],
 )
-def list_offerings_route(course_id: str, user: UserContext = Depends(get_current_user)):
-    return list_offerings_for_course(course_id)
+def list_offerings_route(
+    course_id: str,
+    mine: bool = Query(False, description="Only the runs the caller is registered in. Students always get this."),
+    user: UserContext = Depends(get_current_user),
+):
+    only_own = mine or user.role == "student"
+    return list_offerings_for_course(course_id, registered_user_id=user.user_id if only_own else None)
 
 
 @router.get(
