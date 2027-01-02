@@ -17,7 +17,7 @@ flowchart LR
   cron[GitHub Actions] -->|X-Cron-Secret| api
 ```
 
-- **The app talks only to the API.** It has no Supabase keys. Every rule is enforced in one place.
+- **The app talks only to the API.** It has no Supabase keys. Every rule is enforced in one place, and the database gives its public roles (`anon`, `authenticated`) no rights on any table (migration `20261224000016`).
 - **The API is one stateless process.** Everything that must survive a restart is in Postgres. A few short-lived things are kept in memory (see [Limits](#known-limits)).
 - **No background worker runs in production.** See [Scheduled jobs](#scheduled-jobs) and [ADR-0005](adr/0005-no-worker-in-production.md).
 
