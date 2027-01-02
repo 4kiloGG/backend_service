@@ -17,7 +17,8 @@ from core.supabase.paging import read_all as _read_all
 from schemas.reports import ReportColumnMeta, ReportDataSourceMeta, ReportDataSourceName
 from schemas.course_curriculum import CourseOfferingDetail, CourseWeekDetail
 from services.attendance_history import _OFFERING_COLUMNS, _WEEK_COLUMNS
-from services.course_curriculum.reader import held_week_numbers
+from services.attendance_start import add_held, counted_weeks, started_by
+from services.course_curriculum.reader import held_weeks
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year, student_year_of_study
 
 DATA_SOURCES: Dict[ReportDataSourceName, ReportDataSourceMeta] = {
@@ -193,7 +194,7 @@ def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     statuses = ["active", "graduated"] if include_graduated else ["active"]
 
     students = _read_all(lambda: sb.table("students").select("*").in_("account_verified", statuses))
-    enrollments = _read_all(lambda: sb.table("course_enrollments").select("id,student_id,run_id"))
+    enrollments = _read_all(lambda: sb.table("course_enrollments").select("id,student_id,run_id,enrolled_at"))
     run_year = {
         str(r["id"]): _as_optional_int(r.get("ec_year"))
         for r in _read_all(lambda: sb.table("course_runs").select("id,ec_year"))
@@ -206,32 +207,33 @@ def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     weeks_by_offering: Dict[str, List[CourseWeekDetail]] = defaultdict(list)
     for row in _read_all(lambda: sb.table("course_weeks").select(_WEEK_COLUMNS)):
         weeks_by_offering[str(row["offering_id"])].append(CourseWeekDetail(**row))
-    held: Dict[str, set] = defaultdict(set)
+    held: Dict[str, Dict[int, datetime]] = defaultdict(dict)
     for offering in offerings:
-        held[str(offering.run_id)] |= held_week_numbers(offering, weeks_by_offering.get(str(offering.id), []), now)
+        add_held(held[str(offering.run_id)], held_weeks(offering, weeks_by_offering.get(str(offering.id), []), now))
 
     records = _read_all(
         lambda: sb.table("attendance").select("id,student_id,run_id,week_number,event_id,duplicate_of,timestamp")
     )
     events = {str(e["id"]): e for e in _read_all(lambda: sb.table("events").select("id,starts_at"))}
-    events_held_by_year: Dict[int, int] = defaultdict(int)
-    for ev in events.values():
+    events_held: Dict[str, datetime] = {}
+    for event_id, ev in events.items():
         starts = _parse_dt(ev.get("starts_at"))
-        if starts is not None and starts <= now:
-            events_held_by_year[ethiopian_year(starts.date())] += 1
-    events_held = events_held_by_year.get(ec_year, 0) if ec_year is not None else sum(events_held_by_year.values())
+        if starts is not None and starts <= now and (ec_year is None or ethiopian_year(starts.date()) == ec_year):
+            events_held[event_id] = starts
 
-    runs_of: Dict[str, set] = defaultdict(set)
+    runs_of: Dict[str, Dict[str, Any]] = defaultdict(dict)  # student -> run -> when they registered
     for enr in enrollments:
         if enr.get("run_id") and str(enr["run_id"]) in run_year:
-            runs_of[str(enr["student_id"])].add(str(enr["run_id"]))
+            runs_of[str(enr["student_id"])][str(enr["run_id"])] = enr.get("enrolled_at")
     present: Dict[Tuple[str, str], set] = defaultdict(set)
     events_attended: Dict[str, int] = defaultdict(int)
+    attended_ids: Dict[str, set] = defaultdict(set)
     for rec in records:
         sid = str(rec.get("student_id"))
         if rec.get("run_id") and rec.get("week_number") is not None:
             present[(sid, str(rec["run_id"]))].add(rec["week_number"])
         elif rec.get("event_id") and not rec.get("duplicate_of"):
+            attended_ids[sid].add(str(rec["event_id"]))
             ev = events.get(str(rec["event_id"])) or {}
             when = _parse_dt(ev.get("starts_at")) or _parse_dt(rec.get("timestamp"))
             if ec_year is None or (ethiopian_year(when.date()) if when else current_ec) == ec_year:
@@ -243,9 +245,13 @@ def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
         b_year = student_batch_year(student, current_ec)
         if batch_filter is not None and b_year != batch_filter:
             continue
-        runs = [rid for rid in runs_of.get(sid, ()) if ec_year is None or run_year[rid] == ec_year]
+        runs = [rid for rid in runs_of[sid] if ec_year is None or run_year[rid] == ec_year]
         attended = sum(len(present.get((sid, rid), ())) for rid in runs)
-        held_count = sum(len(held.get(rid, set()) | present.get((sid, rid), set())) for rid in runs)
+        held_count = sum(len(counted_weeks(held[rid], runs_of[sid][rid]) | present.get((sid, rid), set())) for rid in runs)
+        student_events_held = sum(
+            1 for event_id, starts in events_held.items()
+            if event_id in attended_ids[sid] or started_by(student.get("created_at"), starts)
+        )
         graduated = student.get("account_verified") == "graduated"
         rows.append(
             {
@@ -257,9 +263,9 @@ def _fetch_attendance(sb, filters: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "course_meetings_held": held_count,
                 "course_meetings_attended": attended,
                 "course_attendance_rate_pct": _rate_pct(attended, held_count),
-                "events_held": events_held,
+                "events_held": student_events_held,
                 "events_attended": events_attended.get(sid, 0),
-                "event_attendance_rate_pct": _rate_pct(events_attended.get(sid, 0), events_held),
+                "event_attendance_rate_pct": _rate_pct(events_attended.get(sid, 0), student_events_held),
             }
         )
     # Alphabetical only — never rank students (Q30).

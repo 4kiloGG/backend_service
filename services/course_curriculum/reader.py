@@ -270,12 +270,12 @@ def _meeting_schedule(offering: CourseOfferingDetail) -> tuple[ZoneInfo, int, ti
 _MAX_MEETINGS = 520
 
 
-def held_week_numbers(
+def held_weeks(
     offering: CourseOfferingDetail,
     weeks: List[CourseWeekDetail],
     now: datetime,
-) -> set[int]:
-    """Week numbers this offering has held: meetings whose attendance window has closed.
+) -> dict[int, datetime]:
+    """Weeks this offering has held, and when check-in last closed: meetings whose attendance window has closed.
 
     Each past meeting counts for the week check-in used for it (the latest published week
     released before the window closed, see get_current_session_window), so history and
@@ -286,7 +286,7 @@ def held_week_numbers(
         key=lambda week: _normalize_dt(week.released_at),
     )
     if not released:
-        return set()
+        return {}
 
     tz, meeting_day, meeting_time = _meeting_schedule(offering)
     attendance_delta = timedelta(minutes=offering.attendance_window_minutes or 0)
@@ -294,14 +294,14 @@ def held_week_numbers(
     # The meeting day on or just before the first release; earlier meetings had no week.
     meeting_date = first_release_local.date() - timedelta(days=(first_release_local.weekday() - meeting_day) % 7)
 
-    held: set[int] = set()
+    held: dict[int, datetime] = {}
     for _ in range(_MAX_MEETINGS):
         window_end = (datetime.combine(meeting_date, meeting_time, tzinfo=tz) + attendance_delta).astimezone(timezone.utc)
         if window_end > now:
             break
         current = [week for week in released if _normalize_dt(week.released_at) <= window_end]
         if current:
-            held.add(max(week.week_number for week in current))
+            held[max(week.week_number for week in current)] = window_end
         meeting_date += timedelta(days=7)
     return held
 

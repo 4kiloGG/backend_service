@@ -241,3 +241,71 @@ def test_overview_for_a_past_year_counts_graduates(analytics_db):
     current = _call("u-admin", "/attendance/analytics/overview").json()
 
     assert data["active_student_count"] == current["active_student_count"] + 1
+
+
+# Figures count from the day a student started (Q44) ------------------------------------------
+
+
+@pytest.fixture
+def late_db(analytics_db):
+    """run-2019 held week 1 on 13 December and week 2 on 20 December. Abel registered in between."""
+    t = analytics_db.tables
+    t["course_offerings"].append({
+        "id": "off-1", "course_id": "c-2", "run_id": "run-2019", "label": "Sunday", "cohort": None,
+        "meeting_day": "sunday", "meeting_time": "12:00", "timezone": "Africa/Addis_Ababa",
+        "attendance_window_minutes": 60, "release_offset_minutes": 30,
+        "created_at": "2026-12-01T00:00:00+00:00", "updated_at": "2026-12-01T00:00:00+00:00",
+    })
+    for number, day in ((1, 13), (2, 20)):
+        t["course_weeks"].append({
+            "id": f"w-{number}", "offering_id": "off-1", "week_number": number, "title": f"Week {number}", "notes": None,
+            "is_published": True, "released_at": f"2026-12-{day}T08:30:00+00:00", "created_at": "2026-12-01T00:00:00+00:00",
+        })
+    for row in t["course_enrollments"]:
+        row["enrolled_at"] = "2026-12-15T09:00:00+00:00" if row["student_id"] == "s-abel" else "2025-10-01T09:00:00+00:00"
+    t["attendance"] = [a for a in t["attendance"] if a["id"] not in ("a-4", "ae-3")]
+    for student in t["students"]:
+        student["created_at"] = "2026-11-01T09:00:00+00:00" if student["id"] == "s-abel" else "2025-09-15T09:00:00+00:00"
+    return analytics_db
+
+
+def test_run_analytics_count_each_student_from_registration(late_db):
+    body = _call("u-cm", "/attendance/analytics/runs/run-2019").json()
+
+    assert [(w["present_count"], w["registered_count"], w["attendance_rate_pct"]) for w in body["weeks"]] == [
+        (1, 1, 100.0),
+        (1, 2, 50.0),
+    ]
+    assert [(s["student_name"], s["present_count"], s["held_count"]) for s in body["students"]] == [
+        ("Abel Beta", 0, 1),
+        ("Zoe Alpha", 2, 2),
+    ]
+    assert (body["registered_count"], body["held_weeks"]) == (2, 2)
+    assert body["average_attendance_rate_pct"] == 66.7
+
+
+def test_the_scorecard_counts_classes_and_events_from_the_start(late_db):
+    body = _call("u-abel", "/attendance/scorecard/me", params={"ec_year": 2019}).json()
+
+    assert body["course_attendance"]["sessions_held"] == 1
+    assert body["event_attendance"]["events_held"] == 1  # ev-2019-1 was before the account
+
+
+def test_an_event_attended_before_the_account_still_counts(late_db):
+    late_db.tables["attendance"].append({
+        "id": "ae-9", "student_id": "s-abel", "event_id": "ev-2019-1",
+        "timestamp": "2026-10-01T09:30:00+00:00", "method": "manual",
+    })
+    events = _call("u-abel", "/attendance/scorecard/me", params={"ec_year": 2019}).json()["event_attendance"]
+    assert (events["events_attended"], events["events_held"]) == (1, 2)
+
+
+def test_the_attendance_report_agrees_with_the_scorecard(late_db):
+    from services.reports.data_sources import fetch_report_rows
+
+    _, rows = fetch_report_rows(late_db, "attendance", None, {"ec_year": 2019})
+    figures = {r["full_name"]: (r["course_meetings_held"], r["events_held"]) for r in rows}
+    for user, name in (("u-abel", "Abel Beta"), ("u-zoe", "Zoe Alpha")):
+        card = _call(user, "/attendance/scorecard/me", params={"ec_year": 2019}).json()
+        assert figures[name] == (card["course_attendance"]["sessions_held"], card["event_attendance"]["events_held"])
+    assert figures["Abel Beta"] == (1, 1)

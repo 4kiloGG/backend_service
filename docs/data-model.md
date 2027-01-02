@@ -88,7 +88,7 @@ erDiagram
 | `events`, `event_types` | Events, their QR Live Window and reminder times |
 | `event_reminder_logs` | Which reminders have been sent, so none is sent twice |
 
-There is no row for an absence. It is worked out from the weeks that were held.
+There is no row for an absence. It is worked out from the weeks held since the student registered (`course_enrollments.enrolled_at`, see [ADR-0001](adr/0001-attendance-is-per-course-week.md)).
 
 ## Families
 
