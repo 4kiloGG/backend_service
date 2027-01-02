@@ -55,7 +55,7 @@ Each change to the database is one file in `supabase/migrations/`, named `<14-di
 
 1. Use a time later than the last file's.
 2. Make it safe to run twice: `if not exists`, `create or replace`, drop then add for constraints. Be extra careful when it changes existing values.
-3. Turn on row level security for every new table. A new function needs `set search_path = public` and its `execute` right taken from `public, anon, authenticated`.
+3. Turn on row level security for every new table, and never grant a table to `anon` or `authenticated`: Supabase would serve it to anyone with the public key, past the API's rules. A new function needs `set search_path = public` and its `execute` right taken from `public, anon, authenticated`.
 4. Check it: `npx supabase db reset`, then run your file a second time.
 5. If a function changed, update `tests/fakes/db_functions.py` and add a test in `tests/local_stack/`.
 
