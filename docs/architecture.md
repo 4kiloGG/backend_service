@@ -60,7 +60,7 @@ sequenceDiagram
 
 - **Login, refresh and sign-up** go through `/auth/*` and `/registration/student`, which call Supabase Auth.
 - **Access tokens** are checked inside the API against Supabase's published signing keys (`utils/jwt.py`), so a normal request doesn't wait for Supabase Auth.
-- **Sign-up** needs an Addis Ababa University address (`@aau.edu.et` or a subdomain). The account starts as `pending` until an admin approves it. Accounts an admin adds can use any address and are active at once.
+- **Sign-up** needs the email Addis Ababa University gives a student, such as `name.ugr-1234-16@aau.edu.et`. The account starts as `pending` until an admin approves it. Accounts an admin adds can use any address and are active at once.
 - **Account status is checked on every request**, not only at login ([ADR-0003](adr/0003-account-status-on-every-request.md)).
 - **401 means "sign in again"; 503 means "try later".** The app signs the user out on a 401, so an outage must never answer 401 ([ADR-0006](adr/0006-401-only-when-refused.md)).
 - **Password reset**: `POST /auth/password-reset` emails a code, and `/auth/password-reset/confirm` changes the password. The answer never says whether the account exists. Five wrong codes lock that address for 15 minutes.

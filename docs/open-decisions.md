@@ -12,6 +12,7 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 
 | Date | Topic | Decision |
 | --- | --- | --- |
+| 2027-01-02 | Sign-up email format | Students sign up only with the address AAU gives a student: `name.ugr-1234-16@aau.edu.et`. Other AAU addresses, subdomains and `+` addresses are refused. Admins can create accounts with any email. Replaces the 2026-12-24 rule; existing accounts are not affected. |
 | 2027-01-02 | Attendance of late joiners (Q44) | Attendance counts only from the day the student started: classes from their registration in the run, events from the creation of their account. What they attended earlier still counts as present. The same rule in the history, scorecard, yearly wrap, analytics and reports ([ADR-0001](adr/0001-attendance-is-per-course-week.md)). |
 | 2027-01-02 | Roles and accounts (Q43) | Admins change roles and disable or enable accounts in the app. Each change is logged, nobody changes their own account, and an admin always remains. |
 | 2027-01-01 | iPhone users (Q37) | A separate Telegram mini app, published later. Not started. |

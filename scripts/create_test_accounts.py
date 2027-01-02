@@ -1,18 +1,19 @@
-"""Create the accounts for the people who test the app: one admin, one course manager, one QR moderator,
-and students in two batches. Every account gets its own random password.
+"""Create the accounts for the people who test the app, through the running backend: one admin, one course
+manager, one QR moderator, and students in two batches. Every account gets its own random password.
 
-    export SUPABASE_URL=...  SUPABASE_SERVICE_ROLE_KEY=...
     python scripts/create_test_accounts.py --email team.mailbox@gmail.com
 
-The accounts are team.mailbox+gg-admin@gmail.com, team.mailbox+gg-student1@gmail.com and so on. Gmail delivers
-all of them to team.mailbox@gmail.com, so password reset codes arrive there. Use a mailbox the team owns.
+It asks for the email and password of someone who is already an admin and uses the same routes as the app,
+so it needs no Supabase keys. The accounts are team.mailbox+gg-manager@gmail.com and so on. Google delivers
+them all to team.mailbox@gmail.com, so password reset codes arrive there. Use --admin-email to make a real
+person the admin instead of a test account.
 
-The passwords are saved to ~/gibi-test-accounts.csv, readable only by you. Give each tester their own line,
-privately. Running the script again keeps the passwords and puts roles, batches and status back;
---reset-passwords gives every account a new one.
+Passwords are saved to ~/gibi-test-accounts.csv, readable only by you. Give each tester their own line,
+privately. Running the script again adds what is missing and puts roles back; it never changes a password.
 """
 import argparse
 import csv
+import getpass
 import os
 import secrets
 import sys
@@ -20,108 +21,145 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
 
+import httpx
+
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
-from supabase import create_client  # noqa: E402
-
 from utils.ethiopian_calendar import ethiopian_year  # noqa: E402
 
+LIVE_API = "https://backend-service-0duc.onrender.com"
 LOCAL_HOSTS = {"127.0.0.1", "localhost"}
-KEPT = "(unchanged)"
+ROLE_ROUTE = "/admin/students/{student_id}/role"
+COLUMNS = ["api", "role", "batch_year", "email", "password"]
 
 
-def plan_accounts(mailbox: str, students: int, today: date) -> list[dict]:
+class Stop(Exception):
+    """Something the person running the script has to sort out first."""
+
+
+def plan_accounts(mailbox: str, students: int, today: date, admin_email: str = "", admin_name: str = "") -> list[dict]:
     """Staff first, then students split between this year's batch and the one before."""
     name, _, domain = mailbox.strip().lower().partition("@")
     if not name or "." not in domain or "+" in name:
-        raise ValueError("--email must be a plain address such as team.mailbox@gmail.com")
+        raise Stop("--email must be a plain address such as team.mailbox@gmail.com")
     newest = ethiopian_year(today)
     people = [("admin", "admin", newest - 2), ("course_manager", "manager", newest - 2), ("qr-moderator", "moderator", newest - 2)]
     people += [("student", f"student{n}", newest - (n - 1) % 2) for n in range(1, students + 1)]
-    return [
+    accounts = [
         {"role": role, "email": f"{name}+gg-{tag}@{domain}", "first_name": "Test", "last_name": tag.capitalize(), "batch_year": batch}
         for role, tag, batch in people
     ]
-
-
-def find_users(sb, emails: set[str]) -> dict[str, str]:
-    """Auth has no search by email, so read every page."""
-    found, page = {}, 1
-    while users := sb.auth.admin.list_users(page=page, per_page=200):
-        found.update({u.email: u.id for u in users if u.email in emails})
-        page += 1
-    return found
-
-
-def create_accounts(sb, accounts: list[dict], reset_passwords: bool = False) -> list[dict]:
-    existing = find_users(sb, {a["email"] for a in accounts})
-    for account in accounts:
-        user_id = existing.get(account["email"])
-        account["password"] = secrets.token_urlsafe(12)
-        if user_id is None:
-            user_id = sb.auth.admin.create_user(
-                {"email": account["email"], "password": account["password"], "email_confirm": True}
-            ).user.id
-        elif reset_passwords:
-            sb.auth.admin.update_user_by_id(user_id, {"password": account["password"]})
-        else:
-            account["password"] = KEPT
-        # The database gives an active student with a batch their member ID.
-        sb.table("students").upsert(
-            {
-                "user_id": user_id,
-                "account_verified": "active",
-                "phone": "+251900000000",
-                "department": "Test",
-                **{k: account[k] for k in ("email", "role", "first_name", "last_name", "batch_year")},
-            },
-            on_conflict="user_id",
-        ).execute()
+    if admin_email:
+        first, _, last = admin_name.strip().partition(" ")
+        if not first or not last.strip():
+            raise Stop("--admin-email also needs --admin-name with a first and last name")
+        accounts[0].update(email=admin_email.strip().lower(), first_name=first, last_name=last.strip())
     return accounts
 
 
-def save(accounts: list[dict], path: Path) -> None:
+def ask(api, method: str, path: str, **kwargs) -> dict:
+    response = api.request(method, path, **kwargs)
+    if response.status_code >= 400:
+        raise Stop(f"{method} {path} answered {response.status_code}: {response.text[:300]}")
+    return response.json()
+
+
+def sign_in(api, email: str, password: str) -> None:
+    session = ask(api, "POST", "/auth/login", json={"email": email, "password": password})
+    if session["role"] != "admin":
+        raise Stop(f"{email} is not an admin")
+    api.headers["Authorization"] = f"Bearer {session['access_token']}"
+
+
+def find_account(api, account: dict) -> dict | None:
+    """The student list doesn't show emails, so look at everyone with the same name."""
+    name = f"{account['first_name']} {account['last_name']}"
+    for person in ask(api, "GET", "/students/", params={"search": name, "limit": 1000})["items"]:
+        found = ask(api, "GET", f"/admin/students/{person['id']}/account")
+        if (found["email"] or "").lower() == account["email"]:
+            return found
+    return None
+
+
+def ensure_account(api, account: dict) -> bool:
+    """Create the account if it's missing and give it its role. True when it was created."""
+    found = find_account(api, account)
+    if found is None:
+        account["password"] = secrets.token_urlsafe(12)
+        fields = ("email", "password", "first_name", "last_name", "batch_year")
+        body = {"phone": "+251900000000", "department": "Test", **{k: account[k] for k in fields}}
+        student_id, role = ask(api, "POST", "/admin/students", json=body)["student_id"], "student"
+    else:
+        student_id, role = found["student_id"], found["role"]
+        if found["account_status"] == "pending":
+            raise Stop(f"{account['email']} waits for approval: approve it in the app, then run this again")
+        if found["account_status"] == "disabled":
+            ask(api, "POST", f"/admin/students/{student_id}/enable", json={"reason": "Test account"})
+    account["student_id"] = student_id
+    account["needs_role"] = role != account["role"]
+    return found is None
+
+
+def give_role(api, account: dict) -> None:
+    if account["needs_role"]:
+        ask(api, "PATCH", f"/admin/students/{account['student_id']}/role", json={"role": account["role"], "reason": "Test account"})
+
+
+def save(api_url: str, account: dict, path: Path) -> None:
+    """Add one account to the file, keeping the others. Called after each account, so no password is lost."""
+    rows = []
+    if path.exists():
+        with open(path, newline="") as f:
+            rows = [r for r in csv.DictReader(f) if (r.get("api"), r.get("email")) != (api_url, account["email"])]
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)  # the mode above is ignored when the file already exists
     with open(fd, "w", newline="") as f:
-        writer = csv.DictWriter(f, ["role", "batch_year", "email", "password"], extrasaction="ignore")
+        writer = csv.DictWriter(f, COLUMNS, extrasaction="ignore")
         writer.writeheader()
-        writer.writerows(accounts)
+        writer.writerows([*rows, {"api": api_url, **account}])
+
+
+def create_accounts(api, api_url: str, accounts: list[dict], out: Path) -> None:
+    for account in accounts:
+        created = ensure_account(api, account)
+        if created:
+            save(api_url, account, out)
+        give_role(api, account)
+        print(f"{'created' if created else 'already there':14} {account['role']:15} batch {account['batch_year']}  {account['email']}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--email", required=True, help="a mailbox the team owns that supports + addresses, such as Gmail")
+    parser.add_argument("--email", required=True, help="a Google mailbox you can read; the test accounts are + addresses of it")
+    parser.add_argument("--admin-email", default="", help="make this person the admin instead of a test account")
+    parser.add_argument("--admin-name", default="", help="their first and last name")
     parser.add_argument("--students", type=int, default=6, help="how many student accounts (default 6)")
-    parser.add_argument("--reset-passwords", action="store_true", help="give accounts that already exist a new password")
+    parser.add_argument("--api", default=LIVE_API, help=f"the backend to use (default {LIVE_API})")
     parser.add_argument("--out", type=Path, default=Path.home() / "gibi-test-accounts.csv")
     args = parser.parse_args()
 
     out = args.out.expanduser().resolve()
-    if out.is_relative_to(REPO):
-        sys.exit("refusing: the password file must be outside the repository")
+    url = args.api.rstrip("/")
+    where = urlparse(url)
     try:
-        accounts = plan_accounts(args.email, args.students, date.today())
-    except ValueError as error:
-        sys.exit(str(error))
-
-    url = os.environ["SUPABASE_URL"]
-    host = urlparse(url).hostname or ""
-    if host not in LOCAL_HOSTS:
-        print(f"This creates {len(accounts)} accounts, one of them an admin, on the hosted project {host}.")
-        if input("Type the project name (the part before the first dot) to go on: ").strip() != host.split(".")[0]:
-            sys.exit("stopped: nothing was created")
-
-    create_accounts(create_client(url, os.environ["SUPABASE_SERVICE_ROLE_KEY"]), accounts, args.reset_passwords)
-    # A second run without new passwords must not wipe the ones saved earlier.
-    if any(a["password"] != KEPT for a in accounts):
-        if out.exists():
-            out.replace(out.with_name(out.name + ".old"))
-        save(accounts, out)
-        print(f"Passwords saved to {out}")
-    for account in accounts:
-        print(f"{account['role']:15} batch {account['batch_year']}  {account['email']}")
+        if out.is_relative_to(REPO):
+            raise Stop("the password file must be outside the repository")
+        if where.scheme != "https" and where.hostname not in LOCAL_HOSTS:
+            raise Stop("--api must start with https://")
+        accounts = plan_accounts(args.email, args.students, date.today(), args.admin_email, args.admin_name)
+        with httpx.Client(base_url=url, timeout=90) as api:  # a sleeping Render server needs up to a minute
+            if ROLE_ROUTE not in ask(api, "GET", "/openapi.json")["paths"]:
+                raise Stop(f"{url} doesn't have the new release yet")
+            print(f"{url}\nThese accounts will be created if they are missing:")
+            for account in accounts:
+                print(f"  {account['role']:15} {account['email']}")
+            print("\nSign in as someone who is already an admin.")
+            sign_in(api, input("Email: ").strip(), getpass.getpass("Password (not shown): "))
+            create_accounts(api, url, accounts, out)
+    except (Stop, httpx.HTTPError) as error:
+        sys.exit(f"stopped: {error}")
+    print(f"Passwords of new accounts are in {out}")
 
 
 if __name__ == "__main__":

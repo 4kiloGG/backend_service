@@ -2,14 +2,17 @@ import logging
 import os
 from typing import Any
 
+from supabase_auth.errors import AuthApiError
+
 from core import clock
 from core.supabase.client import get_auth_client, get_supabase_client
 from schemas.registration.account import AccountStatus
 from schemas.registration.student import (
+    STUDENT_EMAIL_ERROR,
     AdminStudentCreateRequest,
     StudentProfileFields,
     StudentRegistrationRequest,
-    is_aau_email,
+    is_student_email,
 )
 from services.batch import validate_self_selected_batch
 from services.member_id import ensure_member_id
@@ -84,11 +87,16 @@ class RegistrationService:
             raise
 
     def admin_create_student(self, data: AdminStudentCreateRequest) -> dict:
-        """An admin adds a student with any email; no AAU check, active immediately."""
+        """An admin adds a student with any email; no check of the address, active immediately."""
         profile = self._profile_from(data)  # validates before any account is created
-        resp = self.supabase.auth.admin.create_user(
-            {"email": data.email, "password": data.password, "email_confirm": True}
-        )
+        try:
+            resp = self.supabase.auth.admin.create_user(
+                {"email": data.email, "password": data.password, "email_confirm": True}
+            )
+        except AuthApiError as exc:
+            if exc.code == "email_exists":
+                raise ValueError("An account with this email already exists.") from exc
+            raise
         user_id = _get(_get(resp, "user"), "id")
         if not user_id:
             raise ValueError("Failed to create user in Supabase Auth.")
@@ -101,8 +109,8 @@ class RegistrationService:
         return {"id": user_id, "student_id": student_id, "status": AccountStatus.ACTIVE}
 
     def register_student(self, student_data: StudentRegistrationRequest):
-        if not is_aau_email(student_data.email):
-            raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
+        if not is_student_email(student_data.email):
+            raise ValueError(STUDENT_EMAIL_ERROR)
         profile = self._profile_from(student_data, self_selected=True)  # validates before any account is created
         resp = get_auth_client().auth.sign_up(
             {"email": student_data.email, "password": student_data.password}
