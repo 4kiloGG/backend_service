@@ -22,9 +22,9 @@ There is no role above admin, by decision. A person has one role. Roles don't in
 | Action | Student | QR moderator | Course manager | Admin |
 | --- | --- | --- | --- | --- |
 | See the course list and course details | — | ✅ | ✅ | ✅ |
-| See open runs and register in one | ✅ | — | ✅ | ✅ |
-| See My Courses | ✅ | — | — | ✅ |
-| Open weeks, recordings, resources and quizzes | If registered | — | ✅ | ✅ |
+| See open runs and register in one | ✅ | ✅ | ✅ | ✅ |
+| See My Courses | ✅ | ✅ | ✅ | ✅ |
+| Open weeks, recordings, resources and quizzes | If registered | If registered | ✅ | ✅ |
 | Create or edit a course | — | — | — | ✅ |
 | Create runs; open, close, extend or complete them | — | — | ✅ | ✅ |
 | Show a run's registration QR, invite students | — | — | ✅ | ✅ |
@@ -38,7 +38,7 @@ There is no role above admin, by decision. A person has one role. Roles don't in
 
 | Action | Student | QR moderator | Course manager | Admin |
 | --- | --- | --- | --- | --- |
-| Check in by scanning | ✅ | ✅ | — | ✅ |
+| Check in by scanning | ✅ | ✅ | ✅ | ✅ |
 | See own history and scorecard | ✅ | ✅ | ✅ | ✅ |
 | Show a class QR | — | ✅ | ✅ | ✅ |
 | Mark or undo a class by hand | — | ✅ | ✅ | ✅ |
@@ -64,8 +64,8 @@ There is no role above admin, by decision. A person has one role. Roles don't in
 | Edit own profile, link Telegram, notification settings | ✅ | ✅ | ✅ | ✅ |
 | Ask to repeat a year; ask to change family | ✅ | ✅ | ✅ | ✅ |
 | See families and their members | ✅ | ✅ | ✅ | ✅ |
-| See "my family"; ask to leave it | ✅ | — | — | ✅ |
-| Answer a leave request | As father or mother | — | — | ✅ |
+| See "my family"; ask to leave it | ✅ | ✅ | ✅ | ✅ |
+| Answer a leave request | As father or mother | As father or mother | As father or mother | ✅ |
 | Approve or refuse accounts, add students, correct a Batch | — | — | — | ✅ |
 | Decide requests; shuffle and assign families | — | — | — | ✅ |
 | Graduate or reinstate students | — | — | — | ✅ |
@@ -114,6 +114,7 @@ A change made in the app works at once. A change made in the database can take u
 | --- | --- |
 | Any active account | `Depends(get_current_user)` |
 | Certain roles | `Depends(require_role("admin", "course_manager"))` |
+| Something a student does for themselves | `Depends(require_min_role("student"))`, never `require_role("student", ...)`: staff are students too |
 | Open to everyone, but aware of who is signed in | `Depends(get_optional_user)` |
 
 When you add or change a rule:

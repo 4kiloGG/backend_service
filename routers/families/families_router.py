@@ -60,7 +60,7 @@ from services.families.leave import (
     cancel_leave_request,
     leader_decide_leave_request,
 )
-from security.authz import require_role, get_current_user, UserContext
+from security.authz import require_role, get_current_user, UserContext, require_min_role
 from core.supabase.client import get_supabase_client
 
 
@@ -75,7 +75,7 @@ def families_list_route(
 ):
     return list_families(apostle_id=apostle_id, search=search)
 
-@router.get("/me", dependencies=[Depends(require_role("student", "admin"))])
+@router.get("/me", dependencies=[Depends(require_min_role("student"))])
 def my_family_route(user: UserContext = Depends(get_current_user)):
     from services.families import get_family_for_user
     return get_family_for_user(user.user_id)
@@ -107,11 +107,11 @@ def list_apostles_route():
     return {"items": resp.data or []}
 
 # --- Leave request endpoints ---
-@router.post("/leave_requests", response_model=CreateLeaveRequestResponse, dependencies=[Depends(require_role("student","admin"))])
+@router.post("/leave_requests", response_model=CreateLeaveRequestResponse, dependencies=[Depends(require_min_role("student"))])
 def create_leave_request_route(payload: CreateLeaveRequestRequest, user: UserContext = Depends(get_current_user)):
     return create_leave_request(user.user_id, payload.description)
 
-@router.get("/leave_requests", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_role("student","admin"))])
+@router.get("/leave_requests", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_min_role("student"))])
 def list_leave_requests_route(user: UserContext = Depends(get_current_user)):
     # Admin sees all, student sees own
     is_admin = user.role == "admin"
@@ -121,11 +121,11 @@ def list_leave_requests_route(user: UserContext = Depends(get_current_user)):
 def admin_decide_leave_request_route(request_id: str, payload: AdminDecideLeaveRequestRequest):
     return admin_decide_leave_request(request_id, payload)
 
-@router.post("/leave_requests/{request_id}/cancel", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_role("student","admin"))])
+@router.post("/leave_requests/{request_id}/cancel", response_model=LeaveRequestsListResponse, dependencies=[Depends(require_min_role("student"))])
 def cancel_leave_request_route(request_id: str, user: UserContext = Depends(get_current_user)):
     return cancel_leave_request(user.user_id, request_id)
 
-@router.post("/leave_requests/{request_id}/leader_decide", response_model=LeaderApproveLeaveRequestResponse, dependencies=[Depends(require_role("student","admin"))])
+@router.post("/leave_requests/{request_id}/leader_decide", response_model=LeaderApproveLeaveRequestResponse, dependencies=[Depends(require_min_role("student"))])
 def leader_decide_leave_request_route(request_id: str, payload: LeaderApproveLeaveRequestRequest, user: UserContext = Depends(get_current_user)):
     # Use leader path to set father_approved/mother_approved based on leader role
     return leader_decide_leave_request(user.user_id, request_id, payload)
