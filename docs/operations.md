@@ -26,6 +26,7 @@ Set these in `.env` locally and under Environment in Render. They are defined in
 | `SUPABASE_SERVICE_ROLE_KEY` | Always | Full database access. **Secret**: only ever on the server |
 | `ENV` | Live | `production` on the live server. Turns on the strict checks and hides `/metrics` |
 | `ATTENDANCE_QR_SECRET` | Live | Signs attendance QR codes. The server won't start in production without it |
+| `APP_LATEST_VERSION`, `APP_DOWNLOAD_URL` | Optional | The newest shared APK, like `1.1.0`, and the `https://` link to its Telegram post. Older apps then show an update notice. Change both after sharing a new APK |
 | `CRON_SECRET` | Live | Lets GitHub Actions run the scheduled jobs. Must equal the repository secret |
 | `SENDER_EMAIL`, `SENDER_PASSWORD` | For email | The mailbox notifications are sent from |
 | `SMTP_SERVER`, `SMTP_PORT`, `SMTP_USE_SSL`, `SMTP_TIMEOUT` | Optional | Default to Gmail on port 587. For port 465 set `SMTP_USE_SSL=true` |
@@ -55,9 +56,10 @@ Each change to the database is one file in `supabase/migrations/`, named `<14-di
 
 1. Use a time later than the last file's.
 2. Make it safe to run twice: `if not exists`, `create or replace`, drop then add for constraints. Be extra careful when it changes existing values.
-3. Turn on row level security for every new table. A new function needs `set search_path = public` and its `execute` right taken from `public, anon, authenticated`.
+3. Turn on row level security for every new table, and never grant a table to `anon` or `authenticated`: Supabase would serve it to anyone with the public key, past the API's rules. A new function needs `set search_path = public` and its `execute` right taken from `public, anon, authenticated`.
 4. Check it: `npx supabase db reset`, then run your file a second time.
 5. If a function changed, update `tests/fakes/db_functions.py` and add a test in `tests/local_stack/`.
+6. **Production differs from a local database**: there `students.role` and `students.account_verified` are enums, here they are text. In SQL functions read them with `::text` and write them through a variable declared `students.role%type`. `tests/local_stack/check_enum_columns.sh` runs `change_account` on enum columns and rolls back.
 
 **To apply them to the hosted database**, someone with access either runs `supabase db push` or pastes the new files into the SQL Editor, in name order. The pull request must say whether the migration goes before, after or together with the code.
 
@@ -102,21 +104,21 @@ They are GitHub Actions workflows ([what they do](architecture.md#scheduled-jobs
 
 ### Test accounts
 
-For people who try the app before students do. The script makes one admin, one course manager, one QR moderator and six students in two Batches, each with its own random password.
+For people who try the app before students do. The script makes one admin, one course manager, one QR moderator and six students in two Batches, each with its own random password. It works through the live backend as an admin, so it needs no Supabase keys.
 
 ```bash
-pip install -r requirements.txt
-export SUPABASE_URL=...                  # the project the app uses
-export SUPABASE_SERVICE_ROLE_KEY=...     # never commit or share it
+pip install httpx
 python scripts/create_test_accounts.py --email team.mailbox@gmail.com
 ```
 
-- Use a Gmail address the team owns. The accounts are `team.mailbox+gg-student1@gmail.com` and so on, and all their email arrives in that one mailbox, so password reset can be tested.
-- On a hosted project the script asks you to type the project's name first.
+- It asks for the email and password of someone who is **already an admin**.
+- Use a mailbox on Google that you can read; AAU student addresses are. The accounts are `team.mailbox+gg-student1@gmail.com` and so on, and all their email arrives in that one mailbox, so password reset can be tested.
+- To make a real person the admin instead of a test account, add `--admin-email person@example.com --admin-name "First Last"`.
 - Passwords are saved to `~/gibi-test-accounts.csv`, readable only by you. Send each tester their own line in a private message, never in the group.
-- Run it again to put roles, Batches and status back. Add `--reset-passwords` for new passwords.
-- **The admin test account is a real admin.** It can see and change every student's data. Give it only to someone you would trust with that.
+- Run it again to add missing accounts and put roles back. It never changes a password; use "Forgot password" in the app for that.
+- **The admin account is a real admin.** It can see and change every student's data. Give it only to someone you would trust with that.
 - After testing, [disable the accounts](#change-a-role-or-disable-an-account). Until then they count in the figures and reports as people named "Test".
+- For a local backend, add `--api http://localhost:8000`.
 
 For local work, `scripts/seed_demo_users.py` makes four accounts with a fixed password. That password is public, so the script refuses any database that isn't on your computer.
 
@@ -126,14 +128,13 @@ In the app, an admin opens Pending User Approvals. Check that the person is a re
 
 ### Change a role or disable an account
 
-There is no screen for this yet, so someone with database access uses the Supabase SQL Editor. The change can take up to 5 minutes to work. The roles are `student`, `qr-moderator`, `course_manager` and `admin`.
+In the app, an admin opens Admin Dashboard → Students, chooses the person, and changes the role or disables the account there. To find staff, filter the list by role. Each change is logged, and [some are refused](roles-and-permissions.md#changing-a-role-or-an-account).
+
+Use the Supabase SQL Editor only for what the app can't do. These changes skip the log and can take up to 5 minutes to work.
 
 ```sql
--- give a role (this is also how the first admin is made, after signing up in the app)
-update public.students set role = 'course_manager', account_verified = 'active' where email = 'person@aau.edu.et';
-
--- disable an account; 'active' switches it on again
-update public.students set account_verified = 'disabled' where email = 'person@aau.edu.et';
+-- make the first admin, after they sign up in the app
+update public.students set role = 'admin', account_verified = 'active' where email = 'name.ugr-1234-16@aau.edu.et';
 
 -- disable every test account
 update public.students set account_verified = 'disabled' where email like 'team.mailbox+gg-%@gmail.com';

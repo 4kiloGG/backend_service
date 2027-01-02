@@ -18,6 +18,7 @@ class ForumPost(BaseModel):
     images: List[ImageItem] = Field(default_factory=list)
     tags: List[str] = Field(default_factory=list)
     author_user_id: str
+    author_name: Optional[str] = None
     locked: bool = False
     comment_count: int = Field(0, description="Visible comments on the post, kept by the database")
     created_at: datetime
@@ -85,6 +86,7 @@ class ForumComment(BaseModel):
     depth: int
     body_markdown: str
     author_user_id: str
+    author_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     reply_count: int = 0

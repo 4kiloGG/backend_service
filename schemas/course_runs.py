@@ -111,7 +111,7 @@ class OpenRunListResponse(BaseModel):
 
 class CourseRunDispatchRequest(BaseModel):
     mode: DispatchMode
-    student_ids: Optional[List[str]] = None
+    student_ids: Optional[List[str]] = Field(None, description="For request_students: member IDs (GG-...) or database ids")
     channels: List[DispatchChannel] = Field(default_factory=lambda: ["in_app", "push", "email", "telegram"])
     note: Optional[str] = Field(None, max_length=500)
 

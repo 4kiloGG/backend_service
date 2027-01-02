@@ -221,5 +221,10 @@ def leader_decide_leave_request(user_id: str, request_id: str, payload: LeaderAp
         raise HTTPException(status_code=403, detail="not your family")
     role = leader["role"]
     answer = {f"{role}_approved": bool(payload.approve), f"{role}_answered_at": clock.now().isoformat()}
-    upd = sb.table("family_leave_requests").update(answer).eq("id", request_id).execute().data[0]
-    return LeaderApproveLeaveRequestResponse(request=LeaveRequest(**upd))
+    answered = (
+        sb.table("family_leave_requests").update(answer)
+        .eq("id", request_id).is_("resolved_at", None).is_("cancelled_at", None).execute().data
+    )
+    if not answered:  # closed after the read above
+        raise HTTPException(status_code=400, detail="request already closed")
+    return LeaderApproveLeaveRequestResponse(request=LeaveRequest(**answered[0]))

@@ -8,6 +8,7 @@ from schemas.forum import (
     ForumComment, ForumCommentCreate, ForumCommentUpdate,
     ForumPostListResponse, ForumCommentListResponse, ImageItem
 )
+from services.authors import add_author_names
 from services.media import build_media_url
 from services.notifications.orchestrator import notification_orchestrator
 from utils.cursor import encode_cursor, decode_cursor, apply_cursor
@@ -58,7 +59,7 @@ def list_forum_posts(limit: int = 20, cursor: Optional[str] = None, category: Op
     if len(rows) > limit:
         last = rows[limit - 1]
         next_cursor = encode_cursor(last["created_at"], last["id"])
-    return ForumPostListResponse(items=items, next_cursor=next_cursor)
+    return ForumPostListResponse(items=add_author_names(sb, items), next_cursor=next_cursor)
 
 
 def get_forum_post(post_id: str) -> ForumPost:
@@ -71,7 +72,7 @@ def get_forum_post(post_id: str) -> ForumPost:
     row = rows[0]
     if row.get("images") is None:
         row["images"] = []
-    return ForumPost(**row)
+    return add_author_names(sb, [ForumPost(**row)])[0]
 
 def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPost:
     sb = get_supabase_client()
@@ -101,7 +102,7 @@ def create_forum_post(payload: ForumPostCreate, author_user_id: str) -> ForumPos
         raise HTTPException(status_code=500, detail="forum_post_create_failed")
     if row.get("images") is None:
         row["images"] = []
-    return ForumPost(**row)
+    return add_author_names(sb, [ForumPost(**row)])[0]
 
 def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: str, is_admin: bool) -> ForumPost:
     sb = get_supabase_client()
@@ -152,7 +153,7 @@ def update_forum_post(post_id: str, payload: ForumPostUpdate, author_user_id: st
     row = rows[0]
     if row.get("images") is None:
         row["images"] = []
-    return ForumPost(**row)
+    return add_author_names(sb, [ForumPost(**row)])[0]
 
 def delete_forum_post(post_id: str, author_user_id: str, is_admin: bool) -> None:
     sb = get_supabase_client()
@@ -221,7 +222,7 @@ def list_forum_comments(post_id: str, limit: int = 50, cursor: Optional[str] = N
             reply_count=reply_counts.get(r["id"], 0),
         ))
     comments = sorted(comments, key=lambda c: c.created_at)
-    return ForumCommentListResponse(comments=comments, next_cursor=next_cursor, has_more=has_more)
+    return ForumCommentListResponse(comments=add_author_names(sb, comments), next_cursor=next_cursor, has_more=has_more)
 
 def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> ForumComment:
     sb = get_supabase_client()
@@ -272,7 +273,7 @@ def create_forum_comment(payload: ForumCommentCreate, author_user_id: str) -> Fo
     row = resp.data[0] if isinstance(resp.data, list) and resp.data else None
     if not row:
         raise HTTPException(status_code=500, detail="forum_comment_create_failed")
-    comment = ForumComment(**row)
+    comment = add_author_names(sb, [ForumComment(**row)])[0]
 
     try:
         commenter_name = _get_user_name(sb, author_user_id)
@@ -326,7 +327,7 @@ def update_forum_comment(comment_id: str, payload: ForumCommentUpdate, author_us
     rows = resp.data if isinstance(resp.data, list) else ([resp.data] if resp.data else [])
     if not rows:
         raise HTTPException(status_code=500, detail="forum_comment_update_failed")
-    return ForumComment(**rows[0])
+    return add_author_names(sb, [ForumComment(**rows[0])])[0]
 
 def delete_forum_comment(comment_id: str, author_user_id: str, is_admin: bool) -> None:
     sb = get_supabase_client()

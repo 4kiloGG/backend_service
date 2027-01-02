@@ -31,6 +31,8 @@ def course_db(fake_db, clock, monkeypatch):
                 {"id": "s-admin", "user_id": "u-admin", "role": "admin", "account_verified": "active"},
                 {"id": "s-mgr", "user_id": "u-mgr", "role": "course_manager", "account_verified": "active"},
                 {"id": "s-enr", "user_id": "u-enr", "role": "student", "account_verified": "active", "batch_year": 2017, "first_name": "Abebe", "last_name": "Kebede"},
+                {"id": "s-mod-enr", "user_id": "u-mod-enr", "role": "qr-moderator", "account_verified": "active", "batch_year": 2017},
+                {"id": "s-mod", "user_id": "u-mod", "role": "qr-moderator", "account_verified": "active", "batch_year": 2017},
                 {"id": "s-unenr", "user_id": "u-unenr", "role": "student", "account_verified": "active", "batch_year": 2017},
                 {"id": "s-grad-enr", "user_id": "u-grad-enr", "role": "student", "account_verified": "graduated", "batch_year": 2014},
                 {"id": "s-grad-unenr", "user_id": "u-grad-unenr", "role": "student", "account_verified": "graduated", "batch_year": 2014},
@@ -40,6 +42,7 @@ def course_db(fake_db, clock, monkeypatch):
             ],
             "course_enrollments": [
                 {"id": "en-1", "course_id": "c-1", "run_id": "r-1", "student_id": "s-enr"},
+                {"id": "en-3", "course_id": "c-1", "run_id": "r-1", "student_id": "s-mod-enr"},
                 {"id": "en-2", "course_id": "c-1", "run_id": "r-1", "student_id": "s-grad-enr"},
             ],
             "course_recordings": [
@@ -171,7 +174,7 @@ READ_PATHS = [
 ]
 
 
-@pytest.mark.parametrize("user_id", ["u-enr", "u-admin", "u-mgr"])
+@pytest.mark.parametrize("user_id", ["u-enr", "u-mod-enr", "u-admin", "u-mgr"])
 def test_enrolled_student_and_staff_can_read_all_course_content(course_db, user_id):
     for path in READ_PATHS:
         resp = _req("GET", path, user_id)
@@ -196,9 +199,10 @@ def test_enrolled_student_can_post_comment_and_react(course_db):
     assert react.status_code == 200, react.text
 
 
+@pytest.mark.parametrize("user_id", ["u-unenr", "u-mod"])
 @pytest.mark.parametrize("path", READ_PATHS)
-def test_unenrolled_active_student_gets_403_not_registered(course_db, path):
-    resp = _req("GET", path, "u-unenr")
+def test_unenrolled_student_or_moderator_gets_403_not_registered(course_db, path, user_id):
+    resp = _req("GET", path, user_id)
     assert resp.status_code == 403, f"GET {path}: {resp.status_code} {resp.text}"
     assert resp.json()["error"]["message"] == "not_registered"
 

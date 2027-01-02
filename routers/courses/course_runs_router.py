@@ -17,7 +17,7 @@ from schemas.course_runs import (
     RespondRegistrationRequestPayload,
     RespondRegistrationRequestResponse,
 )
-from security.authz import UserContext, get_current_user, require_role
+from security.authz import UserContext, get_current_user, require_role, require_min_role
 from services import course_registration_requests as reg_requests_service
 from services import course_runs as service
 
@@ -50,7 +50,7 @@ def list_runs(course_id: str):
 @router.get(
     "/course-runs/open",
     response_model=OpenRunListResponse,
-    dependencies=[Depends(require_role("student", *STAFF))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def list_open_runs(user: UserContext = Depends(get_current_user)):
     """Runs open for registration, with whether the current student can register and already has."""
@@ -81,7 +81,7 @@ def registration_qr(run_id: str):
     "/course-runs/registrations",
     response_model=RegistrationResponse,
     status_code=201,
-    dependencies=[Depends(require_role("student", *STAFF))],
+    dependencies=[Depends(require_min_role("student"))],
 )
 def register(payload: RegistrationRequest, response: Response, user: UserContext = Depends(get_current_user)):
     """Register the current student by run id or scanned registration QR. 200 if already registered."""

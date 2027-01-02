@@ -7,7 +7,11 @@ import pytest
 import routers.admin.router as admin_router
 import services.admin.admin_approve as admin_approve_module
 
-STUDENTS = [{"id": "s-1", "user_id": "u-pending", "role": "student", "account_verified": "pending", "email": "p@example.com", "first_name": "P"}]
+STUDENTS = [{"id": "s-1", "user_id": "u-pending", "role": "student", "account_verified": "pending", "email": "p@example.com", "first_name": "P"},
+            {"id": "s-2", "user_id": "u-admin-2", "role": "admin", "account_verified": "active", "email": "a@example.com", "first_name": "A"},
+            {"id": "s-3", "user_id": "u-off", "role": "student", "account_verified": "disabled", "email": "d@example.com", "first_name": "D"},
+            {"id": "s-4", "user_id": "u-grad", "role": "student", "account_verified": "graduated", "email": "g@example.com", "first_name": "G"},
+            {"id": "s-5", "user_id": "u-refused", "role": "student", "account_verified": "rejected", "email": "r@example.com", "first_name": "R"}]
 
 
 @pytest.fixture
@@ -26,7 +30,7 @@ def admin(fake_db, monkeypatch, login):
 
     monkeypatch.setattr(admin_approve_module.expo_push_service, "send_push_notification", no_push)
     client = login("admin")
-    client.told = told
+    client.told, client.db = told, db
     return client
 
 
@@ -40,6 +44,21 @@ def test_unknown_user_is_404_and_nobody_is_told(admin, action):
 
 def test_known_user_is_still_approved(admin):
     assert admin.post("/admin/users/u-pending/approve").status_code == 200
+
+
+@pytest.mark.parametrize("user, action", [
+    ("u-admin-2", "reject"), ("u-off", "reject"), ("u-grad", "reject"), ("u-off", "approve"), ("u-grad", "approve"),
+])
+def test_approval_is_only_for_accounts_waiting_for_it(admin, user, action):
+    """Disabling and enabling are logged and protect the last admin, so approval must not be a way around them."""
+    before = [dict(s) for s in admin.db.tables["students"]]
+    resp = admin.post(f"/admin/users/{user}/{action}")
+    assert (resp.status_code, resp.json()["error"]["message"]) == (409, "account_already_decided")
+    assert admin.db.tables["students"] == before and admin.told == []
+
+
+def test_a_refused_person_can_still_be_approved(admin):
+    assert admin.post("/admin/users/u-refused/approve").status_code == 200
 
 
 def test_unknown_shuffle_run_is_404(admin):

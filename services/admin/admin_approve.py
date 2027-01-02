@@ -22,6 +22,10 @@ from security.authz import invalidate_user_cache
 
 logger = logging.getLogger("admin.approve")
 
+# Approval is for accounts waiting for it. These change through services.admin.accounts and graduation,
+# which log the change and make sure an admin always remains.
+_DECIDED_ELSEWHERE = (AccountStatus.DISABLED.value, AccountStatus.GRADUATED.value)
+
 
 class AdminApprove:
     def __init__(self):
@@ -54,7 +58,7 @@ class AdminApprove:
 
         existing_resp = (
             self.supabase.table("students")
-            .select("id,user_id,first_name,email,batch_year,joined_on")
+            .select("id,user_id,first_name,email,batch_year,joined_on,account_verified")
             .eq("user_id", user_id)
             .limit(1)
             .execute()
@@ -63,6 +67,8 @@ class AdminApprove:
         if not existing_rows:
             raise HTTPException(status_code=404, detail="user_not_found")
         existing = existing_rows[0]
+        if existing.get("account_verified") in _DECIDED_ELSEWHERE:
+            raise HTTPException(status_code=409, detail="account_already_decided")
 
         confirmed_batch = batch_year if batch_year is not None else existing.get("batch_year")
         confirmed_joined_on = (
@@ -152,11 +158,15 @@ class AdminApprove:
             self.supabase.table("students")
             .update({"account_verified": AccountStatus.REJECTED.value})
             .eq("user_id", user_id)
+            .in_("account_verified", [AccountStatus.PENDING.value, AccountStatus.REJECTED.value])
             .execute()
         )
         if hasattr(update_resp, "error") and update_resp.error:
             raise ValueError(f"Failed to reject user: {update_resp.error}")
         if not update_resp.data:
+            known = self.supabase.table("students").select("id").eq("user_id", user_id).limit(1).execute().data
+            if known:
+                raise HTTPException(status_code=409, detail="account_already_decided")
             raise HTTPException(status_code=404, detail="user_not_found")
         invalidate_user_cache(user_id)
 

@@ -9,6 +9,7 @@ from schemas.auth.auth import AuthLoginRequest
 from schemas.family import ShufflePreviewRequest
 from services.auth import auth_service as auth_module
 from services.families import auto_shuffle, shuffle
+from services.profile.profile_service import ProfileService
 from tests.fakes.supabase import FakeSupabase
 
 
@@ -32,6 +33,9 @@ def test_auth_login_and_refresh_mark_batch_year_profile_complete(monkeypatch):
             "department": "CS",
             "academic_year": None,
             "batch_year": 2016,
+            "gender": "female",
+            "language": "amharic",
+            "profile_image_path": "u/1.jpg",
             "account_verified": "active",
             "role": "student",
         }]
@@ -45,6 +49,22 @@ def test_auth_login_and_refresh_mark_batch_year_profile_complete(monkeypatch):
 
     assert login_res["profile_complete"] is True
     assert refresh_res["profile_complete"] is True
+
+
+def test_sign_in_and_profile_agree_that_a_missing_photo_is_incomplete(monkeypatch):
+    student = {
+        "id": "s-1", "user_id": "u-1", "phone": "+251911000000", "department": "CS", "batch_year": 2016,
+        "gender": "female", "language": "amharic", "profile_image_path": None,
+        "account_verified": "active", "role": "student",
+    }
+    monkeypatch.setattr(auth_module, "get_supabase_client", lambda: FakeSupabase({"students": [student]}))
+    monkeypatch.setattr(auth_module, "get_auth_client", lambda: _stub_auth_client("u-1"))
+
+    svc = auth_module.AuthService()
+
+    assert svc.login(AuthLoginRequest(email="a@example.com", password="secret"))["profile_complete"] is False
+    assert svc.refresh("R1")["profile_complete"] is False
+    assert ProfileService.is_complete(student) is False
 
 
 def test_auto_shuffle_uses_batch_year_and_ignores_departed_members(fake_db, clock):

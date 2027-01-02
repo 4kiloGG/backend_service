@@ -6,11 +6,11 @@
 2. If the phone asks, allow Telegram to install apps.
 3. Tap **Install**, then open the app.
 
-The app does not update itself. When a new version is posted, install it over the old one; you do not need to remove the old one first.
+The app does not update itself. When a new version is posted, the home page tells you. Install it over the old one; you do not need to remove the old one first.
 
 ## Create your account
 
-1. Tap sign up. Enter your full name, your AAU email (`@aau.edu.et`) and a password. You can also choose your batch, which is the Ethiopian year you joined.
+1. Tap sign up. Enter your full name, your AAU student email (like `name.ugr-1234-16@aau.edu.et`) and a password. If you don't have one, ask an admin to create your account. You can also choose your batch, which is the Ethiopian year you joined.
 2. Open the confirmation link sent to your email.
 3. Log in. You will see **Account Pending Approval** until an admin approves you. **Check Approval Status** takes you to log in again; if you get in, you are approved.
 4. Complete your profile.
@@ -44,6 +44,7 @@ The code changes about every 20 seconds, so a photo of it will not work.
 | Find an event that is on now | Events → Upcoming; it stays there until it ends |
 | Read messages from the staff | More → Notifications |
 | Ask for a family, or change it | Hub → My Family |
+| Answer someone who asks to leave your family (fathers and mothers) | Hub → My Family |
 | Ask to repeat a year | More → Settings → Profile & Account |
 | Link Telegram to get messages there | More → Settings → Profile & Account |
 | Choose which notifications you get | More → Settings → Notification Preferences |

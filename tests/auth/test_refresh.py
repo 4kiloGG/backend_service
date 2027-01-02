@@ -40,6 +40,9 @@ def _student_row(**overrides):
         "phone": "+251911111111",
         "academic_year": "3",
         "department": "Software Engineering",
+        "gender": "female",
+        "language": "amharic",
+        "profile_image_path": "u/1.jpg",
         "account_verified": "active",
         "role": "course_manager",
     }

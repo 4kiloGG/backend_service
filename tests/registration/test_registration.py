@@ -17,7 +17,7 @@ class DummyRegistrationService:
 client = TestClient(app)
 
 
-@pytest.mark.parametrize("email", ["john@aau.edu.et", "john@aait.aau.edu.et", "JOHN@AAU.EDU.ET"])
+@pytest.mark.parametrize("email", ["john.ugr-1326-16@aau.edu.et", "JOHN.UGR-1326-16@AAU.EDU.ET", " abebe.k.ugr-25364-14@aau.edu.et "])
 def test_registration_success(email):
     reg_router_module.service = DummyRegistrationService()
     try:
@@ -43,11 +43,16 @@ def test_registration_success(email):
     [
         "john@gmail.com",
         "john@example.com",
-        "john@fakeaau.edu.et",
-        "john@aau.edu.et.evil.com",
+        "john@aau.edu.et",  # staff and departments
+        "john.ugr-1326-16@aait.aau.edu.et",
+        "john.ugr-1326-16+second@aau.edu.et",  # one student, one account
+        "ugr-1326-16@aau.edu.et",
+        "john.ugr-1326@aau.edu.et",
+        "john.ugr-1326-16@fakeaau.edu.et",
+        "john.ugr-1326-16@aau.edu.et.evil.com",
     ],
 )
-def test_registration_rejects_non_aau_email(email):
+def test_registration_needs_a_student_email(email):
     reg_router_module.service = DummyRegistrationService()
     try:
         resp = client.post("/registration/student", json={
@@ -60,6 +65,6 @@ def test_registration_rejects_non_aau_email(email):
             "academic_year": "2"
         })
         assert resp.status_code == 422, resp.text
-        assert "aau.edu.et" in resp.text
+        assert "name.ugr-1234-16@aau.edu.et" in resp.text
     finally:
         reg_router_module.service = original_service

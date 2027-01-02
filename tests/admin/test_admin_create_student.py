@@ -1,4 +1,4 @@
-"""Self-registration needs an AAU email; admins can add a student with any email."""
+"""Self-registration needs an AAU student email; admins can add a student with any email."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
+from supabase_auth.errors import AuthApiError
 
 import services.registration.registration_service as registration_module
 
@@ -53,6 +54,17 @@ def test_self_registration_still_requires_an_aau_email(db, login):
 
     assert resp.status_code == 422
     assert "aau.edu.et" in resp.text
+
+
+def test_an_email_that_has_an_account_is_refused_clearly(db, login, monkeypatch):
+    def taken(attrs):
+        raise AuthApiError("A user with this email address has already been registered", 422, "email_exists")
+
+    db.auth.admin.create_user = taken
+    resp = login("admin").post("/admin/students", json=BODY)
+
+    assert resp.status_code == 400
+    assert "already exists" in resp.text
 
 
 def test_a_future_batch_is_refused_before_any_account_is_made(db, login):

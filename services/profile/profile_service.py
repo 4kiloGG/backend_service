@@ -10,6 +10,7 @@ from core.config import get_settings
 from core.supabase.client import get_supabase_client
 from services.batch import record_batch_change, validate_self_selected_batch
 from services.member_id import ensure_member_id
+from services.profile.completeness import is_profile_complete
 from services.notifications.channels.telegram import normalize_telegram_username
 from services.media import (
     build_profile_url,
@@ -199,17 +200,7 @@ class ProfileService:
 
     @staticmethod
     def is_complete(row: Optional[dict]) -> bool:
-        if not row:
-            return False
-        has_year_or_batch = row.get("batch_year") is not None or bool(str(row.get("academic_year") or "").strip())
-        required = [
-            row.get("phone"),
-            row.get("department"),
-            row.get("gender"),
-            row.get("language"),
-            row.get("profile_image_path"),
-        ]
-        return has_year_or_batch and all(v is not None and str(v).strip() != "" for v in required)
+        return is_profile_complete(row)
 
     def set_profile_photo(self, user_id: str, upload: UploadFile) -> Tuple[Optional[Dict[str, Any]], bool]:
         if upload is None:

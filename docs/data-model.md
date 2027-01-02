@@ -30,6 +30,7 @@ erDiagram
 | --- | --- |
 | `students` | Every person, staff included: profile, `role`, account status (`account_verified`), Batch, Member ID, graduation, Telegram |
 | `student_batch_history` | Each change of Batch, who made it and why |
+| `account_changes` | Each change of role or account status made in the app: who, when and why. Written only by the function `change_account` |
 | `repeat_year_requests` | Requests to repeat a year |
 | `member_id_sequences` | The last Member ID number given in each Batch |
 | `telegram_link_codes` | One-time codes for linking Telegram, stored hashed |
@@ -87,7 +88,7 @@ erDiagram
 | `events`, `event_types` | Events, their QR Live Window and reminder times |
 | `event_reminder_logs` | Which reminders have been sent, so none is sent twice |
 
-There is no row for an absence. It is worked out from the weeks that were held.
+There is no row for an absence. It is worked out from the weeks held since the student registered (`course_enrollments.enrolled_at`, see [ADR-0001](adr/0001-attendance-is-per-course-week.md)).
 
 ## Families
 

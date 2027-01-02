@@ -2,8 +2,10 @@
 
 from fastapi import APIRouter, Body, HTTPException, Depends
 from services.admin.admin_approve import AdminApprove
+from services.admin.accounts import change_account, get_account
 from services.admin.stats import get_admin_stats
 from services.batch import list_batch_history, update_student_batch
+from schemas.admin_account import AccountReason, AccountResponse, AccountRoleUpdate
 from schemas.admin_stats import AdminStatsResponse
 from schemas.registration.student import AdminStudentCreateRequest, AdminStudentCreateResponse
 from services.registration.registration_service import RegistrationService
@@ -42,7 +44,7 @@ def admin_stats():
     dependencies=[Depends(require_role("admin"))],
 )
 def admin_create_student(payload: AdminStudentCreateRequest):
-    """Add a student with any email (self-registration requires an AAU email). The account is active at once."""
+    """Add a student with any email (self-registration requires an AAU student email). The account is active at once."""
     try:
         return RegistrationService().admin_create_student(payload)
     except ValueError as exc:
@@ -102,12 +104,45 @@ def get_student_batch_history_route(student_id: str):
     """List a student's batch history, newest first."""
     return list_batch_history(student_id)
 
+
+@router.get("/students/{student_id}/account", response_model=AccountResponse)
+def get_account_route(student_id: str, user: object = Depends(require_role("admin"))):
+    """A person's role, account status and the log of changes to them."""
+    return get_account(student_id, user.user_id)
+
+
+@router.patch("/students/{student_id}/role", response_model=AccountResponse)
+def change_role_route(student_id: str, payload: AccountRoleUpdate, user: object = Depends(require_role("admin"))):
+    """Give an active person another role. Nobody can change their own."""
+    return change_account(student_id, user.user_id, role=payload.role, reason=payload.reason)
+
+
+@router.post("/students/{student_id}/disable", response_model=AccountResponse)
+def disable_account_route(
+    student_id: str, payload: Optional[AccountReason] = Body(None), user: object = Depends(require_role("admin"))
+):
+    """Switch an account off: the person can only see their own profile until it is enabled again."""
+    return change_account(student_id, user.user_id, status="disabled", reason=payload.reason if payload else None)
+
+
+@router.post("/students/{student_id}/enable", response_model=AccountResponse)
+def enable_account_route(
+    student_id: str, payload: Optional[AccountReason] = Body(None), user: object = Depends(require_role("admin"))
+):
+    """Switch a disabled account on again, with the role it had. A graduate is a graduate again."""
+    return change_account(student_id, user.user_id, status="enabled", reason=payload.reason if payload else None)
+
 @router.post("/users/{user_id}/reject")
-def reject_user(user_id: str, reason: str = None, user: object = Depends(require_role("admin"))):
-    """Reject a pending user account."""
+def reject_user(
+    user_id: str,
+    reason: Optional[str] = None,
+    payload: Optional[AccountReason] = Body(None),
+    user: object = Depends(require_role("admin")),
+):
+    """Reject a pending user account. The reason (in the body, as the app sends it, or in the query) is sent to them."""
     try:
         admin_id = user.user_id
-        return service.reject_user(user_id, admin_id, reason)
+        return service.reject_user(user_id, admin_id, (payload.reason if payload else None) or reason)
     except HTTPException:
         raise
     except Exception as e:

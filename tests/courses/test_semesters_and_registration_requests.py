@@ -302,6 +302,22 @@ def test_dispatch_modes_notifications_and_accept_decline(q29_db, login, monkeypa
     assert sel.json()["skipped_count"] == 2
 
 
+def test_students_are_invited_by_the_member_id_staff_see(q29_db, login):
+    next(s for s in q29_db.tables["students"] if s["id"] == "s-2016-a")["member_id"] = "GG-2016-0001"
+    admin = login("admin", "u-admin")
+    run = admin.post(f"/courses/{COURSE}/runs", json={"ec_year": 2019, "batch_year": 2016}).json()["id"]
+
+    unknown = admin.post(f"/course-runs/{run}/dispatch", json={"mode": "request_students", "student_ids": ["GG-2016-0001", "GG-2016-9999"]})
+    assert unknown.status_code == 404
+    assert "GG-2016-9999" in unknown.text
+    assert q29_db.tables["course_registration_requests"] == []
+
+    sent = admin.post(f"/course-runs/{run}/dispatch", json={"mode": "request_students", "student_ids": ["gg-2016-0001"]})
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["invited_count"] == 1
+    assert q29_db.tables["course_registration_requests"][0]["student_id"] == "s-2016-a"
+
+
 def test_profile_telegram_username_normalization(q29_db, login):
     ok = login("student", "u-2016-a").patch(
         "/profile/me",

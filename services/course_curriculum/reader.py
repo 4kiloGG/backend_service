@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from core import clock
 from core.supabase.client import get_supabase_client
+from services.utils import get_student_id_by_userid
 from schemas.course_curriculum import (
     CourseCurriculumResponse,
     CourseOfferingDetail,
@@ -217,22 +218,29 @@ def _load_offering(offering_id: str) -> CourseOfferingDetail:
     return CourseOfferingDetail(**data)
 
 
-def list_offerings_for_course(course_id: str) -> list[CourseOfferingDetail]:
-    """Return all offerings for a course.
-
-    Exposes minimal fields required by mobile to select an offering.
-    """
+def list_offerings_for_course(course_id: str, registered_user_id: str | None = None) -> list[CourseOfferingDetail]:
+    """The course's offerings. With `registered_user_id`, only those of the runs that person is registered in."""
     sb = get_supabase_client()
-    resp = (
+    query = (
         sb.table("course_offerings")
         .select(
             "id,course_id,run_id,label,cohort,meeting_day,meeting_time,timezone,attendance_window_minutes,release_offset_minutes,created_at,updated_at"
         )
         .eq("course_id", course_id)
-        .order("created_at")
-        .execute()
     )
-    rows = resp.data or []
+    if registered_user_id is not None:
+        student_id = get_student_id_by_userid(registered_user_id)
+        if not student_id:
+            return []
+        enrollments = (
+            sb.table("course_enrollments").select("run_id").eq("course_id", course_id).eq("student_id", student_id).execute().data
+            or []
+        )
+        run_ids = [row["run_id"] for row in enrollments if row.get("run_id")]
+        if not run_ids:
+            return []
+        query = query.in_("run_id", run_ids)
+    rows = query.order("created_at").execute().data or []
     return [CourseOfferingDetail(**row) for row in rows]
 
 
@@ -262,12 +270,12 @@ def _meeting_schedule(offering: CourseOfferingDetail) -> tuple[ZoneInfo, int, ti
 _MAX_MEETINGS = 520
 
 
-def held_week_numbers(
+def held_weeks(
     offering: CourseOfferingDetail,
     weeks: List[CourseWeekDetail],
     now: datetime,
-) -> set[int]:
-    """Week numbers this offering has held: meetings whose attendance window has closed.
+) -> dict[int, datetime]:
+    """Weeks this offering has held, and when check-in last closed: meetings whose attendance window has closed.
 
     Each past meeting counts for the week check-in used for it (the latest published week
     released before the window closed, see get_current_session_window), so history and
@@ -278,7 +286,7 @@ def held_week_numbers(
         key=lambda week: _normalize_dt(week.released_at),
     )
     if not released:
-        return set()
+        return {}
 
     tz, meeting_day, meeting_time = _meeting_schedule(offering)
     attendance_delta = timedelta(minutes=offering.attendance_window_minutes or 0)
@@ -286,14 +294,14 @@ def held_week_numbers(
     # The meeting day on or just before the first release; earlier meetings had no week.
     meeting_date = first_release_local.date() - timedelta(days=(first_release_local.weekday() - meeting_day) % 7)
 
-    held: set[int] = set()
+    held: dict[int, datetime] = {}
     for _ in range(_MAX_MEETINGS):
         window_end = (datetime.combine(meeting_date, meeting_time, tzinfo=tz) + attendance_delta).astimezone(timezone.utc)
         if window_end > now:
             break
         current = [week for week in released if _normalize_dt(week.released_at) <= window_end]
         if current:
-            held.add(max(week.week_number for week in current))
+            held[max(week.week_number for week in current)] = window_end
         meeting_date += timedelta(days=7)
     return held
 

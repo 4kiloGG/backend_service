@@ -17,7 +17,7 @@ flowchart LR
   cron[GitHub Actions] -->|X-Cron-Secret| api
 ```
 
-- **The app talks only to the API.** It has no Supabase keys. Every rule is enforced in one place.
+- **The app talks only to the API.** It has no Supabase keys. Every rule is enforced in one place, and the database gives its public roles (`anon`, `authenticated`) no rights on any table (migration `20261224000016`).
 - **The API is one stateless process.** Everything that must survive a restart is in Postgres. A few short-lived things are kept in memory (see [Limits](#known-limits)).
 - **No background worker runs in production.** See [Scheduled jobs](#scheduled-jobs) and [ADR-0005](adr/0005-no-worker-in-production.md).
 
@@ -60,7 +60,7 @@ sequenceDiagram
 
 - **Login, refresh and sign-up** go through `/auth/*` and `/registration/student`, which call Supabase Auth.
 - **Access tokens** are checked inside the API against Supabase's published signing keys (`utils/jwt.py`), so a normal request doesn't wait for Supabase Auth.
-- **Sign-up** needs an Addis Ababa University address (`@aau.edu.et` or a subdomain). The account starts as `pending` until an admin approves it. Accounts an admin adds can use any address and are active at once.
+- **Sign-up** needs the email Addis Ababa University gives a student, such as `name.ugr-1234-16@aau.edu.et`. The account starts as `pending` until an admin approves it. Accounts an admin adds can use any address and are active at once.
 - **Account status is checked on every request**, not only at login ([ADR-0003](adr/0003-account-status-on-every-request.md)).
 - **401 means "sign in again"; 503 means "try later".** The app signs the user out on a 401, so an outage must never answer 401 ([ADR-0006](adr/0006-401-only-when-refused.md)).
 - **Password reset**: `POST /auth/password-reset` emails a code, and `/auth/password-reset/confirm` changes the password. The answer never says whether the account exists. Five wrong codes lock that address for 15 minutes.
@@ -202,7 +202,6 @@ The in-memory database is `tests/fakes/supabase.py`; the fixtures `fake_db`, `lo
 
 ## Known limits
 
-- **Roles and disabling accounts have no endpoint**; they are changed with SQL ([how](operations.md#change-a-role-or-disable-an-account)).
 - **One server process.** The role cache, rate limits and wrong-code counter are in memory. With two processes, a role change could take up to 5 minutes to reach the other, and limits would be counted separately. Move these to Redis or Postgres first.
 - **Large broadcasts run inside the API** and are lost if it restarts halfway.
 - **Report files live in the database** and make it grow.

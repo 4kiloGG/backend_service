@@ -5,7 +5,7 @@ For the 5 to 10 people who try the app before it is shared with students on Tele
 ## Do these first, in this order
 
 1. **Server.** Someone with access confirms that the database migrations are applied and that `ATTENDANCE_QR_SECRET` is set. Without them, check-in fails for everyone. They also set up email sending in Supabase (README, "Password reset emails"); without it, sign-up and password emails do not reach students.
-2. **Test accounts.** Someone with access runs the [test account script](../operations.md#test-accounts): one admin, one course manager, one QR moderator and six students in two batches, each with its own password. Send each tester their own account in a private message. The admin account can see every student's data, so give it only to someone the team trusts.
+2. **Test accounts.** An admin runs the [test account script](../operations.md#test-accounts): one admin, one course manager, one QR moderator and six students in two batches, each with its own password. Send each tester their own account in a private message. The admin account can see every student's data, so give it only to someone the team trusts.
 3. **Test data.** An admin sets the semester dates and creates a course called "TEST". A course manager then adds a run, an offering that meets today, and a published week.
 4. **Install** the app on at least two Android phones: one to show the QR code and one to scan it.
 5. **Run the tests below.** Write down every failure using the form at the end.
@@ -16,7 +16,7 @@ Any failure here stops the release.
 
 | # | Who | Do this | What should happen |
 | --- | --- | --- | --- |
-| 1 | New student | Sign up with an `@aau.edu.et` email, open the link in the email, log in | "Account Pending Approval" is shown |
+| 1 | New student | Sign up with an AAU student email (`name.ugr-1234-16@aau.edu.et`), open the link in the email, log in | "Account Pending Approval" is shown |
 | 2 | Admin | Approve that student in Pending User Approvals | The student gets in and is asked to complete their profile |
 | 3 | Student | Close the app completely and open it again | Still signed in |
 | 4 | Two people, one phone | Sign out, then the second person signs in | Only the second person's name, courses and notifications are shown |

@@ -14,6 +14,7 @@ def list_students_service(
     academic_year: Optional[str] = None,
     batch_year: Optional[int] = None,
     account_status: Optional[str] = None,
+    role: Optional[str] = None,
     limit: int = 50,
     unassigned_only: bool = False,
     cursor: Optional[str] = None,
@@ -30,7 +31,7 @@ def list_students_service(
 
     def page_after(last_id: Optional[str], size: int) -> List[Dict[str, Any]]:
         query = sb.table("students").select(
-            "id,member_id,first_name,last_name,department,academic_year,batch_year,joined_on,account_verified,graduated_ec_year"
+            "id,member_id,first_name,last_name,department,academic_year,batch_year,joined_on,account_verified,graduated_ec_year,role"
         ).order("id")
         if last_id:
             query = query.gt("id", last_id)
@@ -42,6 +43,8 @@ def list_students_service(
             query = query.eq("batch_year", batch_year)
         if account_status:
             query = query.eq("account_verified", account_status)
+        if role:
+            query = query.eq("role", role)
         return query.limit(size).execute().data or []
 
     # Search and "unassigned only" are applied here, after reading, so keep reading
@@ -70,6 +73,7 @@ def list_students_service(
                 "year_of_study": student_year_of_study(r, current_ec),
                 "account_status": r.get("account_verified"),
                 "graduated_ec_year": r.get("graduated_ec_year"),
+                "role": r.get("role"),
             })
         if len(page) < page_size:
             break
