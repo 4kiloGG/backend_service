@@ -1,16 +1,17 @@
+import re
 from datetime import date
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, field_validator
 from typing import Optional, Union
 from schemas.registration.account import AccountStatus
 
 
-def is_aau_email(email: str) -> bool:
-    """Accept only Addis Ababa University emails (@aau.edu.et or *.aau.edu.et)."""
-    parts = str(email).strip().lower().rsplit("@", 1)
-    if len(parts) != 2 or not parts[0]:
-        return False
-    domain = parts[1]
-    return domain == "aau.edu.et" or domain.endswith(".aau.edu.et")
+# The address AAU gives a student, built from the name and the ID number UGR/1234/16.
+_STUDENT_EMAIL = re.compile(r"[a-z][a-z0-9._'-]*\.ugr-[0-9]{3,5}-[0-9]{2}@aau\.edu\.et")
+STUDENT_EMAIL_ERROR = "Use your AAU student email, like name.ugr-1234-16@aau.edu.et"
+
+
+def is_student_email(email: str) -> bool:
+    return _STUDENT_EMAIL.fullmatch(str(email).strip().lower()) is not None
 
 
 class StudentProfileFields(BaseModel):
@@ -51,14 +52,14 @@ class StudentProfileFields(BaseModel):
 
 
 class StudentRegistrationRequest(StudentProfileFields):
-    """Self-registration: only Addis Ababa University students may sign up themselves."""
+    """Self-registration: only with the email AAU gives its students."""
 
     @field_validator("email")
     @classmethod
-    def _require_aau_email(cls, value: str) -> str:
+    def _require_student_email(cls, value: str) -> str:
         normalized = str(value).strip().lower()
-        if not is_aau_email(normalized):
-            raise ValueError("Registration requires an AAU email address ending with aau.edu.et")
+        if not is_student_email(normalized):
+            raise ValueError(STUDENT_EMAIL_ERROR)
         return normalized
 
 

@@ -35,7 +35,7 @@ def test_registration_stores_batch_year_and_joined_on(monkeypatch, clock):
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="a@aau.edu.et",
+        email="a.ugr-1001-16@aau.edu.et",
         password="Password#1",
         phone="+251911000000",
         department="CS",
@@ -57,7 +57,7 @@ def test_registration_derives_batch_year_from_legacy_academic_year(monkeypatch, 
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="b@aau.edu.et",
+        email="b.ugr-1001-16@aau.edu.et",
         password="Password#1",
         phone="+251911000000",
         department="CS",
@@ -77,7 +77,7 @@ def test_registration_rejects_future_batch_year(monkeypatch, clock):
     payload = StudentRegistrationRequest(
         first_name="A",
         last_name="B",
-        email="c@aau.edu.et",
+        email="c.ugr-1001-16@aau.edu.et",
         password="Password#1",
         batch_year=2020,
     )
@@ -293,8 +293,8 @@ def test_registration_refuses_a_batch_older_than_the_program(monkeypatch, clock)
     clock.set(datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc))  # E.C. 2019: Years 1-5 are Batches 2019-2015
     db = FakeSupabase({"students": []})
     svc = _reg_service(monkeypatch, db)
-    oldest = StudentRegistrationRequest(first_name="A", last_name="B", email="d@aau.edu.et", password="Password#1", batch_year=2015)
-    too_old = StudentRegistrationRequest(first_name="A", last_name="B", email="e@aau.edu.et", password="Password#1", batch_year=2014)
+    oldest = StudentRegistrationRequest(first_name="A", last_name="B", email="d.ugr-1001-16@aau.edu.et", password="Password#1", batch_year=2015)
+    too_old = StudentRegistrationRequest(first_name="A", last_name="B", email="e.ugr-1001-16@aau.edu.et", password="Password#1", batch_year=2014)
 
     svc.register_student(oldest)
     with pytest.raises(ValueError, match="batch_year_too_old"):

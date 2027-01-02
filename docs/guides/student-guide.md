@@ -10,7 +10,7 @@ The app does not update itself. When a new version is posted, the home page tell
 
 ## Create your account
 
-1. Tap sign up. Enter your full name, your AAU email (`@aau.edu.et`) and a password. You can also choose your batch, which is the Ethiopian year you joined.
+1. Tap sign up. Enter your full name, your AAU student email (like `name.ugr-1234-16@aau.edu.et`) and a password. If you don't have one, ask an admin to create your account. You can also choose your batch, which is the Ethiopian year you joined.
 2. Open the confirmation link sent to your email.
 3. Log in. You will see **Account Pending Approval** until an admin approves you. **Check Approval Status** takes you to log in again; if you get in, you are approved.
 4. Complete your profile.

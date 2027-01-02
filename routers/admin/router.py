@@ -44,7 +44,7 @@ def admin_stats():
     dependencies=[Depends(require_role("admin"))],
 )
 def admin_create_student(payload: AdminStudentCreateRequest):
-    """Add a student with any email (self-registration requires an AAU email). The account is active at once."""
+    """Add a student with any email (self-registration requires an AAU student email). The account is active at once."""
     try:
         return RegistrationService().admin_create_student(payload)
     except ValueError as exc:

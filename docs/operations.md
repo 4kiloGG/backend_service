@@ -103,21 +103,21 @@ They are GitHub Actions workflows ([what they do](architecture.md#scheduled-jobs
 
 ### Test accounts
 
-For people who try the app before students do. The script makes one admin, one course manager, one QR moderator and six students in two Batches, each with its own random password.
+For people who try the app before students do. The script makes one admin, one course manager, one QR moderator and six students in two Batches, each with its own random password. It works through the live backend as an admin, so it needs no Supabase keys.
 
 ```bash
-pip install -r requirements.txt
-export SUPABASE_URL=...                  # the project the app uses
-export SUPABASE_SERVICE_ROLE_KEY=...     # never commit or share it
+pip install httpx
 python scripts/create_test_accounts.py --email team.mailbox@gmail.com
 ```
 
-- Use a Gmail address the team owns. The accounts are `team.mailbox+gg-student1@gmail.com` and so on, and all their email arrives in that one mailbox, so password reset can be tested.
-- On a hosted project the script asks you to type the project's name first.
+- It asks for the email and password of someone who is **already an admin**.
+- Use a mailbox on Google that you can read; AAU student addresses are. The accounts are `team.mailbox+gg-student1@gmail.com` and so on, and all their email arrives in that one mailbox, so password reset can be tested.
+- To make a real person the admin instead of a test account, add `--admin-email person@example.com --admin-name "First Last"`.
 - Passwords are saved to `~/gibi-test-accounts.csv`, readable only by you. Send each tester their own line in a private message, never in the group.
-- Run it again to put roles, Batches and status back. Add `--reset-passwords` for new passwords.
-- **The admin test account is a real admin.** It can see and change every student's data. Give it only to someone you would trust with that.
+- Run it again to add missing accounts and put roles back. It never changes a password; use "Forgot password" in the app for that.
+- **The admin account is a real admin.** It can see and change every student's data. Give it only to someone you would trust with that.
 - After testing, [disable the accounts](#change-a-role-or-disable-an-account). Until then they count in the figures and reports as people named "Test".
+- For a local backend, add `--api http://localhost:8000`.
 
 For local work, `scripts/seed_demo_users.py` makes four accounts with a fixed password. That password is public, so the script refuses any database that isn't on your computer.
 
@@ -133,7 +133,7 @@ Use the Supabase SQL Editor only for what the app can't do. These changes skip t
 
 ```sql
 -- make the first admin, after they sign up in the app
-update public.students set role = 'admin', account_verified = 'active' where email = 'person@aau.edu.et';
+update public.students set role = 'admin', account_verified = 'active' where email = 'name.ugr-1234-16@aau.edu.et';
 
 -- disable every test account
 update public.students set account_verified = 'disabled' where email like 'team.mailbox+gg-%@gmail.com';
