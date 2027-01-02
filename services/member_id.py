@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from fastapi import HTTPException
+from core.supabase.paging import read_all_in
+
 
 def format_member_id(batch_year: int, sequence: int) -> str:
     return f"GG-{int(batch_year)}-{int(sequence):04d}"
@@ -71,3 +74,20 @@ def ensure_member_id(
     issued = _allocate_next_member_id(sb, int(target_batch))
     sb.table("students").update({"member_id": issued}).eq("id", student_id).execute()
     return issued
+
+
+def student_ids_from_member_ids(sb, ids: list[str]) -> list[str]:
+    """Staff only ever see GG-... member IDs, so those are accepted next to the database ids."""
+    wanted = {sid: sid.strip().upper() for sid in ids if sid.strip().upper().startswith("GG-")}
+    if not wanted:
+        return ids
+    rows = read_all_in(
+        lambda: sb.table("students").select("id,member_id"),
+        "member_id",
+        list(wanted.values()),
+    )
+    by_member_id = {row["member_id"]: row["id"] for row in rows}
+    unknown = [member_id for member_id in dict.fromkeys(wanted.values()) if member_id not in by_member_id]
+    if unknown:
+        raise HTTPException(status_code=404, detail=f"No student with the ID {', '.join(unknown)}")
+    return [by_member_id[wanted[sid]] if sid in wanted else sid for sid in ids]

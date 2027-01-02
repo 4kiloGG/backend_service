@@ -18,6 +18,7 @@ from schemas.course_runs import (
     RespondRegistrationRequestResponse,
 )
 from services.course_runs import _auto_complete_if_expired, _get_run, _student_for_user
+from services.member_id import student_ids_from_member_ids
 from services.notifications.channels.telegram import send_telegram_messages
 from services.notifications.orchestrator import NotificationRequest, notification_orchestrator
 from utils.ethiopian_calendar import ethiopian_year, student_batch_year
@@ -69,9 +70,9 @@ def _resolve_target_students(
     skipped = 0
 
     if payload.mode == "request_students":
-        requested_ids = list(dict.fromkeys(payload.student_ids or []))
-        if not requested_ids:
+        if not payload.student_ids:
             raise HTTPException(status_code=400, detail="student_ids_required")
+        requested_ids = list(dict.fromkeys(student_ids_from_member_ids(sb, payload.student_ids)))
         rows = read_all_in(lambda: sb.table("students").select(TARGET_COLUMNS), "id", requested_ids)
         found = {str(row["id"]): row for row in rows}
         targets: List[Dict[str, Any]] = []
