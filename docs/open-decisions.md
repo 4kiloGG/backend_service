@@ -7,6 +7,7 @@ Decisions still waiting on the team lead. Each row has a recommendation; once a 
 | # | Topic | How it works now | Recommendation |
 | --- | --- | --- | --- |
 | — | Course runs: other defaults built on `core-architecture` | — | Q20 E.C. year default = current year; Q21 open → closed → completed (closed can reopen, completed is final); Q22 existing data moved into one 2019 E.C. run per course. *(Built this way; confirm.)* |
+| Q44 | Attendance of students who join late | Every class held in the run counts, also the ones before the student registered. Someone who joins in week 8 starts with 7 absences. | Count classes from the day the student registered. Earlier ones they attended still count as present. The same rule everywhere: history, scorecard, analytics and reports. |
 
 ## Decided
 

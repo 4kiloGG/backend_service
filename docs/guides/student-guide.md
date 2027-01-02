@@ -6,7 +6,7 @@
 2. If the phone asks, allow Telegram to install apps.
 3. Tap **Install**, then open the app.
 
-The app does not update itself. When a new version is posted, install it over the old one; you do not need to remove the old one first.
+The app does not update itself. When a new version is posted, the home page tells you. Install it over the old one; you do not need to remove the old one first.
 
 ## Create your account
 
@@ -44,6 +44,7 @@ The code changes about every 20 seconds, so a photo of it will not work.
 | Find an event that is on now | Events → Upcoming; it stays there until it ends |
 | Read messages from the staff | More → Notifications |
 | Ask for a family, or change it | Hub → My Family |
+| Answer someone who asks to leave your family (fathers and mothers) | Hub → My Family |
 | Ask to repeat a year | More → Settings → Profile & Account |
 | Link Telegram to get messages there | More → Settings → Profile & Account |
 | Choose which notifications you get | More → Settings → Notification Preferences |
