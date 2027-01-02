@@ -109,6 +109,19 @@ def leader_answers(login, leader, approve):
     return resp.json()["request"]
 
 
+def test_an_answer_after_the_request_was_closed_is_refused(db, login, after_next_read):
+    after_next_read("family_leave_requests", lambda: db.tables["family_leave_requests"][0].update(resolved_at=STAMP))
+    resp = login("student", user_id="u-dad").post("/families/leave_requests/r-kid/leader_decide", json={"approve": True})
+    assert resp.status_code == 400
+    assert db.tables["family_leave_requests"][0]["father_approved"] is False
+
+
+@pytest.mark.parametrize("user, role", [("u-dad", "father"), ("u-mum", "mother"), ("u-kid", "member")])
+def test_my_family_says_which_role_the_person_has(db, login, monkeypatch, user, role):
+    monkeypatch.setattr("services.families.core.get_supabase_client", lambda: db)
+    assert login("student", user_id=user).get("/families/me").json()["my_role"] == role
+
+
 def decide(login, approve):
     return login("admin").post("/families/leave_requests/r-kid/admin_decide", json={"admin_approved": approve})
 
