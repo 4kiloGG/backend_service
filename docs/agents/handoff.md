@@ -11,6 +11,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | Team's original change report | Google Doc "Shared Tasks Documentation" (task split by person + problems per feature area) |
 | Manager-facing proposal doc | Claude Doc "Gibi Gubae backend: what exists, what breaks, what we propose" — https://claude.ai/artifact/H6MK9sPdfh8zyP5Pe72Kf2 |
 | Decisions | `docs/adr/`, `docs/open-decisions.md` (Waiting / Decided tables) |
+| How it all works | `docs/architecture.md`, `docs/data-model.md`, `docs/roles-and-permissions.md`, `docs/operations.md`; the app's are in `../mobile_app/docs/` |
 | Vocabulary | `GLOSSARY.md` |
 | Mobile app (Expo) | `../mobile_app` (read it to see how the API is really called; mobile fixes are planned separately) |
 
@@ -60,6 +61,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
 | #80 | — | Quiz pass mark is a percentage (**migration `20261224000015`**, converts once; deploy it with the code). `GET /attendance/roster` (`services/attendance_roster.py`): who can be marked by hand, open to every staff role that may mark |
 | #83 | — | A quiz worth 0 points can't be published or attempted, and a published one keeps at least one point (400 `quiz_needs_points`) |
 | #84 | — | `/auth/confirm`, the hosted Site URL, reads Supabase's answer after the `#` in the browser; it used to show an error to every student who confirmed |
+| #86 | — | Project documentation (architecture, data model, roles, operations, ADR-0003 to 0008, new README) and `scripts/create_test_accounts.py`: accounts for the testers, each with a random password saved outside the repo. Someone with access runs it on the hosted project |
 
 ## Next
 
@@ -73,6 +75,7 @@ Read this when you pick up this effort. Update it before you hand off. Keep it t
    - **Distribution (decided 2027-01-01)**: an APK shared on Telegram, no stores for now. Build it with the `preview` profile in `eas.json` (`eas build -p android --profile preview`); it points at `backend-service-0duc`. Always build through the same EAS project: Android refuses an update signed with a different key. Before the first public APK: `google-services.json` is git-ignored so `GOOGLE_SERVICES_JSON` must be set in EAS, and the Firebase (FCM V1) key must be uploaded there for push. Phones don't update by themselves, so the API has to keep working with older app versions.
    - **Only if a store release is decided later**: Expo SDK 54 or later (SDK 53 targets Android 15; Google Play wants Android 16), account deletion in the app and on the web, a privacy policy, a 1024×1024 icon.
    - **Known gaps**: blog and forum posts and comments have no author names (the API sends only ids).
+   - **No screen or endpoint changes a role or disables an account**: it is SQL for now (`docs/operations.md`). Worth building next.
    - **Small things seen on the phone, not fixed**: father and mother have no screen to answer leave requests (the API supports it); "Create Run" and "Extend" fields have only placeholders; a new offering defaults to Monday 09:00; admins appear in student lists; attendance figures count classes and events from before a student joined.
    - **M5** is done and merged into `dev`: mobile_app #23 (`usePagedList`, cache defaults; adds the native `expo-network`, so rebuild the dev client) and #24 (blog, forum, announcements, library, comments, reactions, home). Checked against the local API, not on a device. Query keys are in `services/cache/keys-content.ts`.
    - **M2** is done, merged into `dev` in mobile_app #26 (`589caf0`): course registration (`hooks/useCourseRegistration.ts`), quizzes (`hooks/useWeekQuiz.ts`), recordings and their comments (`hooks/useRecordings.ts`). Checked against the local API, not on a device.

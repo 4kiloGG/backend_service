@@ -5,7 +5,7 @@ For the 5 to 10 people who try the app before it is shared with students on Tele
 ## Do these first, in this order
 
 1. **Server.** Someone with access confirms that the database migrations are applied and that `ATTENDANCE_QR_SECRET` is set. Without them, check-in fails for everyone. They also set up email sending in Supabase (README, "Password reset emails"); without it, sign-up and password emails do not reach students.
-2. **Test accounts.** Create new ones: one admin, one course manager, one QR moderator, and a student account for every other tester, in at least two batches. Change the old demo passwords, because they are public.
+2. **Test accounts.** Someone with access runs the [test account script](../operations.md#test-accounts): one admin, one course manager, one QR moderator and six students in two batches, each with its own password. Send each tester their own account in a private message. The admin account can see every student's data, so give it only to someone the team trusts.
 3. **Test data.** An admin sets the semester dates and creates a course called "TEST". A course manager then adds a run, an offering that meets today, and a published week.
 4. **Install** the app on at least two Android phones: one to show the QR code and one to scan it.
 5. **Run the tests below.** Write down every failure using the form at the end.
@@ -52,4 +52,4 @@ Failures here are fixed soon, but do not stop the release.
 > **What happened:** (add a screenshot)
 > **Date and time:**
 
-Remove passwords and QR codes from screenshots. Delete the TEST course and test event when testing ends.
+Remove passwords and QR codes from screenshots. When testing ends, delete the TEST course and test event, and [disable the test accounts](../operations.md#change-a-role-or-disable-an-account).
