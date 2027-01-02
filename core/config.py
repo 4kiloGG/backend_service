@@ -1,7 +1,12 @@
+import logging
+import re
 from functools import lru_cache
 from pydantic import AnyHttpUrl, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 from typing import List
+
+logger = logging.getLogger(__name__)
+
 
 class Settings(BaseSettings):
 	supabase_url: AnyHttpUrl = Field(..., alias="SUPABASE_URL")
@@ -42,6 +47,9 @@ class Settings(BaseSettings):
 	telegram_webhook_secret: str | None = Field(None, alias="TELEGRAM_WEBHOOK_SECRET")
 	# Shared secret for the GitHub Actions scheduled-jobs cron endpoint (/internal/cron/tick).
 	cron_secret: str | None = Field(None, alias="CRON_SECRET")
+	# The newest APK shared on Telegram. The app shows an update notice when it is older.
+	app_latest_version: str | None = Field(None, alias="APP_LATEST_VERSION")
+	app_download_url: str | None = Field(None, alias="APP_DOWNLOAD_URL")
 
 	class Config:
 		env_file = ".env"
@@ -52,6 +60,17 @@ class Settings(BaseSettings):
 	@classmethod
 	def _normalize_environment(cls, value: str) -> str:
 		return value.strip().lower()
+
+	@field_validator("app_latest_version", "app_download_url")
+	@classmethod
+	def _ignore_mistyped_app_release(cls, value: str | None, info) -> str | None:
+		"""An update notice is optional, so a typo switches it off instead of stopping the server."""
+		pattern = r"\d+\.\d+\.\d+" if info.field_name == "app_latest_version" else r"https://\S+"
+		value = (value or "").strip()
+		if value and not re.fullmatch(pattern, value):
+			logger.warning("Ignoring %s: it doesn't look right", info.field_name.upper())
+			return None
+		return value or None
 
 	@model_validator(mode="after")
 	def _require_production_secrets(self):
